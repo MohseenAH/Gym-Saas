@@ -35,6 +35,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import {
   SetupOnboardingModal,
   DashboardHelpSupportBar,
+  useSetupCompletionState,
 } from "@/components/dashboard/setup-onboarding-modal";
 import { APP_TIMEZONE_LABEL } from "@/lib/config/timezone";
 
@@ -535,7 +536,17 @@ export function DashboardViewClient(props: DashboardViewProps) {
   const [trendRange, setTrendRange] = useState<TrendRange>("7d");
   const [createPlanOpen, setCreatePlanOpen] = useState(false);
   const [quickEnrollOpen, setQuickEnrollOpen] = useState(false);
+  const [setupModalManualOpen, setSetupModalManualOpen] = useState(false);
   const [showAllMobileActions, setShowAllMobileActions] = useState(false);
+
+  const canSeeSetup = capabilities.canManagePlans || capabilities.canManageMembers;
+  const { isSetupCompleted } = useSetupCompletionState(
+    gymId,
+    selectedBranchId,
+    setupProgress.plansCount,
+    setupProgress.membersCount
+  );
+  const isSetupIncomplete = canSeeSetup && !isSetupCompleted;
 
   const activeTrendPoints =
     trendRange === "7d" ? attendanceTrend.points7D : attendanceTrend.points30D;
@@ -751,7 +762,7 @@ export function DashboardViewClient(props: DashboardViewProps) {
         </div>
       )}
 
-      {/* Setup Onboarding Popup + Compact "Complete Setup" Reminder */}
+      {/* Setup Onboarding Popup (auto-opens after 3s delay or immediately from Quick Actions) */}
       <SetupOnboardingModal
         gymId={gymId}
         branchId={selectedBranchId}
@@ -761,6 +772,8 @@ export function DashboardViewClient(props: DashboardViewProps) {
         canManageMembers={capabilities.canManageMembers}
         onOpenCreatePlan={() => setCreatePlanOpen(true)}
         onOpenAddMember={() => setQuickEnrollOpen(true)}
+        manualOpen={setupModalManualOpen}
+        onManualOpenChange={setSetupModalManualOpen}
       />
 
       {/* ====================================================================
@@ -845,7 +858,19 @@ export function DashboardViewClient(props: DashboardViewProps) {
         </div>
 
         <div className="grid grid-cols-2 min-[360px]:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-2.5">
-          {/* 1. Add Member */}
+          {/* 1. Complete Setup (Positioned first while setup is incomplete, replacing Record Payment) */}
+          {isSetupIncomplete && (
+            <button
+              type="button"
+              onClick={() => setSetupModalManualOpen(true)}
+              className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-primary/10 hover:bg-primary/15 active:bg-primary/20 border border-primary/35 hover:border-primary/60 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <Sparkles className="w-4 h-4 text-primary shrink-0" />
+              <span className="leading-tight">Complete Setup</span>
+            </button>
+          )}
+
+          {/* Add Member */}
           {capabilities.canManageMembers ? (
             <QuickEnrollModal
               gymId={gymId}
@@ -864,8 +889,8 @@ export function DashboardViewClient(props: DashboardViewProps) {
             </Link>
           )}
 
-          {/* 2. Record Payment */}
-          {capabilities.canRecordPayments && (
+          {/* Record Payment (Restored once setup is completed) */}
+          {!isSetupIncomplete && capabilities.canRecordPayments && (
             <Link
               href={`/app/${gymId}/payments`}
               className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-emerald-50/90 hover:bg-emerald-100/90 active:bg-emerald-100 [.dark_&]:bg-emerald-500/[0.14] [.dark_&]:hover:bg-emerald-500/[0.22] [.dark_&]:active:bg-emerald-500/[0.26] border border-emerald-200/90 hover:border-emerald-300 [.dark_&]:border-emerald-500/30 [.dark_&]:hover:border-emerald-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
