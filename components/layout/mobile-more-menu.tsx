@@ -9,7 +9,11 @@ import {
   getPermittedNavItems,
   isNavItemActive,
 } from "@/lib/navigation/app-nav";
-import { WorkspacePlanCard, WorkspaceProfileCard } from "./workspace-plan-card";
+import {
+  WorkspacePlanCard,
+  WorkspaceProfileCard,
+  type WorkspaceTrialStatus,
+} from "./workspace-plan-card";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
 import { X, ChevronRight } from "lucide-react";
 
@@ -21,6 +25,7 @@ interface MobileMoreMenuProps {
   userName?: string;
   userEmail: string;
   planLabel?: string;
+  trialStatus?: WorkspaceTrialStatus;
   onOpenHelpSupport: () => void;
   onOpenMyProfile: () => void;
 }
@@ -37,6 +42,7 @@ export function MobileMoreMenu({
   userName,
   userEmail,
   planLabel = "Pilot Pro",
+  trialStatus,
   onOpenHelpSupport,
   onOpenMyProfile,
 }: MobileMoreMenuProps) {
@@ -169,6 +175,7 @@ export function MobileMoreMenu({
             gymId={gymId}
             role={role}
             planLabel={planLabel}
+            trialStatus={trialStatus}
             currentBranchId={currentBranchId}
             surface="card"
             onNavigate={onClose}

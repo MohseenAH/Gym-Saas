@@ -60,6 +60,11 @@ export default async function GymLayout({ children, params }: LayoutProps) {
       userEmail={user.email || ""}
       userName={userName}
       planLabel={planLabel}
+      trialStatus={{
+        isPilot: authContext.trialStatus.isPilot,
+        isActive: authContext.trialStatus.isActive,
+        daysRemaining: authContext.trialStatus.daysRemaining,
+      }}
     >
       {children}
     </AppShell>

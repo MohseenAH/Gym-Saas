@@ -17,6 +17,7 @@ import {
   ShellBranch,
   MyProfileModal,
 } from "./shell-controls";
+import type { WorkspaceTrialStatus } from "./workspace-plan-card";
 
 const SIDEBAR_STORAGE_KEY = "gymapra_sidebar_collapsed";
 const SIDEBAR_EVENT = "gymapra-sidebar-change";
@@ -49,6 +50,7 @@ interface AppShellProps {
   userEmail: string;
   userName: string;
   planLabel?: string;
+  trialStatus?: WorkspaceTrialStatus;
   children: React.ReactNode;
 }
 
@@ -60,6 +62,7 @@ export function AppShell({
   userEmail,
   userName,
   planLabel = "Pilot Pro",
+  trialStatus,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
@@ -224,14 +227,11 @@ export function AppShell({
 
   return (
     <ShellActionsProvider value={{ openHelpSupport, openSearch }}>
-      <div className="relative min-h-dvh bg-transparent text-foreground">
-        {/* Dynamic Themed Background Layer */}
-        <ThemedPageBackground />
-
+      <div className="relative min-h-dvh bg-background text-foreground">
         {/* Main App Container (no z-index stacking trap so topbar/page popovers layer above MobileBottomNav) */}
         <div className="relative flex h-dvh w-full overflow-hidden bg-transparent">
           {/* Desktop Collapsible Flat Sidebar */}
-          <div className="hidden md:flex shrink-0">
+          <div className="hidden md:flex shrink-0 relative z-20">
             <Sidebar
               gymId={gymId}
               gymName={gymName}
@@ -239,6 +239,7 @@ export function AppShell({
               userEmail={userEmail}
               userName={userName}
               planLabel={planLabel}
+              trialStatus={trialStatus}
               collapsed={sidebarCollapsed}
               onToggleCollapse={toggleSidebar}
               onOpenHelpSupport={() => openHelpSupport("plans")}
@@ -246,8 +247,10 @@ export function AppShell({
             />
           </div>
 
-          {/* Main Content Area (automatically adjusts width when sidebar expands/collapses) */}
-          <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden bg-transparent">
+          {/* Main Content Viewport (Layers 1 & 2 stationary; Layer 3 topbar + scrolling content above) */}
+          <div className="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden bg-background">
+            <ThemedPageBackground variant="app-viewport" />
+
             <Topbar
               gymId={gymId}
               gymName={gymName}
@@ -261,7 +264,7 @@ export function AppShell({
               onOpenSearch={openSearch}
             />
 
-            <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5 sm:p-5 md:p-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 bg-transparent">
+            <main className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5 sm:p-5 md:p-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 bg-transparent">
               {children}
             </main>
           </div>
@@ -284,6 +287,7 @@ export function AppShell({
           userName={userName}
           userEmail={userEmail}
           planLabel={planLabel}
+          trialStatus={trialStatus}
           onOpenHelpSupport={() => openHelpSupport("plans")}
           onOpenMyProfile={() => setProfileOpen(true)}
         />

@@ -2,7 +2,6 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   Users,
@@ -19,7 +18,6 @@ import {
   ChevronRight,
   ChevronDown,
   Zap,
-  Calendar,
   Sparkles,
   CheckCircle2,
   UserPlus,
@@ -37,7 +35,6 @@ import {
   DashboardHelpSupportBar,
   useSetupCompletionState,
 } from "@/components/dashboard/setup-onboarding-modal";
-import { APP_TIMEZONE_LABEL } from "@/lib/config/timezone";
 
 export interface AttendanceTrendPoint {
   date: string;
@@ -512,13 +509,8 @@ function MembershipBreakdownDonut({
 export function DashboardViewClient(props: DashboardViewProps) {
   const {
     gymId,
-    gymName,
-    branchName,
     selectedBranchId,
     branches,
-    userFirstName,
-    greeting,
-    formattedDateIST,
     generatedAtIso,
     capabilities,
     kpis,
@@ -527,7 +519,6 @@ export function DashboardViewClient(props: DashboardViewProps) {
     needsAttention,
     recentActivities,
     modalPlans,
-    pilotStatus,
     loadError,
     setupProgress,
   } = props;
@@ -660,90 +651,6 @@ export function DashboardViewClient(props: DashboardViewProps) {
 
   return (
     <div className="space-y-4">
-      {/* ====================================================================
-          1. HERO GREETING BANNER (Visible gym image on right across all themes)
-          ==================================================================== */}
-      <section className="relative overflow-hidden rounded-2xl bg-card text-card-foreground border border-border p-4 sm:p-5 shadow-xs">
-        {/* Blended Dumbbell Gym Image (clearly visible on right, crisp contrast on left) */}
-        <div className="pointer-events-none absolute inset-y-0 right-0 h-full w-52 sm:w-72 lg:w-[420px] select-none">
-          <Image
-            src="/images/auth-gym-dumbbells.jpg"
-            alt=""
-            fill
-            sizes="(max-width: 640px) 220px, (max-width: 1024px) 288px, 420px"
-            className="object-cover object-center opacity-65 sm:opacity-75 dark:opacity-55"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-card via-card/80 via-40% to-transparent" />
-        </div>
-
-        <div className="relative z-10 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            {/* Mobile Eyebrow: Live Dot + Time-aware Greeting */}
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground lg:hidden">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="truncate">
-                {greeting}, {userFirstName}
-              </span>
-            </div>
-
-            {/* Desktop Workspace Eyebrow Heading */}
-            <div className="hidden lg:flex items-center gap-2 mb-1">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-primary truncate">
-                {gymName}
-              </h2>
-              <span className="text-muted-foreground/60">•</span>
-              <span className="text-xs font-semibold text-muted-foreground truncate">
-                {branchName}
-              </span>
-            </div>
-
-            {/* Single Page Heading (Mobile shows Gym Name, Desktop shows Welcome Back) */}
-            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-tight text-foreground truncate mt-0.5 lg:mt-0">
-              <span className="lg:hidden">{gymName}</span>
-              <span className="hidden lg:inline">Welcome back, {userFirstName}!</span>
-            </h1>
-            <div className="text-[11px] font-medium text-muted-foreground lg:hidden truncate mt-0.5">
-              {branchName} · {formattedDateIST}
-            </div>
-          </div>
-
-          {/* Right Context: Mobile Trial Pill + Desktop IST Date Box */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            {pilotStatus?.isPilot && (
-              <Link
-                href={`/app/${gymId}/settings`}
-                className="inline-flex items-center gap-2 rounded-xl bg-card/95 text-card-foreground border border-border px-3 py-1.5 shadow-xs hover:bg-muted/80 transition-colors backdrop-blur-xs"
-              >
-                <Sparkles className="w-4 h-4 text-primary shrink-0" />
-                <div className="leading-tight text-left">
-                  <div className="text-xs font-bold text-foreground">
-                    {pilotStatus.isActive ? "Trial" : "Pilot"}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground whitespace-nowrap">
-                    {pilotStatus.isActive
-                      ? `${pilotStatus.daysRemaining}d left`
-                      : "Grace period"}
-                  </div>
-                </div>
-                <ChevronRight className="w-3.5 h-3.5 text-muted-foreground lg:hidden" />
-              </Link>
-            )}
-
-            <div className="hidden lg:flex items-center gap-2.5 rounded-xl bg-card/95 text-card-foreground border border-border px-3.5 py-2 shadow-2xs backdrop-blur-xs">
-              <Calendar className="w-4 h-4 text-primary shrink-0" />
-              <div className="leading-tight">
-                <div className="text-xs font-bold text-foreground whitespace-nowrap">
-                  {formattedDateIST}
-                </div>
-                <div className="text-[11px] text-muted-foreground whitespace-nowrap">
-                  {APP_TIMEZONE_LABEL}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Non-blocking Query Error Banner */}
       {loadError && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs sm:text-sm text-rose-700 dark:text-rose-300">

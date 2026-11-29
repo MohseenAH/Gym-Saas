@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   Layers,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
+import { BlendedSurfaceBackground } from "@/components/ui/blended-surface-background";
 import { COMPANY_CONTACT } from "@/lib/config/company";
 import { useShellActions, HelpTopic } from "@/components/layout/shell-context";
 import { HelpSupportModal } from "@/components/layout/help-support-modal";
@@ -210,107 +212,99 @@ export function SetupOnboardingModal({
     return () => document.removeEventListener("keydown", onKeyDown);
   });
 
+  const isMounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+
   // Highlight priority: Create Plans if plans === 0; otherwise Add Members
   const highlightPlans = !hasPlans;
   const highlightMembers = hasPlans && !hasMembers;
 
-  return (
-    <>
-      {/* Setup Popup Modal (Desktop centered, Mobile responsive; manually triggered or 3s delayed) */}
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="setup-gym-title"
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] animate-in fade-in duration-150"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) handleDismiss();
-          }}
-        >
-          <div className="relative bg-card text-card-foreground rounded-2xl sm:rounded-3xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] overflow-hidden shadow-2xl border border-border animate-in zoom-in-95 duration-150">
-            {/* Layer 1: Full-Card Gym Background Image */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 select-none"
-              style={{
-                backgroundImage: "url('/images/auth-gym-dumbbells.jpg')",
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-                backgroundRepeat: "no-repeat",
-              }}
-            />
-            {/* Layer 2: Theme-Adaptive Gradient Overlays for Contrast */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-card/95 via-card/82 to-card/55"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-card/50 via-card/85 to-card/96"
-            />
+  const modalContent =
+    isOpen && isMounted ? (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="setup-gym-title"
+        className="fixed inset-0 z-[70] bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] animate-in fade-in duration-150"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleDismiss();
+        }}
+      >
+        <div className="relative bg-card text-card-foreground rounded-2xl md:rounded-2xl max-w-2xl md:max-w-[580px] w-full max-h-[calc(100dvh-1.5rem)] md:max-h-[85dvh] overflow-hidden shadow-2xl border border-border animate-in zoom-in-95 duration-150">
+          {/* Layers 1 & 2: Full-Card Gym Background Image + Theme-Adaptive Blended Overlays */}
+          <BlendedSurfaceBackground
+            imageSrc="/images/auth-gym-dumbbells.jpg"
+            imagePosition="center"
+            overlayIntensity="medium"
+            gradientDirection="to-right"
+            surfaceToken="card"
+          />
 
-            {/* Layer 3: Foreground Content & Interactive Controls */}
-            <div className="relative z-10 max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
-              {/* Header */}
-              <div className="p-4 sm:p-6 pb-3 sm:pb-4">
-                <div className="flex items-center justify-between gap-3 mb-3 sm:mb-4">
-                  <div className="inline-flex items-center gap-2.5 min-w-0">
-                    <GymApraLogo variant="symbol" size="sm" />
-                    <span
-                      className="font-extrabold text-foreground leading-none truncate"
-                      style={{ fontSize: "16px", letterSpacing: "-0.02em" }}
-                    >
-                      GymApra
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleDismiss}
-                    aria-label="Close setup popup"
-                    className="relative z-20 w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-card/95 hover:bg-muted active:scale-95 text-foreground border border-border shadow-md backdrop-blur-xs flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+          {/* Layer 3: Foreground Content & Interactive Controls */}
+          <div className="relative z-10 max-h-[calc(100dvh-1.5rem)] md:max-h-[85dvh] overflow-y-auto">
+            {/* Header */}
+            <div className="p-4 md:p-5 pb-3 md:pb-3">
+              <div className="flex items-center justify-between gap-3 mb-3 md:mb-2.5">
+                <div className="inline-flex items-center gap-2 min-w-0">
+                  <GymApraLogo variant="symbol" size="sm" />
+                  <span
+                    className="font-extrabold text-foreground leading-none truncate"
+                    style={{ fontSize: "15px", letterSpacing: "-0.02em" }}
                   >
-                    <X className="w-4 h-4" strokeWidth={2.25} />
-                  </button>
+                    GymApra
+                  </span>
                 </div>
-
-                <div className="max-w-md space-y-1.5">
-                  <h2
-                    id="setup-gym-title"
-                    className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground leading-tight"
-                  >
-                    Set up <span className="text-primary">your gym</span>
-                  </h2>
-                  <p className="text-xs sm:text-sm text-foreground/80 leading-snug">
-                    Complete these 2 steps to start managing memberships, payments and attendance.
-                  </p>
-                </div>
-
-                {/* Progress Indicator */}
-                <div className="mt-4 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-semibold">
-                    <span className="text-foreground">
-                      {completedSteps} of 2 steps complete
-                    </span>
-                    <span className="text-foreground/75 tabular-nums">
-                      {progressPct}%
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-muted/90 overflow-hidden border border-border/70">
-                    <div
-                      className="h-full bg-primary transition-all duration-300 rounded-full"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleDismiss}
+                  aria-label="Close setup popup"
+                  className="relative z-20 w-10 h-10 md:w-8 md:h-8 rounded-full bg-card/95 hover:bg-muted active:scale-95 text-foreground border border-border shadow-md backdrop-blur-xs flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                >
+                  <X className="w-4 h-4" strokeWidth={2.25} />
+                </button>
               </div>
 
-              {/* Body Content */}
-              <div className="px-4 sm:px-6 pb-4 sm:pb-6 space-y-3 sm:space-y-4">
+              <div className="max-w-md space-y-1">
+                <h2
+                  id="setup-gym-title"
+                  className="text-xl md:text-[22px] font-extrabold tracking-tight text-foreground leading-tight"
+                >
+                  Set up <span className="text-primary">your gym</span>
+                </h2>
+                <p className="text-xs md:text-[13px] text-foreground/80 leading-snug">
+                  Complete these 2 steps to start managing memberships, payments and attendance.
+                </p>
+              </div>
+
+              {/* Progress Indicator */}
+              <div className="mt-4 md:mt-3 space-y-1.5 md:space-y-1">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span className="text-foreground">
+                    {completedSteps} of 2 steps complete
+                  </span>
+                  <span className="text-foreground/75 tabular-nums">
+                    {progressPct}%
+                  </span>
+                </div>
+                <div className="w-full h-2 md:h-1.5 rounded-full bg-muted/90 overflow-hidden border border-border/70">
+                  <div
+                    className="h-full bg-primary transition-all duration-300 rounded-full"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Body Content */}
+            <div className="px-4 md:px-5 pb-4 md:pb-5 space-y-3 md:space-y-3">
               {/* Desktop Side-by-Side Cards */}
-              <div className="hidden md:grid md:grid-cols-2 gap-3">
+              <div className="hidden md:grid md:grid-cols-2 gap-2.5">
                 {/* Step 1: Create Plans */}
                 <div
-                  className={`p-4 rounded-2xl border bg-card/95 flex flex-col justify-between gap-3 transition-all shadow-xs ${
+                  className={`p-3.5 rounded-xl border bg-card/95 flex flex-col justify-between gap-2.5 transition-all shadow-xs ${
                     hasPlans
                       ? "border-emerald-500/45"
                       : highlightPlans
@@ -318,23 +312,23 @@ export function SetupOnboardingModal({
                       : "border-border"
                   }`}
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-2.5">
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
                         hasPlans
                           ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
                           : "bg-primary/15 text-primary border-primary/25"
                       }`}
                     >
                       {hasPlans ? (
-                        <CheckCircle2 className="w-5 h-5" />
+                        <CheckCircle2 className="w-4 h-4" />
                       ) : (
-                        <Layers className="w-5 h-5" />
+                        <Layers className="w-4 h-4" />
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-foreground">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-sm font-bold text-foreground leading-tight">
                           1. Create Plans
                         </h3>
                         {hasPlans && (
@@ -343,7 +337,7 @@ export function SetupOnboardingModal({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground mt-1 leading-snug">
+                      <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
                         {hasPlans
                           ? `${plansCount} active plan${plansCount === 1 ? "" : "s"} created.`
                           : "Add at least one membership plan for your gym."}
@@ -358,7 +352,7 @@ export function SetupOnboardingModal({
                         setManualOpen(false);
                         onOpenCreatePlan();
                       }}
-                      className={`w-full h-10 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`w-full h-9 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                         hasPlans
                           ? "bg-muted hover:bg-muted/80 text-foreground border border-border"
                           : "bg-primary hover:opacity-95 text-primary-foreground shadow-xs"
@@ -372,7 +366,7 @@ export function SetupOnboardingModal({
 
                 {/* Step 2: Add Members */}
                 <div
-                  className={`p-4 rounded-2xl border bg-card/95 flex flex-col justify-between gap-3 transition-all shadow-xs ${
+                  className={`p-3.5 rounded-xl border bg-card/95 flex flex-col justify-between gap-2.5 transition-all shadow-xs ${
                     hasMembers
                       ? "border-emerald-500/45"
                       : highlightMembers
@@ -380,9 +374,9 @@ export function SetupOnboardingModal({
                       : "border-border"
                   }`}
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-2.5">
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
                         hasMembers
                           ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
                           : highlightMembers
@@ -391,14 +385,14 @@ export function SetupOnboardingModal({
                       }`}
                     >
                       {hasMembers ? (
-                        <CheckCircle2 className="w-5 h-5" />
+                        <CheckCircle2 className="w-4 h-4" />
                       ) : (
-                        <Users className="w-5 h-5" />
+                        <Users className="w-4 h-4" />
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-foreground">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-sm font-bold text-foreground leading-tight">
                           2. Add Members
                         </h3>
                         {hasMembers && (
@@ -407,7 +401,7 @@ export function SetupOnboardingModal({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground mt-1 leading-snug">
+                      <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
                         {hasMembers
                           ? `${membersCount} member${membersCount === 1 ? "" : "s"} registered.`
                           : "Add your first member to start using GymApra."}
@@ -422,7 +416,7 @@ export function SetupOnboardingModal({
                         setManualOpen(false);
                         onOpenAddMember();
                       }}
-                      className={`w-full h-10 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`w-full h-9 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                         highlightMembers
                           ? "bg-primary hover:opacity-95 text-primary-foreground shadow-xs"
                           : "bg-muted hover:bg-muted/80 text-foreground border border-border"
@@ -529,7 +523,7 @@ export function SetupOnboardingModal({
               </div>
 
               {/* Help & Support Section inside Popup */}
-              <div className="rounded-2xl bg-card/95 border border-border p-3.5 space-y-2.5 shadow-xs">
+              <div className="rounded-2xl md:rounded-xl bg-card/95 border border-border p-3.5 md:p-3 space-y-2.5 md:space-y-2 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-primary shrink-0" />
@@ -548,7 +542,7 @@ export function SetupOnboardingModal({
                   <button
                     type="button"
                     onClick={() => openHelpGuide("plans")}
-                    className="px-2.5 py-2 rounded-xl bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
+                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
                   >
                     <span className="truncate">How to create plans</span>
                     <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -556,7 +550,7 @@ export function SetupOnboardingModal({
                   <button
                     type="button"
                     onClick={() => openHelpGuide("members")}
-                    className="px-2.5 py-2 rounded-xl bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
+                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
                   >
                     <span className="truncate">How to add members</span>
                     <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -564,30 +558,34 @@ export function SetupOnboardingModal({
                   <button
                     type="button"
                     onClick={() => openHelpGuide("bulk-import")}
-                    className="px-2.5 py-2 rounded-xl bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
+                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
                   >
                     <span className="truncate">Bulk import members</span>
                     <FileSpreadsheet className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                   </button>
                 </div>
 
-                <div className="pt-1">
+                <div className="pt-0.5">
                   <a
                     href={COMPANY_CONTACT.whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full h-10 rounded-xl bg-primary hover:opacity-95 text-primary-foreground text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-opacity"
+                    className="w-full h-10 md:h-9 rounded-xl md:rounded-lg bg-primary hover:opacity-95 text-primary-foreground text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-opacity"
                   >
                     <WhatsAppIcon className="w-4 h-4 shrink-0" />
                     <span>Contact Support</span>
                   </a>
                 </div>
               </div>
-              </div>
             </div>
           </div>
         </div>
-      )}
+      </div>
+    ) : null;
+
+  return (
+    <>
+      {modalContent ? createPortal(modalContent, document.body) : null}
 
       {!shellActions && (
         <HelpSupportModal

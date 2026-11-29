@@ -1,5 +1,5 @@
 // GymApra V2 Lightweight Service Worker - Static Asset Caching
-const CACHE_NAME = "gymapra-v2-static-v2";
+const CACHE_NAME = "gymapra-v2-static-v3";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -42,6 +42,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Never intercept or cache localhost development assets/modules
+  if (
+    url.hostname === "localhost" ||
+    url.hostname === "127.0.0.1" ||
+    url.hostname === "[::1]"
+  ) {
     return;
   }
 

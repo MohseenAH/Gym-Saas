@@ -8,7 +8,11 @@ import {
   isNavItemActive,
   buildBranchHref,
 } from "@/lib/navigation/app-nav";
-import { WorkspacePlanCard, WorkspaceProfileCard } from "./workspace-plan-card";
+import {
+  WorkspacePlanCard,
+  WorkspaceProfileCard,
+  type WorkspaceTrialStatus,
+} from "./workspace-plan-card";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
 import { ChevronLeft } from "lucide-react";
 
@@ -19,6 +23,7 @@ interface SidebarProps {
   userEmail: string;
   userName?: string;
   planLabel: string;
+  trialStatus?: WorkspaceTrialStatus;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onOpenHelpSupport: () => void;
@@ -32,6 +37,7 @@ export function Sidebar({
   userEmail,
   userName,
   planLabel,
+  trialStatus,
   collapsed,
   onToggleCollapse,
   onOpenHelpSupport,
@@ -180,58 +186,55 @@ export function Sidebar({
           );
         })}
 
-        {/* Expanded mode keeps Help & Support + Workspace Plan Card inside scrollable navigation */}
-        {!collapsed && (
+        {/* Expanded mode keeps Help & Support inside the independently scrollable navigation */}
+        {!collapsed && footerItems.length > 0 && (
           <>
-            {footerItems.length > 0 && (
-              <>
-                <div className="my-1.5 border-t border-white/[0.08] shrink-0" />
-                {footerItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={onOpenHelpSupport}
-                      aria-label={item.label}
-                      className="w-full min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium text-left hover:bg-white/[0.06] hover:text-white transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
-                      style={{
-                        color: "var(--sidebar-muted)",
-                        fontSize: "14px",
-                        letterSpacing: "-0.008em",
-                      }}
-                    >
-                      <Icon
-                        className="w-[18px] h-[18px] shrink-0"
-                        strokeWidth={1.75}
-                        style={{ color: "var(--sidebar-muted)" }}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </>
-            )}
-
-            <div className="pt-2.5 pb-1 shrink-0">
-              <WorkspacePlanCard
-                gymId={gymId}
-                role={role}
-                planLabel={planLabel}
-                currentBranchId={currentBranchId}
-                surface="sidebar"
-              />
-            </div>
+            <div className="my-1.5 border-t border-white/[0.08] shrink-0" />
+            {footerItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={onOpenHelpSupport}
+                  aria-label={item.label}
+                  className="w-full min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium text-left hover:bg-white/[0.06] hover:text-white transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
+                  style={{
+                    color: "var(--sidebar-muted)",
+                    fontSize: "14px",
+                    letterSpacing: "-0.008em",
+                  }}
+                >
+                  <Icon
+                    className="w-[18px] h-[18px] shrink-0"
+                    strokeWidth={1.75}
+                    style={{ color: "var(--sidebar-muted)" }}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
           </>
         )}
       </nav>
 
-      {/* Fixed Bottom Footer Area (collapsed preserves icon controls; expanded pins User Profile Card) */}
+      {/* Fixed Bottom Footer Area (expanded pins Workspace Plan Card + User Profile Card permanently; collapsed retains icon controls) */}
       <div
         className={`border-t border-white/[0.08] shrink-0 ${
-          collapsed ? "py-3 px-2 space-y-2" : "p-3"
+          collapsed ? "py-3 px-2 space-y-2" : "p-3 space-y-2.5"
         }`}
       >
+        {!collapsed && (
+          <WorkspacePlanCard
+            gymId={gymId}
+            role={role}
+            planLabel={planLabel}
+            trialStatus={trialStatus}
+            currentBranchId={currentBranchId}
+            surface="sidebar"
+          />
+        )}
+
         {collapsed &&
           footerItems.map((item) => {
             const Icon = item.icon;

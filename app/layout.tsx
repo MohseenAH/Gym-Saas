@@ -34,6 +34,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const isProd = process.env.NODE_ENV === "production";
+
   return (
     <html lang="en" data-theme="titanium-chalk" className="transition-colors duration-200" suppressHydrationWarning>
       <body className="antialiased min-h-screen bg-transparent text-foreground selection:bg-primary/20 selection:text-primary" suppressHydrationWarning>
@@ -66,11 +68,41 @@ export default function RootLayout({
           id="sw-register"
           strategy="afterInteractive"
           dangerouslySetInnerHTML={{
-            __html: `
-              if (typeof window !== 'undefined' && 'serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').catch(function() {});
-                });
+            __html: isProd
+              ? `
+              if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+                var host = window.location.hostname;
+                var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+                if (isLocal) {
+                  navigator.serviceWorker.getRegistrations().then(function(regs) {
+                    regs.forEach(function(reg) { reg.unregister(); });
+                  }).catch(function() {});
+                  if ('caches' in window) {
+                    caches.keys().then(function(keys) {
+                      keys.forEach(function(key) {
+                        if (key.indexOf('gymapra') === 0) caches.delete(key);
+                      });
+                    }).catch(function() {});
+                  }
+                } else if (window.location.protocol === 'https:') {
+                  window.addEventListener('load', function() {
+                    navigator.serviceWorker.register('/sw.js').catch(function() {});
+                  });
+                }
+              }
+            `
+              : `
+              if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+                navigator.serviceWorker.getRegistrations().then(function(regs) {
+                  regs.forEach(function(reg) { reg.unregister(); });
+                }).catch(function() {});
+                if ('caches' in window) {
+                  caches.keys().then(function(keys) {
+                    keys.forEach(function(key) {
+                      if (key.indexOf('gymapra') === 0) caches.delete(key);
+                    });
+                  }).catch(function() {});
+                }
               }
             `,
           }}

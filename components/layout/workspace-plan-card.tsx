@@ -1,16 +1,23 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { StaffRole } from "@/lib/auth/roles";
 import { hasCapability } from "@/lib/auth/capabilities";
+import { BlendedSurfaceBackground } from "@/components/ui/blended-surface-background";
 import { getInitials } from "./shell-controls";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
+
+export interface WorkspaceTrialStatus {
+  isPilot: boolean;
+  isActive: boolean;
+  daysRemaining: number;
+}
 
 interface WorkspacePlanCardProps {
   gymId: string;
   role: StaffRole;
   planLabel: string;
+  trialStatus?: WorkspaceTrialStatus;
   currentBranchId?: string | null;
   surface?: "sidebar" | "card";
   onNavigate?: () => void;
@@ -24,6 +31,7 @@ export function WorkspacePlanCard({
   gymId,
   role,
   planLabel,
+  trialStatus,
   currentBranchId,
   surface = "sidebar",
   onNavigate,
@@ -31,6 +39,11 @@ export function WorkspacePlanCard({
   const canManageSettings = hasCapability(role, "settings:manage");
   const isUpgradeEligible = /pilot|starter|trial/i.test(planLabel);
   const ctaLabel = isUpgradeEligible ? "Upgrade Plan" : "Manage Plan";
+  const rightMetaLabel = trialStatus?.isPilot
+    ? trialStatus.isActive
+      ? `${trialStatus.daysRemaining}d left`
+      : "Grace period"
+    : "Workspace";
 
   const billingParams = new URLSearchParams({ section: "billing" });
   if (currentBranchId && currentBranchId !== "all") {
@@ -57,40 +70,14 @@ export function WorkspacePlanCard({
       }
     >
       {/* Optimized Local Gym Equipment Photo + Theme-Adaptive Gradient Blend */}
-      <div className="pointer-events-none absolute inset-0 select-none" aria-hidden="true">
-        <Image
-          src="/images/auth-gym-dumbbells.jpg"
-          alt=""
-          fill
-          sizes="260px"
-          className={`object-cover object-right ${
-            isSidebar ? "opacity-40" : "opacity-25 dark:opacity-35"
-          }`}
-        />
-        {isSidebar ? (
-          <>
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  "linear-gradient(120deg, var(--sidebar) 24%, rgba(9, 9, 11, 0.72) 64%, rgba(9, 9, 11, 0.28) 100%)",
-              }}
-            />
-            <div
-              className="absolute inset-x-0 bottom-0 h-14"
-              style={{
-                background:
-                  "linear-gradient(to top, var(--sidebar) 12%, transparent 100%)",
-              }}
-            />
-          </>
-        ) : (
-          <>
-            <div className="absolute inset-0 bg-gradient-to-r from-card via-card/90 to-card/35" />
-            <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card via-card/70 to-transparent" />
-          </>
-        )}
-      </div>
+      <BlendedSurfaceBackground
+        imageSrc="/images/auth-gym-dumbbells.jpg"
+        imagePosition="right"
+        overlayIntensity="medium"
+        gradientDirection="to-right"
+        surfaceToken={isSidebar ? "sidebar" : "card"}
+        imageClassName={isSidebar ? "opacity-45" : "opacity-30 dark:opacity-40"}
+      />
 
       {/* Card Content */}
       <div className="relative z-10 p-3.5 space-y-2.5">
@@ -112,8 +99,8 @@ export function WorkspacePlanCard({
           </span>
 
           <span
-            className={`font-medium uppercase tracking-wider ${
-              isSidebar ? "opacity-70" : "text-muted-foreground"
+            className={`font-medium uppercase tracking-wider shrink-0 ${
+              isSidebar ? "opacity-80" : "text-muted-foreground"
             }`}
             style={{
               color: isSidebar ? "var(--sidebar-muted)" : undefined,
@@ -121,7 +108,7 @@ export function WorkspacePlanCard({
               lineHeight: "1",
             }}
           >
-            Workspace
+            {rightMetaLabel}
           </span>
         </div>
 
