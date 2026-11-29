@@ -209,7 +209,8 @@ export default async function GettingStartedPage({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
         {/* Step 1: Membership Pricing Plans */}
         <div
-          className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all ${
+          id="plans"
+          className={`scroll-mt-20 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all ${
             isStep1Done
               ? "bg-card border-border shadow-xs"
               : "bg-card border-primary/40 ring-1 ring-primary/20 shadow-xs"
@@ -272,7 +273,8 @@ export default async function GettingStartedPage({
 
         {/* Step 2: Register or Import Members */}
         <div
-          className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all ${
+          id="members"
+          className={`scroll-mt-20 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all ${
             isStep2Done
               ? "bg-card border-border shadow-xs"
               : "bg-card border-primary/40 ring-1 ring-primary/20 shadow-xs"
@@ -461,7 +463,10 @@ export default async function GettingStartedPage({
       </div>
 
       {/* CSV Template Quick Guide Card */}
-      <div className="bg-card rounded-2xl sm:rounded-3xl border border-border shadow-xs p-5 sm:p-6 text-card-foreground">
+      <div
+        id="bulk-import"
+        className="scroll-mt-20 bg-card rounded-2xl sm:rounded-3xl border border-border shadow-xs p-5 sm:p-6 text-card-foreground"
+      >
         <div className="flex items-center gap-3 mb-3">
           <div className="p-2.5 bg-primary/10 text-primary rounded-xl shrink-0">
             <FileSpreadsheet className="w-5 h-5" />

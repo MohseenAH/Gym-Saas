@@ -18,6 +18,9 @@ interface QuickEnrollModalProps {
   plans: Plan[];
   triggerLabel?: string;
   triggerClassName?: string;
+  controlledOpen?: boolean;
+  onControlledClose?: () => void;
+  hideTrigger?: boolean;
 }
 
 export function QuickEnrollModal({
@@ -26,9 +29,13 @@ export function QuickEnrollModal({
   plans,
   triggerLabel = "+ Add Member",
   triggerClassName,
+  controlledOpen,
+  onControlledClose,
+  hideTrigger = false,
 }: QuickEnrollModalProps) {
   const router = useRouter();
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,7 +107,8 @@ export function QuickEnrollModal({
   }
 
   function handleClose() {
-    setIsOpen(false);
+    setInternalOpen(false);
+    onControlledClose?.();
     setCreatedInviteUrl(null);
     setCreatedWaUrl(null);
     setFullName("");
@@ -125,16 +133,18 @@ export function QuickEnrollModal({
 
   return (
     <>
-      <button
-        onClick={() => setIsOpen(true)}
-        className={
-          triggerClassName ||
-          "flex items-center justify-center gap-2 h-10 sm:h-11 px-4 py-2 bg-primary hover:opacity-95 text-primary-foreground rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-primary/20 transition-all cursor-pointer w-full sm:w-auto"
-        }
-      >
-        <UserPlus className="w-4 h-4" />
-        <span>{triggerLabel}</span>
-      </button>
+      {!hideTrigger && (
+        <button
+          onClick={() => setInternalOpen(true)}
+          className={
+            triggerClassName ||
+            "flex items-center justify-center gap-2 h-10 sm:h-11 px-4 py-2 bg-primary hover:opacity-95 text-primary-foreground rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-primary/20 transition-all cursor-pointer w-full sm:w-auto"
+          }
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>{triggerLabel}</span>
+        </button>
+      )}
 
       {isOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">

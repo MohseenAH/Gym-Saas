@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, type ReactNode } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -32,6 +32,11 @@ import {
 import { QuickEnrollModal } from "@/components/members/quick-enroll-modal";
 import { CreatePlanModal } from "@/components/memberships/create-plan-modal";
 import { KpiCard } from "@/components/ui/kpi-card";
+import {
+  SetupOnboardingModal,
+  DashboardHelpSupportBar,
+} from "@/components/dashboard/setup-onboarding-modal";
+import { APP_TIMEZONE_LABEL } from "@/lib/config/timezone";
 
 export interface AttendanceTrendPoint {
   date: string;
@@ -118,7 +123,10 @@ export interface DashboardViewProps {
     badgeText: string;
   };
   loadError?: string | null;
-  setupBanner?: ReactNode;
+  setupProgress: {
+    plansCount: number;
+    membersCount: number;
+  };
 }
 
 type TrendRange = "7d" | "30d";
@@ -520,12 +528,13 @@ export function DashboardViewClient(props: DashboardViewProps) {
     modalPlans,
     pilotStatus,
     loadError,
-    setupBanner,
+    setupProgress,
   } = props;
 
   const router = useRouter();
   const [trendRange, setTrendRange] = useState<TrendRange>("7d");
   const [createPlanOpen, setCreatePlanOpen] = useState(false);
+  const [quickEnrollOpen, setQuickEnrollOpen] = useState(false);
   const [showAllMobileActions, setShowAllMobileActions] = useState(false);
 
   const activeTrendPoints =
@@ -641,26 +650,26 @@ export function DashboardViewClient(props: DashboardViewProps) {
   return (
     <div className="space-y-4">
       {/* ====================================================================
-          1. HERO GREETING BANNER (No unnecessary descriptive subtitle)
+          1. HERO GREETING BANNER (Visible gym image on right across all themes)
           ==================================================================== */}
-      <section className="relative overflow-hidden rounded-2xl bg-primary text-primary-foreground lg:bg-card lg:text-card-foreground lg:border lg:border-border p-4 sm:p-5 shadow-xs">
-        {/* Subtle Decorative Gym Image Blend (Right side, desktop & mobile) */}
-        <div className="pointer-events-none absolute inset-y-0 right-0 h-full w-44 sm:w-64 lg:w-80 select-none">
+      <section className="relative overflow-hidden rounded-2xl bg-card text-card-foreground border border-border p-4 sm:p-5 shadow-xs">
+        {/* Blended Dumbbell Gym Image (clearly visible on right, crisp contrast on left) */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 h-full w-52 sm:w-72 lg:w-[420px] select-none">
           <Image
             src="/images/auth-gym-dumbbells.jpg"
             alt=""
             fill
-            sizes="(max-width: 1024px) 220px, 320px"
-            className="object-cover object-center opacity-15 lg:opacity-25 dark:lg:opacity-20"
+            sizes="(max-width: 640px) 220px, (max-width: 1024px) 288px, 420px"
+            className="object-cover object-center opacity-65 sm:opacity-75 dark:opacity-55"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-primary via-primary/85 to-primary/25 lg:from-card lg:via-card/85 lg:to-card/15" />
+          <div className="absolute inset-0 bg-gradient-to-r from-card via-card/80 via-40% to-transparent" />
         </div>
 
         <div className="relative z-10 flex items-center justify-between gap-3">
           <div className="min-w-0">
             {/* Mobile Eyebrow: Live Dot + Time-aware Greeting */}
-            <div className="flex items-center gap-1.5 text-xs font-medium opacity-90 lg:hidden">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground lg:hidden">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
               <span className="truncate">
                 {greeting}, {userFirstName}
               </span>
@@ -678,10 +687,13 @@ export function DashboardViewClient(props: DashboardViewProps) {
             </div>
 
             {/* Single Page Heading (Mobile shows Gym Name, Desktop shows Welcome Back) */}
-            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-tight truncate mt-0.5 lg:mt-0">
+            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-tight text-foreground truncate mt-0.5 lg:mt-0">
               <span className="lg:hidden">{gymName}</span>
               <span className="hidden lg:inline">Welcome back, {userFirstName}!</span>
             </h1>
+            <div className="text-[11px] font-medium text-muted-foreground lg:hidden truncate mt-0.5">
+              {branchName} · {formattedDateIST}
+            </div>
           </div>
 
           {/* Right Context: Mobile Trial Pill + Desktop IST Date Box */}
@@ -689,7 +701,7 @@ export function DashboardViewClient(props: DashboardViewProps) {
             {pilotStatus?.isPilot && (
               <Link
                 href={`/app/${gymId}/settings`}
-                className="inline-flex items-center gap-2 rounded-xl bg-card text-card-foreground border border-border px-3 py-1.5 shadow-xs hover:bg-muted/80 transition-colors"
+                className="inline-flex items-center gap-2 rounded-xl bg-card/95 text-card-foreground border border-border px-3 py-1.5 shadow-xs hover:bg-muted/80 transition-colors backdrop-blur-xs"
               >
                 <Sparkles className="w-4 h-4 text-primary shrink-0" />
                 <div className="leading-tight text-left">
@@ -713,7 +725,7 @@ export function DashboardViewClient(props: DashboardViewProps) {
                   {formattedDateIST}
                 </div>
                 <div className="text-[11px] text-muted-foreground whitespace-nowrap">
-                  Asia/Kolkata (IST)
+                  {APP_TIMEZONE_LABEL}
                 </div>
               </div>
             </div>
@@ -739,8 +751,17 @@ export function DashboardViewClient(props: DashboardViewProps) {
         </div>
       )}
 
-      {/* Guided Lifecycle Setup Banner (only when gym is still in setup / unassigned / first check-in) */}
-      {setupBanner}
+      {/* Setup Onboarding Popup + Compact "Complete Setup" Reminder */}
+      <SetupOnboardingModal
+        gymId={gymId}
+        branchId={selectedBranchId}
+        plansCount={setupProgress.plansCount}
+        membersCount={setupProgress.membersCount}
+        canManagePlans={capabilities.canManagePlans}
+        canManageMembers={capabilities.canManageMembers}
+        onOpenCreatePlan={() => setCreatePlanOpen(true)}
+        onOpenAddMember={() => setQuickEnrollOpen(true)}
+      />
 
       {/* ====================================================================
           2. KPI CARDS ROW (4-col desktop, 2x2 mobile)
@@ -1130,6 +1151,21 @@ export function DashboardViewClient(props: DashboardViewProps) {
           )}
         </div>
       </section>
+
+      {/* Help & Support Bar (Remains available after onboarding completion) */}
+      <DashboardHelpSupportBar gymId={gymId} />
+
+      {/* Controlled Quick Enroll Modal (for Setup Popup Step 2) */}
+      {capabilities.canManageMembers && (
+        <QuickEnrollModal
+          gymId={gymId}
+          branchId={selectedBranchId}
+          plans={modalPlans}
+          hideTrigger
+          controlledOpen={quickEnrollOpen}
+          onControlledClose={() => setQuickEnrollOpen(false)}
+        />
+      )}
 
       {/* Create Plan Modal (reused from existing memberships component) */}
       {capabilities.canManagePlans && (

@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 import { hasCapability } from "@/lib/auth/capabilities";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
-import { LifecycleStageBanner } from "@/components/dashboard/lifecycle-stage-banner";
 import {
   DashboardViewClient,
   type AttendanceTrendPoint,
@@ -11,7 +10,7 @@ import {
   type NeedsAttentionSummary,
   type RecentActivityItem,
 } from "@/components/dashboard/dashboard-view-client";
-import { getISTDateString, getTodayIST, resolveGymLifecycleStage } from "@/lib/utils";
+import { getISTDateString, getTodayIST } from "@/lib/utils";
 
 interface PageProps {
   params: Promise<{ gymId: string }>;
@@ -319,14 +318,6 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const allPayments = paymentsRes.data || [];
   const rawMemberships = (membershipsRes.data || []) as unknown as RawMembershipItem[];
 
-  const lifecycleStage = resolveGymLifecycleStage({
-    membersCount: totalMembersCount,
-    plansCount,
-    membershipsCount: rawMemberships.length,
-    unassignedCount,
-    todayCheckinsCount: todayCheckIns,
-  });
-
   // Revenue calculations (only paid / partial payments count as collected)
   const validPayments = allPayments.filter(
     (p) => p.payment_status === "paid" || p.payment_status === "partial"
@@ -605,10 +596,6 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     branchList.find((b) => b.id === selectedBranchId)?.name ||
     (branchList.length === 1 ? branchList[0]?.name : "All Branches");
 
-  const showLifecycleBanner =
-    lifecycleStage !== "STAGE_4_ESTABLISHED" ||
-    authContext.role === "trainer";
-
   return (
     <div className="space-y-4 max-w-7xl mx-auto text-foreground">
       <DashboardViewClient
@@ -646,19 +633,10 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         modalPlans={modalPlans}
         pilotStatus={pilotStatus}
         loadError={loadError}
-        setupBanner={
-          showLifecycleBanner ? (
-            <LifecycleStageBanner
-              gymId={gymId}
-              stage={lifecycleStage}
-              plansCount={plansCount}
-              membersCount={totalMembersCount}
-              unassignedCount={unassignedCount}
-              userRole={authContext.role}
-              showEstablishedQuickBar={false}
-            />
-          ) : null
-        }
+        setupProgress={{
+          plansCount,
+          membersCount: totalMembersCount,
+        }}
       />
     </div>
   );
