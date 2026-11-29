@@ -12,7 +12,6 @@ import {
   Edit2,
   FileText,
   IndianRupee,
-  MessageSquare,
   Phone,
   RefreshCw,
   ShieldCheck,
@@ -36,6 +35,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { EditMemberModal } from "@/components/members/edit-member-modal";
 import {
   RenewMembershipModal,
@@ -531,7 +531,7 @@ export function MemberProfileClient({
                       onClick={() => setMobileMoreOpen(false)}
                       className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted transition-colors"
                     >
-                      <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
                       WhatsApp Member
                     </a>
                   )}
@@ -748,7 +748,7 @@ export function MemberProfileClient({
                 rel="noopener noreferrer"
                 className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-3.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 rounded-xl text-xs font-bold transition-colors"
               >
-                <MessageSquare className="w-3.5 h-3.5" />
+                <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
                 WhatsApp
               </a>
             )}
@@ -1202,7 +1202,7 @@ export function MemberProfileClient({
                     !hasPhone ? "opacity-45 pointer-events-none" : ""
                   }`}
                 >
-                  <MessageSquare className="w-4 h-4 text-emerald-600 [.dark_&]:text-emerald-400" />
+                  <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
                   <span className="text-[11px] font-semibold text-foreground leading-tight">
                     WhatsApp Member
                   </span>

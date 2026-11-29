@@ -2,7 +2,8 @@
 
 import { useState, startTransition } from "react";
 import { useRouter } from "next/navigation";
-import { UserPlus, X, Loader2, CheckCircle2, MessageSquare, Copy, Check, IndianRupee } from "lucide-react";
+import { UserPlus, X, Loader2, CheckCircle2, Copy, Check, IndianRupee } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { quickEnrollMemberAction } from "@/lib/actions/members";
 
 interface Plan {
@@ -196,7 +197,7 @@ export function QuickEnrollModal({
                       rel="noopener noreferrer"
                       className="flex items-center justify-center gap-2 w-full h-12 px-4 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer active:scale-[0.99]"
                     >
-                      <MessageSquare className="w-4 h-4" />
+                      <WhatsAppIcon className="w-4 h-4 shrink-0" />
                       Send Portal Link via WhatsApp
                     </a>
                   )}

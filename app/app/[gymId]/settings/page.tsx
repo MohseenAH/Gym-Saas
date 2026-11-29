@@ -36,7 +36,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
   const accountData = gym?.accounts;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="w-full max-w-7xl mx-auto space-y-6">
       <SettingsViewClient
         gymId={gymId}
         gymName={gym?.name || "Gym Workspace"}

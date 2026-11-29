@@ -22,11 +22,11 @@ test.describe("Navigation, Branch Context & Memberships Page E2E", () => {
     expect(match).not.toBeNull();
     const gymId = match![1];
 
-    // 2. Verify Grouped Sidebar navigation items exist
-    await expect(page.getByText("Overview", { exact: true })).toBeVisible();
-    await expect(page.getByText("Gym Operations", { exact: true })).toBeVisible();
-    await expect(page.getByText("Finance & Insights", { exact: true })).toBeVisible();
-    await expect(page.getByText("Gym Management", { exact: true })).toBeVisible();
+    // 2. Verify Flat Sidebar navigation items exist (no group headings)
+    await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Members", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Help & Support" })).toBeVisible();
 
     // 3. Navigate to the new Memberships Page via sidebar
     const membershipsLink = page.getByRole("link", { name: "Memberships" });

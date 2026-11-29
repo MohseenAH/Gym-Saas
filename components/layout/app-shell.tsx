@@ -1,25 +1,54 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useState, useEffect, useRef, useSyncExternalStore, useCallback } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { StaffRole } from "@/lib/auth/roles";
+import { hasCapability } from "@/lib/auth/capabilities";
+import { getAppNavItems } from "@/lib/navigation/app-nav";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
+import { MobileBottomNav } from "./mobile-bottom-nav";
+import { MobileMoreMenu } from "./mobile-more-menu";
 import { ThemedPageBackground } from "./themed-page-background";
-import { StaffRole } from "@/lib/auth/roles";
-import { X } from "lucide-react";
+import { ShellActionsProvider, HelpTopic } from "./shell-context";
+import { HelpSupportModal } from "./help-support-modal";
+import {
+  ShellSearchModal,
+  ShellBranch,
+  MyProfileModal,
+} from "./shell-controls";
 
-interface Branch {
-  id: string;
-  name: string;
+const SIDEBAR_STORAGE_KEY = "gymapra_sidebar_collapsed";
+const SIDEBAR_EVENT = "gymapra-sidebar-change";
+
+function subscribeSidebarState(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = () => callback();
+  window.addEventListener("storage", handler);
+  window.addEventListener(SIDEBAR_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(SIDEBAR_EVENT, handler);
+  };
+}
+
+function getSidebarCollapsedSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 interface AppShellProps {
   gymId: string;
   gymName: string;
   role: StaffRole;
-  branches: Branch[];
+  branches: ShellBranch[];
   userEmail: string;
   userName: string;
+  planLabel?: string;
   children: React.ReactNode;
 }
 
@@ -30,22 +59,91 @@ export function AppShell({
   branches,
   userEmail,
   userName,
+  planLabel = "Pilot Pro",
   children,
 }: AppShellProps) {
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
-  const drawerOpenRef = useRef(mobileDrawerOpen);
+  const searchParams = useSearchParams();
+  const currentBranchId = searchParams.get("branchId");
+
+  const sidebarCollapsed = useSyncExternalStore(
+    subscribeSidebarState,
+    getSidebarCollapsedSnapshot,
+    () => false
+  );
+
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpTopic, setHelpTopic] = useState<HelpTopic>("plans");
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  const moreOpenRef = useRef(moreMenuOpen);
+  const searchOpenRef = useRef(searchOpen);
+  const helpOpenRef = useRef(helpOpen);
+  const profileOpenRef = useRef(profileOpen);
 
   useEffect(() => {
-    drawerOpenRef.current = mobileDrawerOpen;
-  }, [mobileDrawerOpen]);
+    moreOpenRef.current = moreMenuOpen;
+  }, [moreMenuOpen]);
+
+  useEffect(() => {
+    searchOpenRef.current = searchOpen;
+  }, [searchOpen]);
+
+  useEffect(() => {
+    helpOpenRef.current = helpOpen;
+  }, [helpOpen]);
+
+  useEffect(() => {
+    profileOpenRef.current = profileOpen;
+  }, [profileOpen]);
+
+  const toggleSidebar = useCallback(() => {
+    try {
+      const next = !getSidebarCollapsedSnapshot();
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+      window.dispatchEvent(new Event(SIDEBAR_EVENT));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const openHelpSupport = useCallback((topic?: HelpTopic) => {
+    if (topic) setHelpTopic(topic);
+    setHelpOpen(true);
+  }, []);
+
+  const openSearch = useCallback(() => {
+    setSearchOpen(true);
+  }, []);
 
   useEffect(() => {
     if (gymId && typeof document !== "undefined") {
       document.cookie = `gymapra_last_gym_id=${gymId}; path=/; max-age=31536000; SameSite=Lax`;
     }
   }, [gymId]);
+
+  // Global Cmd+K / Ctrl+K shortcut for quick navigation search
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Push lightweight overlay history entry when opening Full-Screen More menu on mobile so Back closes it cleanly
+  function handleOpenMoreMenu() {
+    setMoreMenuOpen(true);
+    if (typeof window !== "undefined") {
+      window.history.pushState({ gymapraOverlayGuard: true }, "");
+    }
+  }
 
   // Dashboard-First Mobile & PWA Back Navigation (no double-back timer or exit toast)
   useEffect(() => {
@@ -59,25 +157,30 @@ export function AppShell({
     if (!isStandalonePWA && !isMobileViewport) return;
 
     const dashboardPath = `/app/${gymId}/dashboard`;
-    const primaryPaths = new Set([
-      `/app/${gymId}/dashboard`,
-      `/app/${gymId}/members`,
-      `/app/${gymId}/memberships`,
-      `/app/${gymId}/attendance`,
-      `/app/${gymId}/payments`,
-      `/app/${gymId}/expenses`,
-      `/app/${gymId}/reports`,
-      `/app/${gymId}/follow-ups`,
-      `/app/${gymId}/staff`,
-      `/app/${gymId}/branches`,
-      `/app/${gymId}/notices`,
-      `/app/${gymId}/settings`,
-    ]);
+    const primaryPaths = new Set(
+      getAppNavItems(gymId)
+        .map((item) => item.href)
+        .filter((href): href is string => Boolean(href))
+    );
 
     function handlePopState() {
-      // 1. Close mobile drawer if open
-      if (drawerOpenRef.current) {
-        setMobileDrawerOpen(false);
+      // 1. Close Full-Screen More Menu / Search / Help overlays if open
+      if (moreOpenRef.current) {
+        setMoreMenuOpen(false);
+        return;
+      }
+      if (searchOpenRef.current) {
+        setSearchOpen(false);
+        window.history.pushState({ gymapraOverlayGuard: true }, "");
+        return;
+      }
+      if (helpOpenRef.current) {
+        setHelpOpen(false);
+        window.history.pushState({ gymapraOverlayGuard: true }, "");
+        return;
+      }
+      if (profileOpenRef.current) {
+        setProfileOpen(false);
         window.history.pushState({ gymapraOverlayGuard: true }, "");
         return;
       }
@@ -107,9 +210,7 @@ export function AppShell({
 
       if (!isStandalonePWA) return;
 
-      // 4. Dashboard-first back navigation in installed PWA:
-      //    Back from any non-dashboard primary tab returns directly to Dashboard.
-      //    Back from Dashboard allows normal platform exit behaviour without trapping.
+      // 4. Dashboard-first back navigation in installed PWA
       if (pathname !== dashboardPath && primaryPaths.has(pathname)) {
         router.replace(dashboardPath);
       }
@@ -122,64 +223,103 @@ export function AppShell({
   }, [gymId, pathname, router]);
 
   return (
-    <div className="relative min-h-screen bg-transparent text-foreground">
-      {/* Dynamic Themed Background Layer */}
-      <ThemedPageBackground />
+    <ShellActionsProvider value={{ openHelpSupport, openSearch }}>
+      <div className="relative min-h-dvh bg-transparent text-foreground">
+        {/* Dynamic Themed Background Layer */}
+        <ThemedPageBackground />
 
-      {/* Main App Container */}
-      <div className="relative z-10 flex h-screen overflow-hidden bg-transparent">
-        {/* Desktop Persistent Sidebar */}
-        <div className="hidden md:flex shrink-0">
-          <Sidebar gymId={gymId} gymName={gymName} role={role} branches={branches} />
-        </div>
+        {/* Main App Container (no z-index stacking trap so topbar/page popovers layer above MobileBottomNav) */}
+        <div className="relative flex h-dvh w-full overflow-hidden bg-transparent">
+          {/* Desktop Collapsible Flat Sidebar */}
+          <div className="hidden md:flex shrink-0">
+            <Sidebar
+              gymId={gymId}
+              gymName={gymName}
+              role={role}
+              userEmail={userEmail}
+              userName={userName}
+              planLabel={planLabel}
+              collapsed={sidebarCollapsed}
+              onToggleCollapse={toggleSidebar}
+              onOpenHelpSupport={() => openHelpSupport("plans")}
+              onOpenMyProfile={() => setProfileOpen(true)}
+            />
+          </div>
 
-        {/* Mobile Slide-Over Drawer */}
-        {mobileDrawerOpen && (
-          <div className="fixed inset-0 z-50 md:hidden flex">
-            {/* Backdrop */}
-            <div
-              className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
-              onClick={() => setMobileDrawerOpen(false)}
+          {/* Main Content Area (automatically adjusts width when sidebar expands/collapses) */}
+          <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden bg-transparent">
+            <Topbar
+              gymId={gymId}
+              gymName={gymName}
+              role={role}
+              branches={branches}
+              userEmail={userEmail}
+              userName={userName}
+              planLabel={planLabel}
+              sidebarCollapsed={sidebarCollapsed}
+              onToggleSidebar={toggleSidebar}
+              onOpenSearch={openSearch}
             />
 
-            {/* Drawer Content */}
-            <div className="relative z-10 w-72 max-w-[85vw] bg-card text-card-foreground h-full shadow-2xl flex flex-col border-r border-border animate-in slide-in-from-left duration-200">
-              <div className="absolute right-3 top-3.5 z-20">
-                <button
-                  onClick={() => setMobileDrawerOpen(false)}
-                  className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                  aria-label="Close menu"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <Sidebar
-                gymId={gymId}
-                gymName={gymName}
-                role={role}
-                branches={branches}
-                onNavigate={() => setMobileDrawerOpen(false)}
-              />
-            </div>
+            <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5 sm:p-5 md:p-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 bg-transparent">
+              {children}
+            </main>
           </div>
-        )}
-
-        {/* Main Content Area */}
-        <div className="flex flex-col flex-1 min-w-0 overflow-hidden bg-transparent">
-          <Topbar
-            gymId={gymId}
-            gymName={gymName}
-            role={role}
-            branches={branches}
-            userEmail={userEmail}
-            userName={userName}
-            onMenuClick={() => setMobileDrawerOpen(true)}
-          />
-          <main className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 bg-transparent">
-            {children}
-          </main>
         </div>
+
+        {/* Mobile Bottom Navigation */}
+        <MobileBottomNav
+          gymId={gymId}
+          role={role}
+          moreOpen={moreMenuOpen}
+          onOpenMore={handleOpenMoreMenu}
+        />
+
+        {/* Mobile Full-Screen More Navigation */}
+        <MobileMoreMenu
+          open={moreMenuOpen}
+          onClose={() => setMoreMenuOpen(false)}
+          gymId={gymId}
+          role={role}
+          userName={userName}
+          userEmail={userEmail}
+          planLabel={planLabel}
+          onOpenHelpSupport={() => openHelpSupport("plans")}
+          onOpenMyProfile={() => setProfileOpen(true)}
+        />
+
+        {/* Shared My Profile & Preferences Modal */}
+        <MyProfileModal
+          open={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          gymId={gymId}
+          gymName={gymName}
+          role={role}
+          userEmail={userEmail}
+          userName={userName}
+          planLabel={planLabel}
+          branches={branches}
+        />
+
+        {/* Shared Quick Search Modal */}
+        <ShellSearchModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          gymId={gymId}
+          role={role}
+          currentBranchId={currentBranchId}
+          onOpenHelpSupport={() => openHelpSupport("plans")}
+        />
+
+        {/* Shared Help & Support Modal */}
+        <HelpSupportModal
+          open={helpOpen}
+          onClose={() => setHelpOpen(false)}
+          gymId={gymId}
+          initialTopic={helpTopic}
+          canManageMembers={hasCapability(role, "members:view")}
+        />
       </div>
-    </div>
+    </ShellActionsProvider>
   );
 }

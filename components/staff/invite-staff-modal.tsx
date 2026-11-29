@@ -7,12 +7,12 @@ import {
   X,
   Copy,
   Check,
-  Share2,
   Mail,
   Phone,
   ShieldCheck,
   Loader2,
 } from "lucide-react";
+import { WhatsAppIcon, GmailIcon } from "@/components/ui/brand-icons";
 
 interface Branch {
   id: string;
@@ -273,7 +273,7 @@ export function InviteStaffModal({
                   rel="noopener noreferrer"
                   className="h-11 flex items-center justify-center gap-2 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold text-xs shadow-xs transition-colors"
                 >
-                  <Share2 className="w-4 h-4" /> Send via WhatsApp
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" /> Send via WhatsApp
                 </a>
 
                 <a
@@ -282,7 +282,7 @@ export function InviteStaffModal({
                   rel="noopener noreferrer"
                   className="h-11 flex items-center justify-center gap-2 px-4 rounded-xl bg-foreground text-background hover:opacity-90 font-bold text-xs shadow-xs transition-colors"
                 >
-                  <Mail className="w-4 h-4" /> Send via Gmail
+                  <GmailIcon className="w-4 h-4 shrink-0" /> Send via Gmail
                 </a>
               </div>
 

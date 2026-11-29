@@ -8,10 +8,10 @@ import {
   Users,
   IndianRupee,
   Layers,
-  MessageSquare,
   Building,
   Download,
 } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { getTodayIST, getStatusBadgeClass } from "@/lib/utils";
 
 export interface ReportPayment {
@@ -566,7 +566,7 @@ export function ReportsViewClient({
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] rounded-xl text-xs font-bold transition-colors border border-[#25D366]/20"
                             >
-                              <MessageSquare className="w-3.5 h-3.5" />
+                              <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
                               WhatsApp
                             </a>
                           </td>

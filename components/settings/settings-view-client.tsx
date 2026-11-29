@@ -39,6 +39,7 @@ import {
 import { createBranchAction } from "@/lib/actions/branches";
 import { logoutAction } from "@/lib/actions/auth";
 import { useGymTheme } from "@/lib/theme";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 
 export type SettingsSectionId =
   | "profile"
@@ -367,8 +368,8 @@ export function SettingsViewClient({
             )}
 
             <form onSubmit={handleProfileSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+                <div className="min-w-0">
                   <label
                     htmlFor="settings-gym-name"
                     className="block text-sm font-semibold text-foreground mb-1.5"
@@ -386,7 +387,7 @@ export function SettingsViewClient({
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label
                     htmlFor="settings-gym-phone"
                     className="block text-sm font-semibold text-foreground mb-1.5"
@@ -394,7 +395,7 @@ export function SettingsViewClient({
                     Primary Contact Phone / WhatsApp
                   </label>
                   <div className="relative">
-                    <Phone className="w-4 h-4 text-muted-foreground absolute left-3.5 top-3.5 pointer-events-none" />
+                    <Phone className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       id="settings-gym-phone"
                       type="tel"
@@ -511,8 +512,8 @@ export function SettingsViewClient({
               )}
 
               <form onSubmit={handleAddPlan} className="p-4 rounded-2xl bg-muted/30 border border-border space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 @lg:grid-cols-3 gap-3">
+                  <div className="min-w-0">
                     <label
                       htmlFor="settings-plan-name"
                       className="block text-xs font-semibold text-foreground mb-1"
@@ -647,8 +648,8 @@ export function SettingsViewClient({
               )}
 
               <form onSubmit={handleAddBranch} className="p-4 rounded-2xl bg-muted/30 border border-border space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
+                  <div className="min-w-0">
                     <label
                       htmlFor="settings-branch-name"
                       className="block text-xs font-semibold text-foreground mb-1"
@@ -834,7 +835,7 @@ export function SettingsViewClient({
               <div className="p-4 rounded-2xl bg-muted/40 border border-border space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                    <MessageSquare className="w-4 h-4 text-primary" />
+                    <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
                     <span>Notice Broadcast Template</span>
                   </div>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -849,7 +850,7 @@ export function SettingsViewClient({
               <div className="p-4 rounded-2xl bg-muted/40 border border-border space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                    <MessageSquare className="w-4 h-4 text-primary" />
+                    <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
                     <span>Payment Receipt Template</span>
                   </div>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -1141,7 +1142,7 @@ export function SettingsViewClient({
   }
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="w-full max-w-7xl mx-auto">
       {/* =====================================================================
           MOBILE VIEW (< lg) — Image 1 Reference
           Landing view shows ONLY the 6 settings options; clicking one opens
@@ -1246,7 +1247,7 @@ export function SettingsViewClient({
 
       {/* =====================================================================
           DESKTOP VIEW (lg+) — Image 2 Reference
-          Two-column layout: Left section nav + Right active section card.
+          Two-column layout: Left section nav (260–280px) + Right active panel.
           ===================================================================== */}
       <div className="hidden lg:block space-y-5">
         {/* Desktop Settings Heading */}
@@ -1259,11 +1260,11 @@ export function SettingsViewClient({
           </h1>
         </div>
 
-        <div className="grid grid-cols-12 gap-6 items-start">
+        <div className="flex flex-row gap-6 items-start w-full min-w-0">
           {/* Left Navigation Card */}
           <nav
             aria-label="Settings sections"
-            className="col-span-4 bg-card p-2.5 rounded-2xl border border-border shadow-xs space-y-1"
+            className="w-[260px] xl:w-[280px] shrink-0 bg-card p-2 rounded-2xl border border-border shadow-xs space-y-1"
           >
             {SETTINGS_SECTIONS.map((tab) => {
               const Icon = tab.icon;
@@ -1274,7 +1275,7 @@ export function SettingsViewClient({
                   type="button"
                   onClick={() => selectSection(tab.id)}
                   aria-current={isActive ? "page" : undefined}
-                  className={`w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl text-left transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isActive
                       ? "bg-primary/10 text-primary border border-primary/25 shadow-2xs"
                       : "text-foreground hover:bg-muted/60 border border-transparent"
@@ -1291,10 +1292,10 @@ export function SettingsViewClient({
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-bold leading-tight truncate">
+                      <div className="text-sm font-semibold leading-snug">
                         {tab.title}
                       </div>
-                      <div className="text-[11px] text-muted-foreground font-normal truncate mt-0.5">
+                      <div className="text-[11px] text-muted-foreground font-normal leading-snug mt-0.5 line-clamp-2">
                         {tab.desktopSub}
                       </div>
                     </div>
@@ -1310,7 +1311,7 @@ export function SettingsViewClient({
           </nav>
 
           {/* Right Active Section Content Card */}
-          <div className="col-span-8 min-w-0 bg-card p-6 rounded-2xl border border-border shadow-xs">
+          <div className="flex-1 min-w-0 @container bg-card p-6 xl:p-7 rounded-2xl border border-border shadow-xs">
             {renderSectionContent(desktopActiveSection)}
           </div>
         </div>

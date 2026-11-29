@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Receipt, X, Printer, Share2, Check, Dumbbell } from "lucide-react";
+import { Receipt, X, Printer, Check, Dumbbell } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { formatDate, getISTDateString } from "@/lib/utils";
 
 export interface ReceiptData {
@@ -198,7 +199,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
             rel="noopener noreferrer"
             className="h-11 flex-1 inline-flex items-center justify-center gap-2 px-3 bg-[#25D366] hover:bg-[#20bd5a] text-white rounded-xl text-xs font-bold transition-colors shadow-xs"
           >
-            <Share2 className="w-3.5 h-3.5" />
+            <WhatsAppIcon className="w-4 h-4 shrink-0" />
             Send on WhatsApp
           </a>
           <button

@@ -2,7 +2,8 @@
 
 import { useState, startTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, X, CreditCard, Loader2, MessageSquare, CheckCircle2 } from "lucide-react";
+import { Plus, X, CreditCard, Loader2, CheckCircle2 } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { recordPaymentAction } from "@/lib/actions/payments";
 import { getTodayIST } from "@/lib/utils";
 
@@ -157,7 +158,7 @@ export function RecordPaymentModal({
                     rel="noopener noreferrer"
                     className="h-11 flex items-center justify-center gap-2 w-full px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white rounded-xl text-sm font-bold transition-all shadow-xs cursor-pointer"
                   >
-                    <MessageSquare className="w-4 h-4" />
+                    <WhatsAppIcon className="w-4 h-4 shrink-0" />
                     Send Receipt via WhatsApp
                   </a>
                   <button

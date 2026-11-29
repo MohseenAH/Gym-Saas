@@ -19,6 +19,15 @@ const nextConfig: NextConfig = {
     },
     optimizePackageImports: ["lucide-react"],
   },
+  async redirects() {
+    return [
+      {
+        source: "/app/:gymId/getting-started",
+        destination: "/app/:gymId/dashboard",
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

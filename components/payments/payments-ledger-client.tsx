@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Search,
-  MessageSquare,
   FileText,
   Check,
   Loader2,
@@ -23,6 +22,8 @@ import {
   ChevronDown,
   ArrowRight,
   CheckCircle2,
+} from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
   Calendar,
   ShieldCheck,
   Wallet,
@@ -1001,7 +1002,7 @@ export function PaymentsLedgerClient({
                                     onClick={() => setOpenMenuId(null)}
                                     className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted"
                                   >
-                                    <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                                    <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
                                     Share on WhatsApp
                                   </a>
                                 )}

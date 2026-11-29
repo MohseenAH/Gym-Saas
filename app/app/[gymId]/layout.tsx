@@ -39,14 +39,27 @@ export default async function GymLayout({ children, params }: LayoutProps) {
     user.email?.split("@")[0] ||
     "User";
 
+  const authorizedBranches =
+    authContext.accessibleBranches.length > 0
+      ? authContext.accessibleBranches
+      : authContext.branches;
+
+  const tier = authContext.gym.accounts?.subscription_tier || "pro";
+  const planLabel = authContext.trialStatus.isPilot
+    ? tier === "starter"
+      ? "Pilot"
+      : "Pilot Pro"
+    : tier.charAt(0).toUpperCase() + tier.slice(1);
+
   return (
     <AppShell
       gymId={gymId}
       gymName={authContext.gym.name || "Gym Workspace"}
       role={authContext.role}
-      branches={authContext.branches}
+      branches={authorizedBranches}
       userEmail={user.email || ""}
       userName={userName}
+      planLabel={planLabel}
     >
       {children}
     </AppShell>

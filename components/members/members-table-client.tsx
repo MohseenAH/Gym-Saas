@@ -18,11 +18,11 @@ import {
   Calendar,
   IndianRupee,
   ArrowRight,
-  MessageSquare,
   Edit3,
   UserCheck,
   X,
 } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { EditMemberModal } from "@/components/members/edit-member-modal";
 import { QuickEnrollModal } from "@/components/members/quick-enroll-modal";
@@ -631,7 +631,7 @@ export function MembersTableClient({
                           onClick={() => setOpenMenuId(null)}
                           className="flex items-center gap-2 px-3 py-2 text-foreground hover:bg-muted transition-colors"
                         >
-                          <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                          <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
                           <span>WhatsApp</span>
                         </a>
                       </div>
