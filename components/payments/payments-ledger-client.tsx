@@ -22,8 +22,6 @@ import {
   ChevronDown,
   ArrowRight,
   CheckCircle2,
-} from "lucide-react";
-import { WhatsAppIcon } from "@/components/ui/brand-icons";
   Calendar,
   ShieldCheck,
   Wallet,
@@ -32,6 +30,7 @@ import { WhatsAppIcon } from "@/components/ui/brand-icons";
   Layers,
   MoreVertical,
 } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { FilterPillBar } from "@/components/ui/filter-pill-bar";
 import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";

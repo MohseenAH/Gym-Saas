@@ -18,7 +18,11 @@ import {
   Home,
 } from "lucide-react";
 
-export type AppNavIcon = ComponentType<{ className?: string; style?: CSSProperties }>;
+export type AppNavIcon = ComponentType<{
+  className?: string;
+  style?: CSSProperties;
+  strokeWidth?: number;
+}>;
 
 export type AppNavId =
   | "dashboard"
