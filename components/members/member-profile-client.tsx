@@ -1,41 +1,15 @@
 "use client";
 
 import { useState, startTransition } from "react";
-import Link from "next/link";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   Calendar,
-  CreditCard,
-  Dumbbell,
-  Edit2,
   FileText,
   IndianRupee,
-  Phone,
-  RefreshCw,
-  ShieldCheck,
-  User,
-  AlertTriangle,
-  CheckCircle2,
   Clock,
-  Building,
-  MoreVertical,
-  CheckSquare,
-  Sparkles,
-  ChevronRight,
-  Activity,
   X,
   Loader2,
-  Copy,
-  Check,
-  Crown,
-  Mail,
-  Wallet,
-  ChevronDown,
 } from "lucide-react";
-import { GymApraLogo } from "@/components/ui/gymapra-logo";
-import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { EditMemberModal } from "@/components/members/edit-member-modal";
 import {
   RenewMembershipModal,
@@ -45,6 +19,16 @@ import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
 import { staffCheckInAction } from "@/lib/actions/attendance";
 import { recordPaymentAction } from "@/lib/actions/payments";
 import { getStatusBadgeClass, formatDate } from "@/lib/utils";
+import { MemberProfileHeroAndTabs } from "@/components/members/member-profile-sections";
+import {
+  AdditionalInformationCard,
+  AttendanceSummaryCard,
+  MemberAccountCard,
+  MemberDetailsCard,
+  MemberQuickActionsCard,
+  MembershipSummaryCard,
+  PaymentSummaryCard,
+} from "@/components/members/member-profile-overview-cards";
 
 export interface MemberProfileClientProps {
   gymId: string;
@@ -229,10 +213,8 @@ export function MemberProfileClient({
   const [isRenewOpen, setIsRenewOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedDetails, setCopiedDetails] = useState(false);
 
   // Check-in quick action state
   const [checkInLoading, setCheckInLoading] = useState(false);
@@ -266,26 +248,11 @@ export function MemberProfileClient({
   const shortMemberId = `#${member.id.slice(0, 8).toUpperCase()}`;
 
   const badgeInfo = getMembershipBadgeInfo(member.status, activeMembership, memberships);
-  const showConvertToMembership =
-    permissions.canManageMembers &&
-    (badgeInfo.isTrial || badgeInfo.isUnassigned || badgeInfo.isExpired);
 
   // Confirmed payments only
   const confirmedPayments = payments.filter(
     (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
   );
-  const lastConfirmedPayment = confirmedPayments[0] || null;
-
-  // Membership progress calculation
-  let validityProgress = 0;
-  if (activeMembership) {
-    const startMs = new Date(`${activeMembership.startDate}T00:00:00`).getTime();
-    const endMs = new Date(`${activeMembership.endDate}T00:00:00`).getTime();
-    const todayMs = new Date(`${todayStr}T00:00:00`).getTime();
-    const totalSpan = Math.max(1, endMs - startMs);
-    const elapsed = Math.max(0, Math.min(totalSpan, todayMs - startMs));
-    validityProgress = Math.round((elapsed / totalSpan) * 100);
-  }
 
   // Real chronological activity events
   const activityEvents: ActivityEvent[] = [
@@ -315,15 +282,30 @@ export function MemberProfileClient({
     })),
   ].sort((a, b) => b.sortKey.localeCompare(a.sortKey));
 
-  const recentActivity = activityEvents.slice(0, 5);
-
   function copyMemberId() {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       navigator.clipboard.writeText(shortMemberId);
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 1800);
     }
-    setMenuOpen(false);
+  }
+
+  function copyMemberDetails() {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      const summaryLines = [
+        `Name: ${member.fullName}`,
+        `Member ID: ${shortMemberId}`,
+        `Phone: ${member.phone}`,
+        `Email: ${member.email || "Not provided"}`,
+        `Branch: ${member.branchName}`,
+        `Account Status: ${member.status}`,
+        `Active Plan: ${activeMembership ? activeMembership.planName : "None"}`,
+        `Balance Due: ₹${outstandingDues.toLocaleString("en-IN")}`,
+      ].join("\n");
+      navigator.clipboard.writeText(summaryLines);
+      setCopiedDetails(true);
+      setTimeout(() => setCopiedDetails(false), 1800);
+    }
   }
 
   async function handleMarkAttendance(isOverride = false) {
@@ -461,1203 +443,195 @@ export function MemberProfileClient({
       .join("")
       .slice(0, 2)
       .toUpperCase() || "M";
-  const mobileHeroBadgeClass = badgeInfo.isUnassigned
-    ? "bg-slate-600/90 text-white border-white/25"
-    : badgeInfo.isExpired
-    ? "bg-rose-500/90 text-white border-rose-300/40"
-    : badgeInfo.isTrial
-    ? "bg-purple-500/90 text-white border-purple-300/40"
-    : activeMembership && activeMembership.daysLeft <= 7
-    ? "bg-amber-500/90 text-white border-amber-300/40"
-    : "bg-emerald-600/90 text-white border-emerald-300/40";
   const latestPlanRecord = activeMembership || latestMembership;
   const totalBilled = totalPaid + outstandingDues;
 
   return (
     <div className="space-y-3 md:space-y-5 text-foreground">
-      {/* Mobile Contextual Header & Hero Banner */}
-      <div className="md:hidden space-y-3">
-        <div className="relative flex items-center justify-between gap-2">
-          <Link
-            href={`/app/${gymId}/members`}
-            aria-label="Back to Members"
-            className="h-9 w-9 rounded-full bg-card border border-border shadow-2xs flex items-center justify-center text-foreground hover:bg-muted transition-colors shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-
-          <Link
-            href={`/app/${gymId}/dashboard`}
-            className="inline-flex items-center gap-1.5 min-w-0"
-          >
-            <GymApraLogo variant="symbol" size="sm" />
-            <span className="text-base font-black tracking-tight text-foreground truncate">
-              GymApra
-            </span>
-          </Link>
-
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setMobileMoreOpen((v) => !v)}
-              aria-label="Member actions menu"
-              className="h-9 w-9 rounded-full bg-card border border-border shadow-2xs flex items-center justify-center text-foreground hover:bg-muted transition-colors cursor-pointer"
-            >
-              <MoreVertical className="w-4 h-4" />
-            </button>
-
-            {mobileMoreOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-20"
-                  onClick={() => setMobileMoreOpen(false)}
-                />
-                <div className="absolute right-0 top-11 z-30 w-48 bg-popover text-popover-foreground border border-border rounded-2xl shadow-xl p-1.5 text-xs font-semibold">
-                  {hasPhone && (
-                    <a
-                      href={telUrl}
-                      onClick={() => setMobileMoreOpen(false)}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted transition-colors"
-                    >
-                      <Phone className="w-3.5 h-3.5 text-blue-600" />
-                      Call Member
-                    </a>
-                  )}
-                  {hasPhone && (
-                    <a
-                      href={waDirectUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setMobileMoreOpen(false)}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted transition-colors"
-                    >
-                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
-                      WhatsApp Member
-                    </a>
-                  )}
-                  {permissions.canManageMembers && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMoreOpen(false);
-                        setIsEditOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted text-left transition-colors cursor-pointer"
-                    >
-                      <Edit2 className="w-3.5 h-3.5 text-primary" />
-                      Edit Member
-                    </button>
-                  )}
-                  {permissions.canManageMembers && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMoreOpen(false);
-                        setIsRenewOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted text-left transition-colors cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-primary" />
-                      Renew / Change Plan
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMoreOpen(false);
-                      copyMemberId();
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted text-left transition-colors cursor-pointer"
-                  >
-                    {copiedId ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5 text-muted-foreground" />
-                    )}
-                    {copiedId ? "Copied ID" : "Copy Member ID"}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Mobile Photo Hero Banner */}
-        <div className="relative overflow-hidden rounded-2xl border border-border bg-zinc-900 p-4 text-white shadow-sm">
-          <Image
-            src="/images/auth-gym-dumbbells.jpg"
-            alt=""
-            fill
-            sizes="100vw"
-            className="object-cover object-right opacity-55"
-          />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/85 via-black/70 to-black/45" />
-
-          <div className="relative z-10 flex items-center gap-3.5">
-            <div className="w-16 h-16 rounded-2xl bg-white/15 backdrop-blur-xs border-2 border-white/40 flex items-center justify-center text-2xl font-black text-white shrink-0 shadow-md">
-              {initials}
-            </div>
-
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-start justify-between gap-2">
-                <h1 className="text-lg font-black leading-tight text-white truncate">
-                  {member.fullName}
-                </h1>
-                <span
-                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs ${mobileHeroBadgeClass}`}
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  {badgeInfo.label}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-xs text-white/90 truncate">
-                <Phone className="w-3.5 h-3.5 shrink-0 text-white/75" />
-                <span className="truncate font-medium">
-                  {member.phone || "No phone"}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-xs text-white/80 truncate">
-                <Mail className="w-3.5 h-3.5 shrink-0 text-white/75" />
-                <span className="truncate">
-                  {member.email || `${shortMemberId} • ${member.branchName}`}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Desktop Back Navigation & Header Banner */}
-      <div className="hidden md:block space-y-5">
-      {/* Back Navigation */}
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          href={`/app/${gymId}/members`}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Members
-        </Link>
-      </div>
-
-      {/* Profile Header Banner */}
-      <div className="relative overflow-hidden bg-card rounded-3xl border border-border shadow-xs p-5 sm:p-6 text-card-foreground">
-        {/* Subtle gym background image on right */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 w-1/2 sm:w-2/5 overflow-hidden opacity-15 dark:opacity-10"
-        >
-          <Image
-            src="/images/auth-gym-interior.jpg"
-            alt=""
-            fill
-            sizes="40vw"
-            className="object-cover object-center"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-card via-card/70 to-transparent" />
-        </div>
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Identity */}
-          <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-primary/12 text-primary border border-primary/25 flex items-center justify-center text-xl sm:text-2xl font-black shadow-xs shrink-0">
-              {member.fullName.charAt(0).toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight truncate">
-                  {member.fullName}
-                </h1>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeInfo.className}`}
-                >
-                  {badgeInfo.label}
-                </span>
-                {member.userId && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-primary/10 text-primary border border-primary/20">
-                    <ShieldCheck className="w-3 h-3" /> Portal
-                  </span>
-                )}
-              </div>
-
-              <div className="mt-1.5 flex items-center gap-2.5 sm:gap-3 flex-wrap text-xs text-muted-foreground">
-                <span className="font-mono font-bold text-foreground/80">
-                  {shortMemberId}
-                </span>
-                <span>•</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-foreground/90">
-                  <Building className="w-3.5 h-3.5 text-muted-foreground" />
-                  {member.branchName}
-                </span>
-                <span>•</span>
-                {activeMembership ? (
-                  <span
-                    className={`font-semibold ${
-                      activeMembership.daysLeft < 0
-                        ? "text-rose-600 dark:text-rose-400"
-                        : activeMembership.daysLeft <= 7
-                        ? "text-amber-600 dark:text-amber-400"
-                        : "text-emerald-600 dark:text-emerald-400"
-                    }`}
-                  >
-                    {activeMembership.daysLeft < 0
-                      ? `Expired on ${formatDate(activeMembership.endDate)}`
-                      : `Expires in ${activeMembership.daysLeft}d (${formatDate(
-                          activeMembership.endDate
-                        )})`}
-                  </span>
-                ) : latestMembership ? (
-                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                    Expired on {formatDate(latestMembership.endDate)}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground font-medium">
-                    No active plan
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Header Actions */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
-            {hasPhone ? (
-              <a
-                href={telUrl}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-3.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-400 border border-blue-500/25 rounded-xl text-xs font-bold transition-colors"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                Call
-              </a>
-            ) : (
-              <span
-                aria-disabled="true"
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-3.5 bg-muted/50 text-muted-foreground border border-border rounded-xl text-xs font-bold opacity-60 cursor-not-allowed"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                No Phone
-              </span>
-            )}
-
-            {hasPhone && (
-              <a
-                href={waDirectUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-3.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 rounded-xl text-xs font-bold transition-colors"
-              >
-                <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
-                WhatsApp
-              </a>
-            )}
-
-            {permissions.canManageMembers && (
-              <button
-                type="button"
-                onClick={() => setIsEditOpen(true)}
-                className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-3.5 bg-muted hover:bg-muted/80 text-foreground border border-border rounded-xl text-xs font-bold transition-colors cursor-pointer"
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-                Edit
-              </button>
-            )}
-
-            {/* Contextual Overflow Menu */}
-            <div className="relative">
-              <button
-                type="button"
-                aria-label="More member actions"
-                onClick={() => setMenuOpen((prev) => !prev)}
-                className="inline-flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 bg-muted/70 hover:bg-muted text-foreground border border-border rounded-xl transition-colors cursor-pointer"
-              >
-                <MoreVertical className="w-4 h-4" />
-              </button>
-
-              {menuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-20"
-                    onClick={() => setMenuOpen(false)}
-                  />
-                  <div className="absolute right-0 mt-1.5 w-48 bg-popover text-popover-foreground border border-border rounded-2xl shadow-lg p-1.5 z-30 text-xs font-semibold">
-                    {permissions.canManageMembers && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setIsRenewOpen(true);
-                        }}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted text-left transition-colors cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5 text-primary" />
-                        Renew / Change Plan
-                      </button>
-                    )}
-                    {permissions.canRecordPayments && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setPayAmount(outstandingDues > 0 ? String(outstandingDues) : "");
-                          setIsPaymentModalOpen(true);
-                        }}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted text-left transition-colors cursor-pointer"
-                      >
-                        <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
-                        Record Payment
-                      </button>
-                    )}
-                    {permissions.canRecordAttendance && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          handleMarkAttendance(false);
-                        }}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted text-left transition-colors cursor-pointer"
-                      >
-                        <CheckSquare className="w-3.5 h-3.5 text-amber-600" />
-                        Mark Attendance
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={copyMemberId}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted text-left transition-colors cursor-pointer"
-                    >
-                      {copiedId ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5 text-muted-foreground" />
-                      )}
-                      {copiedId ? "Copied ID" : "Copy Member ID"}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-      </div>
-
-      {/* Action Feedback Banner */}
-      {actionFeedback && (
-        <div
-          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs font-semibold ${
-            actionFeedback.type === "success"
-              ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400"
-              : "bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-400"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {actionFeedback.type === "success" ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
-            <span>{actionFeedback.message}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {actionFeedback.canOverride && (
-              <button
-                type="button"
-                onClick={() => handleMarkAttendance(true)}
-                disabled={checkInLoading}
-                className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 font-bold transition-colors cursor-pointer"
-              >
-                Grace Override Check-in
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setActionFeedback(null)}
-              className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Mobile 4-Tab Segmented Navigation */}
-      <div className="md:hidden flex items-center justify-between gap-0.5 p-1 rounded-2xl bg-card border border-border shadow-2xs">
-        {[
-          { id: "overview" as const, label: "Overview", icon: null },
-          { id: "attendance" as const, label: "Attendance", icon: Calendar },
-          { id: "payments" as const, label: "Payments", icon: CreditCard },
-          { id: "activity" as const, label: "History", icon: Clock },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`h-9 px-2 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-              }`}
-            >
-              {Icon && <Icon className="w-3 h-3 shrink-0" />}
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Mobile Membership Tab Back Pill */}
-      {activeTab === "membership" && (
-        <div className="md:hidden flex items-center justify-between gap-2 px-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab("overview")}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Overview
-          </button>
-          <span className="text-[11px] font-semibold text-muted-foreground">
-            {memberships.length} contract{memberships.length === 1 ? "" : "s"}
-          </span>
-        </div>
-      )}
-
-      {/* Desktop Navigation Tabs */}
-      <div className="hidden md:flex items-center gap-1.5 border-b border-border pb-2.5 overflow-x-auto no-scrollbar">
-        {[
-          { id: "overview" as const, label: "Overview", icon: User },
-          {
-            id: "membership" as const,
-            label: `Membership (${memberships.length})`,
-            icon: Calendar,
-          },
-          {
-            id: "attendance" as const,
-            label: `Attendance (${attendance.length})`,
-            icon: Clock,
-          },
-          {
-            id: "payments" as const,
-            label: `Payments (${payments.length})`,
-            icon: CreditCard,
-          },
-          {
-            id: "activity" as const,
-            label: `Activity (${activityEvents.length})`,
-            icon: Activity,
-          },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                isActive
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <MemberProfileHeroAndTabs
+        gymId={gymId}
+        member={member}
+        initials={initials}
+        shortMemberId={shortMemberId}
+        hasPhone={hasPhone}
+        telUrl={telUrl}
+        waDirectUrl={waDirectUrl}
+        outstandingDues={outstandingDues}
+        hasActiveOrLatestPlan={Boolean(latestPlanRecord)}
+        membershipBadge={badgeInfo}
+        permissions={permissions}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        counts={{
+          memberships: memberships.length,
+          attendance: attendance.length,
+          payments: payments.length,
+          activity: activityEvents.length,
+        }}
+        checkInLoading={checkInLoading}
+        actionFeedback={actionFeedback}
+        onDismissFeedback={() => setActionFeedback(null)}
+        onMarkAttendance={handleMarkAttendance}
+        onOpenEdit={() => setIsEditOpen(true)}
+        onOpenPayment={() => {
+          setPayAmount(outstandingDues > 0 ? String(outstandingDues) : "");
+          setIsPaymentModalOpen(true);
+        }}
+        onOpenRenew={() => setIsRenewOpen(true)}
+        onCopyMemberId={copyMemberId}
+        copiedId={copiedId}
+        onCopyDetails={copyMemberDetails}
+        copiedDetails={copiedDetails}
+      />
 
       {/* TAB: OVERVIEW */}
       {activeTab === "overview" && (
-        <div className="space-y-3 md:space-y-5">
-          {/* Dedicated Mobile Overview Layout */}
+        <div>
+          {/* Mobile Vertical Stack (Exact 10-Step Priority Order: Items 4–10 after 1-3 Hero/Comms/Tabs) */}
           <div className="md:hidden space-y-3">
-            {/* 1. Membership Summary Card */}
-            <button
-              type="button"
-              onClick={() => setActiveTab("membership")}
-              className="w-full text-left bg-card rounded-2xl border border-border shadow-2xs p-3.5 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="h-10 w-10 rounded-full bg-amber-500/12 [.dark_&]:bg-amber-500/20 text-amber-600 [.dark_&]:text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
-                  <Crown className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11px] font-medium text-muted-foreground">
-                    Membership
-                  </div>
-                  <div className="text-sm font-black text-foreground truncate">
-                    {latestPlanRecord ? latestPlanRecord.planName : "No Plan Assigned"}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground truncate">
-                    {latestPlanRecord
-                      ? `${formatDate(latestPlanRecord.startDate)} – ${formatDate(latestPlanRecord.endDate)}`
-                      : "Tap to view or assign plan"}
-                  </div>
-                </div>
-              </div>
+            {/* 4. Membership Summary */}
+            <MembershipSummaryCard
+              latestPlanRecord={latestPlanRecord}
+              activeMembershipDaysLeft={activeMembership?.daysLeft}
+              badgeInfo={badgeInfo}
+              canManageMembers={permissions.canManageMembers}
+              onOpenMembershipHistory={() => setActiveTab("membership")}
+              onOpenRenewOrAssign={() => setIsRenewOpen(true)}
+            />
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                    activeMembership
-                      ? activeMembership.daysLeft <= 7
-                        ? "bg-amber-500/12 [.dark_&]:bg-amber-950/45 text-amber-700 [.dark_&]:text-amber-300 border-amber-500/25"
-                        : "bg-amber-500/12 [.dark_&]:bg-amber-950/45 text-amber-800 [.dark_&]:text-amber-300 border-amber-500/25"
-                      : badgeInfo.className
-                  }`}
-                >
-                  {activeMembership
-                    ? activeMembership.daysLeft <= 0
-                      ? "Ends today"
-                      : `${activeMembership.daysLeft} days left`
-                    : badgeInfo.label}
-                </span>
-                <ChevronRight className="w-4 h-4 text-muted-foreground" />
-              </div>
-            </button>
+            {/* 5. Payment Summary */}
+            <PaymentSummaryCard
+              totalBilled={totalBilled}
+              totalPaid={totalPaid}
+              outstandingDues={outstandingDues}
+              canRecordPayments={permissions.canRecordPayments}
+              onOpenPaymentsTab={() => setActiveTab("payments")}
+              onOpenRecordPayment={() => {
+                setPayAmount(outstandingDues > 0 ? String(outstandingDues) : "");
+                setIsPaymentModalOpen(true);
+              }}
+            />
 
-            {/* 2. Attendance Summary Card (Factual counts, no fake target denominator) */}
-            <div className="bg-card rounded-2xl border border-border shadow-2xs p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="h-9 w-9 rounded-full bg-indigo-500/12 [.dark_&]:bg-indigo-500/20 text-indigo-600 [.dark_&]:text-indigo-400 border border-indigo-500/20 flex items-center justify-center shrink-0">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                  <div className="text-sm font-black text-foreground truncate">
-                    Attendance{" "}
-                    <span className="font-normal text-xs text-muted-foreground">
-                      (This Month)
-                    </span>
-                  </div>
-                </div>
-                <div className="text-xs shrink-0">
-                  <span className="font-black text-foreground">
-                    {currentMonthAttendance}
-                  </span>{" "}
-                  <span className="text-muted-foreground">
-                    {currentMonthAttendance === 1 ? "visit" : "visits"}
-                  </span>
-                </div>
-              </div>
+            {/* 6. Attendance Summary */}
+            <AttendanceSummaryCard
+              currentMonthAttendance={currentMonthAttendance}
+              totalWorkouts={totalWorkouts}
+              lastVisitDate={attendance[0]?.checkInDate}
+              onOpenAttendanceTab={() => setActiveTab("attendance")}
+            />
 
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 [.dark_&]:bg-emerald-950/45 text-emerald-700 [.dark_&]:text-emerald-300 border border-emerald-500/20 text-[11px] font-bold">
-                  <Activity className="w-3.5 h-3.5" />
-                  {totalWorkouts} total ·{" "}
-                  {attendance[0]
-                    ? `Last ${formatDate(attendance[0].checkInDate)}`
-                    : "No visits yet"}
-                </span>
+            {/* 7. Quick Actions */}
+            <MemberQuickActionsCard
+              permissions={permissions}
+              hasLatestPlan={Boolean(latestPlanRecord)}
+              hasPhone={hasPhone}
+              waDirectUrl={waDirectUrl}
+              checkInLoading={checkInLoading}
+              onMarkAttendance={() => handleMarkAttendance(false)}
+              onOpenRenewOrAssign={() => setIsRenewOpen(true)}
+              onOpenRecordPayment={() => {
+                setPayAmount(outstandingDues > 0 ? String(outstandingDues) : "");
+                setIsPaymentModalOpen(true);
+              }}
+              onViewMembership={() => setActiveTab("membership")}
+            />
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("attendance")}
-                  className="text-xs font-bold text-primary inline-flex items-center gap-1 hover:underline cursor-pointer shrink-0"
-                >
-                  View Details →
-                </button>
-              </div>
-            </div>
+            {/* 8. Expandable Member Details (2-col compact field layout, full-width email) */}
+            <MemberDetailsCard
+              member={member}
+              canManageMembers={permissions.canManageMembers}
+              collapsible={true}
+              defaultExpanded={false}
+              onEdit={() => setIsEditOpen(true)}
+            />
 
-            {/* 3. Payment Summary Card (3 Tinted Tiles) */}
-            <div className="bg-card rounded-2xl border border-border shadow-2xs p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-9 w-9 rounded-full bg-purple-500/12 [.dark_&]:bg-purple-500/20 text-purple-600 [.dark_&]:text-purple-400 border border-purple-500/20 flex items-center justify-center shrink-0">
-                    <Wallet className="w-4 h-4" />
-                  </div>
-                  <span className="text-sm font-black text-foreground">
-                    Payment Summary
-                  </span>
-                </div>
+            {/* 9. Expandable Additional Information (collapsed by default) */}
+            <AdditionalInformationCard
+              notes={member.notes}
+              canManageMembers={permissions.canManageMembers}
+              onEdit={() => setIsEditOpen(true)}
+            />
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("payments")}
-                  aria-label="View payment history"
-                  className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl p-2.5 text-center bg-emerald-500/10 [.dark_&]:bg-emerald-950/45 border border-emerald-500/20">
-                  <div className="text-sm font-black text-emerald-700 [.dark_&]:text-emerald-300 tabular-nums truncate">
-                    ₹{totalPaid.toLocaleString("en-IN")}
-                  </div>
-                  <div className="text-[11px] font-medium text-muted-foreground mt-0.5">
-                    Paid
-                  </div>
-                </div>
-
-                <div
-                  className={`rounded-xl p-2.5 text-center border ${
-                    outstandingDues > 0
-                      ? "bg-amber-500/12 [.dark_&]:bg-amber-950/45 border-amber-500/25"
-                      : "bg-blue-500/10 [.dark_&]:bg-blue-950/45 border-blue-500/20"
-                  }`}
-                >
-                  <div
-                    className={`text-sm font-black tabular-nums truncate ${
-                      outstandingDues > 0
-                        ? "text-amber-700 [.dark_&]:text-amber-300"
-                        : "text-blue-700 [.dark_&]:text-blue-300"
-                    }`}
-                  >
-                    ₹{outstandingDues.toLocaleString("en-IN")}
-                  </div>
-                  <div className="text-[11px] font-medium text-muted-foreground mt-0.5">
-                    Due
-                  </div>
-                </div>
-
-                <div className="rounded-xl p-2.5 text-center bg-purple-500/10 [.dark_&]:bg-purple-950/45 border border-purple-500/20">
-                  <div className="text-sm font-black text-purple-700 [.dark_&]:text-purple-300 tabular-nums truncate">
-                    ₹{totalBilled.toLocaleString("en-IN")}
-                  </div>
-                  <div className="text-[11px] font-medium text-muted-foreground mt-0.5">
-                    Total
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Primary Action Buttons */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={!permissions.canManageMembers}
-                onClick={() => setIsEditOpen(true)}
-                className="h-11 px-3 rounded-2xl bg-primary/12 [.dark_&]:bg-primary/20 hover:bg-primary/18 text-primary border border-primary/20 font-bold text-xs inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
-              >
-                <Edit2 className="w-4 h-4" />
-                Edit Member
-              </button>
-
-              <button
-                type="button"
-                disabled={!permissions.canRecordPayments}
-                onClick={() => setIsPaymentModalOpen(true)}
-                className="h-11 px-3 rounded-2xl bg-primary hover:opacity-95 text-primary-foreground font-bold text-xs shadow-sm inline-flex items-center justify-center gap-2 transition-opacity disabled:opacity-45 cursor-pointer"
-              >
-                <CreditCard className="w-4 h-4" />
-                Record Payment
-              </button>
-            </div>
-
-            {/* 5. Secondary Quick Actions (4-Column Compact Grid) */}
-            <div className="grid grid-cols-4 gap-2">
-              <button
-                type="button"
-                disabled={!permissions.canRecordAttendance || checkInLoading}
-                onClick={() => handleMarkAttendance(false)}
-                className="bg-card hover:bg-muted/60 rounded-2xl border border-border p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors disabled:opacity-45 cursor-pointer shadow-2xs"
-              >
-                {checkInLoading ? (
-                  <Loader2 className="w-4 h-4 text-primary animate-spin" />
-                ) : (
-                  <CheckSquare className="w-4 h-4 text-primary" />
-                )}
-                <span className="text-[11px] font-semibold text-foreground leading-tight">
-                  Mark Attendance
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!permissions.canManageMembers}
-                onClick={() => setIsRenewOpen(true)}
-                className="bg-card hover:bg-muted/60 rounded-2xl border border-border p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors disabled:opacity-45 cursor-pointer shadow-2xs"
-              >
-                <RefreshCw className="w-4 h-4 text-primary" />
-                <span className="text-[11px] font-semibold text-foreground leading-tight">
-                  Renew / Change Plan
-                </span>
-              </button>
-
-              {showConvertToMembership ? (
-                <button
-                  type="button"
-                  onClick={() => setIsRenewOpen(true)}
-                  className="bg-card hover:bg-muted/60 rounded-2xl border border-border p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer shadow-2xs"
-                >
-                  <Crown className="w-4 h-4 text-primary" />
-                  <span className="text-[11px] font-semibold text-foreground leading-tight">
-                    Convert to Membership
-                  </span>
-                </button>
-              ) : (
-                <a
-                  href={hasPhone ? waDirectUrl : undefined}
-                  target={hasPhone ? "_blank" : undefined}
-                  rel={hasPhone ? "noopener noreferrer" : undefined}
-                  className={`bg-card hover:bg-muted/60 rounded-2xl border border-border p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors shadow-2xs ${
-                    !hasPhone ? "opacity-45 pointer-events-none" : ""
-                  }`}
-                >
-                  <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
-                  <span className="text-[11px] font-semibold text-foreground leading-tight">
-                    WhatsApp Member
-                  </span>
-                </a>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setMobileMoreOpen((v) => !v)}
-                className="bg-card hover:bg-muted/60 rounded-2xl border border-border p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer shadow-2xs"
-              >
-                <MoreVertical className="w-4 h-4 text-primary" />
-                <span className="text-[11px] font-semibold text-foreground leading-tight">
-                  More Actions
-                </span>
-              </button>
-            </div>
-
-            {/* 6. Expandable Member Details Row */}
-            <div className="bg-card rounded-2xl border border-border shadow-2xs overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setDetailsExpanded((v) => !v)}
-                aria-expanded={detailsExpanded}
-                className="w-full p-3.5 flex items-center justify-between gap-3 text-left hover:bg-muted/30 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4" />
-                  </div>
-                  <span className="text-sm font-black text-foreground">
-                    Member Details
-                  </span>
-                </div>
-                {detailsExpanded ? (
-                  <ChevronDown className="w-4 h-4 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-muted-foreground" />
-                )}
-              </button>
-
-              {detailsExpanded && (
-                <div className="px-3.5 pb-3.5 pt-2 border-t border-border/70 grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Member ID
-                    </div>
-                    <div className="font-mono font-bold text-foreground mt-0.5">
-                      {shortMemberId}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Joined Date
-                    </div>
-                    <div className="font-semibold text-foreground mt-0.5">
-                      {formatDate(member.createdAt)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Branch
-                    </div>
-                    <div className="font-semibold text-foreground mt-0.5 truncate">
-                      {member.branchName}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Phone
-                    </div>
-                    <div className="font-semibold text-foreground mt-0.5 truncate">
-                      {member.phone || "—"}
-                    </div>
-                  </div>
-                  <div className="col-span-2">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Email
-                    </div>
-                    <div className="font-semibold text-foreground mt-0.5 truncate">
-                      {member.email || "—"}
-                    </div>
-                  </div>
-                  {member.notes && (
-                    <div className="col-span-2">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Notes
-                      </div>
-                      <div className="text-foreground/90 mt-0.5">
-                        {member.notes}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            {/* 10. Member Account */}
+            <MemberAccountCard
+              status={member.status}
+              hasPortalUser={Boolean(member.userId)}
+              onCopyInviteUrl={() => {}}
+              copiedInvite={false}
+            />
           </div>
 
-          {/* Desktop Overview Layout */}
-          <div className="hidden md:block space-y-5">
-          {/* 3 Overview Summary Cards */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* 1. Membership Summary Card */}
-            <div className="bg-card bg-gradient-to-br from-purple-50/70 via-card to-purple-50/30 [.dark_&]:from-purple-500/[0.12] [.dark_&]:via-card [.dark_&]:to-purple-500/[0.04] rounded-3xl border border-purple-200/80 [.dark_&]:border-purple-500/25 shadow-xs p-5 flex flex-col justify-between gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 rounded-2xl bg-purple-500/12 text-purple-600 dark:text-purple-400 border border-purple-500/20 flex items-center justify-center shrink-0">
-                    <Calendar className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Membership
-                    </div>
-                    <div className="text-base font-black text-foreground truncate">
-                      {activeMembership
-                        ? activeMembership.planName
-                        : latestMembership
-                        ? latestMembership.planName
-                        : "No Plan Assigned"}
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeInfo.className}`}
-                >
-                  {badgeInfo.label}
-                </span>
-              </div>
+          {/* Desktop 2-Column Workspace Layout (~55% Left / ~45% Right) */}
+          <div className="hidden md:grid md:grid-cols-12 gap-4 items-start">
+            {/* Left Column (~55% -> 7/12): Membership, Payment, Attendance, Quick Actions */}
+            <div className="md:col-span-7 space-y-4">
+              <MembershipSummaryCard
+                latestPlanRecord={latestPlanRecord}
+                activeMembershipDaysLeft={activeMembership?.daysLeft}
+                badgeInfo={badgeInfo}
+                canManageMembers={permissions.canManageMembers}
+                onOpenMembershipHistory={() => setActiveTab("membership")}
+                onOpenRenewOrAssign={() => setIsRenewOpen(true)}
+              />
 
-              {activeMembership ? (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">
-                      {formatDate(activeMembership.startDate)} –{" "}
-                      {formatDate(activeMembership.endDate)}
-                    </span>
-                    <span className="font-bold text-foreground">
-                      {activeMembership.daysLeft >= 0
-                        ? `${activeMembership.daysLeft}d left`
-                        : `${Math.abs(activeMembership.daysLeft)}d overdue`}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        activeMembership.daysLeft < 0
-                          ? "bg-rose-500"
-                          : activeMembership.daysLeft <= 7
-                          ? "bg-amber-500"
-                          : "bg-primary"
-                      }`}
-                      style={{ width: `${validityProgress}%` }}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="text-xs text-muted-foreground bg-muted/40 rounded-2xl p-3 border border-border/60">
-                  {latestMembership
-                    ? `Last plan ended on ${formatDate(latestMembership.endDate)}.`
-                    : "Assign a membership plan to activate gym access."}
-                </div>
-              )}
+              <PaymentSummaryCard
+                totalBilled={totalBilled}
+                totalPaid={totalPaid}
+                outstandingDues={outstandingDues}
+                canRecordPayments={permissions.canRecordPayments}
+                onOpenPaymentsTab={() => setActiveTab("payments")}
+                onOpenRecordPayment={() => {
+                  setPayAmount(outstandingDues > 0 ? String(outstandingDues) : "");
+                  setIsPaymentModalOpen(true);
+                }}
+              />
+
+              <AttendanceSummaryCard
+                currentMonthAttendance={currentMonthAttendance}
+                totalWorkouts={totalWorkouts}
+                lastVisitDate={attendance[0]?.checkInDate}
+                onOpenAttendanceTab={() => setActiveTab("attendance")}
+              />
+
+              <MemberQuickActionsCard
+                permissions={permissions}
+                hasLatestPlan={Boolean(latestPlanRecord)}
+                hasPhone={hasPhone}
+                waDirectUrl={waDirectUrl}
+                checkInLoading={checkInLoading}
+                onMarkAttendance={() => handleMarkAttendance(false)}
+                onOpenRenewOrAssign={() => setIsRenewOpen(true)}
+                onOpenRecordPayment={() => {
+                  setPayAmount(outstandingDues > 0 ? String(outstandingDues) : "");
+                  setIsPaymentModalOpen(true);
+                }}
+                onViewMembership={() => setActiveTab("membership")}
+              />
             </div>
 
-            {/* 2. Attendance Summary Card */}
-            <div className="bg-card bg-gradient-to-br from-emerald-50/70 via-card to-emerald-50/30 [.dark_&]:from-emerald-500/[0.12] [.dark_&]:via-card [.dark_&]:to-emerald-500/[0.04] rounded-3xl border border-emerald-200/80 [.dark_&]:border-emerald-500/25 shadow-xs p-5 flex flex-col justify-between gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
-                    <Dumbbell className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Attendance
-                    </div>
-                    <div className="text-base font-black text-foreground">
-                      {currentMonthAttendance} Check-ins This Month
-                    </div>
-                  </div>
-                </div>
-              </div>
+            {/* Right Column (~45% -> 5/12): Categorized Member Details, Additional Info (collapsed), Account Status */}
+            <div className="md:col-span-5 space-y-4">
+              <MemberDetailsCard
+                member={member}
+                canManageMembers={permissions.canManageMembers}
+                collapsible={false}
+                defaultExpanded={true}
+                onEdit={() => setIsEditOpen(true)}
+              />
 
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div className="bg-muted/40 rounded-2xl p-3 border border-border/60">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Recent Sessions
-                  </div>
-                  <div className="text-sm font-black text-foreground mt-0.5">
-                    {totalWorkouts} Visits
-                  </div>
-                </div>
-                <div className="bg-muted/40 rounded-2xl p-3 border border-border/60">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Last Visit
-                  </div>
-                  <div className="text-sm font-bold text-foreground mt-0.5 truncate">
-                    {attendance.length > 0
-                      ? formatDate(attendance[0].checkInDate)
-                      : "No visits"}
-                  </div>
-                </div>
-              </div>
+              <AdditionalInformationCard
+                notes={member.notes}
+                canManageMembers={permissions.canManageMembers}
+                onEdit={() => setIsEditOpen(true)}
+              />
+
+              <MemberAccountCard
+                status={member.status}
+                hasPortalUser={Boolean(member.userId)}
+                onCopyInviteUrl={() => {}}
+                copiedInvite={false}
+              />
             </div>
-
-            {/* 3. Payments Summary Card */}
-            <div className="bg-card bg-gradient-to-br from-blue-50/70 via-card to-blue-50/30 [.dark_&]:from-blue-500/[0.12] [.dark_&]:via-card [.dark_&]:to-blue-500/[0.04] rounded-3xl border border-blue-200/80 [.dark_&]:border-blue-500/25 shadow-xs p-5 flex flex-col justify-between gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 rounded-2xl bg-amber-500/12 text-amber-600 dark:text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
-                    <IndianRupee className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Payments
-                    </div>
-                    <div className="text-base font-black text-foreground">
-                      ₹{totalPaid.toLocaleString("en-IN")} Lifetime Paid
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                    outstandingDues > 0
-                      ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
-                      : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
-                  }`}
-                >
-                  {outstandingDues > 0 ? "Dues Pending" : "All Cleared"}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="bg-muted/40 rounded-2xl p-2.5 border border-border/60">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Paid
-                  </div>
-                  <div className="text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
-                    ₹{totalPaid.toLocaleString("en-IN")}
-                  </div>
-                </div>
-                <div className="bg-muted/40 rounded-2xl p-2.5 border border-border/60">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Due
-                  </div>
-                  <div
-                    className={`text-xs sm:text-sm font-black mt-0.5 truncate ${
-                      outstandingDues > 0
-                        ? "text-amber-600 dark:text-amber-400"
-                        : "text-foreground"
-                    }`}
-                  >
-                    ₹{outstandingDues.toLocaleString("en-IN")}
-                  </div>
-                </div>
-                <div className="bg-muted/40 rounded-2xl p-2.5 border border-border/60">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Last Paid
-                  </div>
-                  <div className="text-xs font-bold text-foreground mt-0.5 truncate">
-                    {lastConfirmedPayment
-                      ? formatDate(lastConfirmedPayment.paymentDate)
-                      : "—"}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Member Details + Quick Actions & Recent Activity */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Member Details */}
-            <div className="lg:col-span-7 bg-card rounded-3xl border border-border shadow-xs p-5 sm:p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <User className="w-4 h-4 text-primary" />
-                  Member Details
-                </h2>
-                {permissions.canManageMembers && (
-                  <button
-                    type="button"
-                    onClick={() => setIsEditOpen(true)}
-                    className="text-xs font-bold text-primary hover:underline cursor-pointer"
-                  >
-                    Edit Details
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 bg-muted/40 rounded-2xl border border-border/60">
-                  <span className="text-muted-foreground block font-bold uppercase tracking-wider text-[10px] mb-1">
-                    Phone Number
-                  </span>
-                  <span className="font-bold text-foreground text-sm">
-                    {member.phone || "—"}
-                  </span>
-                </div>
-                <div className="p-3.5 bg-muted/40 rounded-2xl border border-border/60">
-                  <span className="text-muted-foreground block font-bold uppercase tracking-wider text-[10px] mb-1">
-                    Email Address
-                  </span>
-                  <span className="font-bold text-foreground text-sm truncate block">
-                    {member.email || "Not provided"}
-                  </span>
-                </div>
-                <div className="p-3.5 bg-muted/40 rounded-2xl border border-border/60">
-                  <span className="text-muted-foreground block font-bold uppercase tracking-wider text-[10px] mb-1">
-                    Branch
-                  </span>
-                  <span className="font-bold text-foreground text-sm">
-                    {member.branchName}
-                  </span>
-                </div>
-                <div className="p-3.5 bg-muted/40 rounded-2xl border border-border/60">
-                  <span className="text-muted-foreground block font-bold uppercase tracking-wider text-[10px] mb-1">
-                    Joining Date
-                  </span>
-                  <span className="font-bold text-foreground text-sm">
-                    {formatDate(member.createdAt)}
-                  </span>
-                </div>
-              </div>
-
-              {member.notes && (
-                <div className="mt-4 p-3.5 bg-primary/5 rounded-2xl border border-primary/20 text-xs text-foreground">
-                  <span className="font-bold text-primary block mb-1">
-                    Notes
-                  </span>
-                  {member.notes}
-                </div>
-              )}
-            </div>
-
-            {/* Quick Actions & Recent Activity */}
-            <div className="lg:col-span-5 space-y-5">
-              {/* Quick Actions */}
-              <div className="bg-card rounded-3xl border border-border shadow-xs p-5">
-                <h2 className="text-sm font-bold text-foreground mb-3.5 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-primary" />
-                  Quick Actions
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
-                  {permissions.canRecordPayments && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPayAmount(
-                          outstandingDues > 0 ? String(outstandingDues) : ""
-                        );
-                        setIsPaymentModalOpen(true);
-                      }}
-                      className="flex items-center justify-between px-4 py-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/8 hover:bg-emerald-500/14 text-emerald-700 dark:text-emerald-400 text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <IndianRupee className="w-4 h-4" />
-                        Record Payment
-                      </span>
-                      <ChevronRight className="w-4 h-4 opacity-70" />
-                    </button>
-                  )}
-
-                  {permissions.canManageMembers && (
-                    <button
-                      type="button"
-                      onClick={() => setIsRenewOpen(true)}
-                      className="flex items-center justify-between px-4 py-3 rounded-2xl border border-purple-500/20 bg-purple-500/8 hover:bg-purple-500/14 text-purple-700 dark:text-purple-400 text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <RefreshCw className="w-4 h-4" />
-                        Renew / Change Plan
-                      </span>
-                      <ChevronRight className="w-4 h-4 opacity-70" />
-                    </button>
-                  )}
-
-                  {permissions.canRecordAttendance && (
-                    <button
-                      type="button"
-                      disabled={checkInLoading}
-                      onClick={() => handleMarkAttendance(false)}
-                      className="flex items-center justify-between px-4 py-3 rounded-2xl border border-blue-500/20 bg-blue-500/8 hover:bg-blue-500/14 text-blue-700 dark:text-blue-400 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        {checkInLoading ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <CheckSquare className="w-4 h-4" />
-                        )}
-                        Mark Attendance
-                      </span>
-                      <ChevronRight className="w-4 h-4 opacity-70" />
-                    </button>
-                  )}
-
-                  {showConvertToMembership && (
-                    <button
-                      type="button"
-                      onClick={() => setIsRenewOpen(true)}
-                      className="flex items-center justify-between px-4 py-3 rounded-2xl border border-amber-500/20 bg-amber-500/8 hover:bg-amber-500/14 text-amber-700 dark:text-amber-400 text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Calendar className="w-4 h-4" />
-                        Convert to Membership
-                      </span>
-                      <ChevronRight className="w-4 h-4 opacity-70" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Recent Activity */}
-              <div className="bg-card rounded-3xl border border-border shadow-xs p-5">
-                <div className="flex items-center justify-between mb-3.5">
-                  <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-primary" />
-                    Recent Activity
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("activity")}
-                    className="text-xs font-bold text-primary hover:underline cursor-pointer"
-                  >
-                    View All →
-                  </button>
-                </div>
-
-                {recentActivity.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-4 text-center">
-                    No recorded activity yet.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {recentActivity.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-muted/35 border border-border/50 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-foreground truncate">
-                            {ev.title}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground truncate">
-                            {ev.subtitle}
-                          </div>
-                        </div>
-                        <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
-                          {formatDate(ev.dateStr)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
           </div>
         </div>
       )}
@@ -2172,6 +1146,7 @@ export function MemberProfileClient({
           branchId: member.branchId,
           status: member.status,
           notes: member.notes,
+          createdAt: member.createdAt,
         }}
         branches={branches}
         isOpen={isEditOpen}

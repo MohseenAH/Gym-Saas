@@ -45,6 +45,7 @@ import {
   BulkAssignModal,
   AssignableUnassignedMember,
 } from "./bulk-assign-modal";
+import { RenewMembershipModal } from "@/components/members/renew-membership-modal";
 
 export interface MembershipItem {
   id: string;
@@ -240,6 +241,7 @@ export function MembershipsClient({
   const [manageModalOpen, setManageModalOpen] = useState(false);
   const [bulkAssignModalOpen, setBulkAssignModalOpen] = useState(false);
   const [targetMembership, setTargetMembership] = useState<MembershipItem | null>(null);
+  const [renewTargetMembership, setRenewTargetMembership] = useState<MembershipItem | null>(null);
   const [preselectedMemberId, setPreselectedMemberId] = useState<string | undefined>(undefined);
   const [notification, setNotification] = useState<{
     type: "success" | "error";
@@ -1513,10 +1515,56 @@ export function MembershipsClient({
           setPreselectedMemberId(memberId);
           setAssignModalOpen(true);
         }}
+        onOpenRenewModal={(m) => {
+          if (!canManageMembers) return;
+          setRenewTargetMembership(m);
+        }}
         onSuccess={(msg) => {
           showMessage("success", msg);
         }}
       />
+
+      {/* 2b. Renew Membership Modal (routed from Manage Membership) */}
+      {canManageMembers && renewTargetMembership && (
+        <RenewMembershipModal
+          key={`renew-${renewTargetMembership.id}`}
+          gymId={gymId}
+          branchId={renewTargetMembership.branchId}
+          memberId={renewTargetMembership.memberId}
+          memberName={renewTargetMembership.memberName}
+          memberPhone={renewTargetMembership.memberPhone}
+          memberCode={renewTargetMembership.memberCode}
+          currentPlanId={renewTargetMembership.planId}
+          currentMembership={{
+            planName: renewTargetMembership.planName,
+            startDate: renewTargetMembership.startDate,
+            endDate: renewTargetMembership.endDate,
+            status: renewTargetMembership.status,
+            daysRemaining: renewTargetMembership.daysRemaining,
+          }}
+          plans={
+            detailedPlans.length > 0
+              ? detailedPlans
+                  .filter((p) => p.isActive && p.branchId === renewTargetMembership.branchId)
+                  .map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    price: p.price,
+                    durationDays: p.durationDays,
+                  }))
+              : plans
+          }
+          isOpen={true}
+          onClose={() => setRenewTargetMembership(null)}
+          onSuccess={(result) => {
+            setRenewTargetMembership(null);
+            showMessage("success", `Renewed "${result.planName}" for ${renewTargetMembership.memberName}!`);
+            startTransition(() => {
+              router.refresh();
+            });
+          }}
+        />
+      )}
 
       {/* 3. Bulk Assign Modal for Unassigned Members */}
       <BulkAssignModal

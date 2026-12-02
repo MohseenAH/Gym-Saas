@@ -35,7 +35,7 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
   // Prepare members, plans, and memberships queries with index-backed branch filtering
   let membersQuery = supabase
     .from("members")
-    .select("id, full_name, phone, email, status, created_at, user_id, branch_id, branches(name)")
+    .select("id, full_name, phone, email, status, notes, created_at, user_id, branch_id, branches(name)")
     .order("created_at", { ascending: false });
 
   let plansQuery = supabase
@@ -173,6 +173,7 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
       phone: m.phone,
       email: m.email,
       status: m.status as "active" | "inactive" | "suspended",
+      notes: (m as unknown as { notes?: string | null }).notes ?? null,
       createdAt: m.created_at,
       userId: m.user_id,
       branchId: (m as unknown as { branch_id?: string }).branch_id || branchId,

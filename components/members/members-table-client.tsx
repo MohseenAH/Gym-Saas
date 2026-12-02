@@ -34,6 +34,7 @@ export interface MemberListItem {
   phone: string;
   email?: string | null;
   status: "active" | "inactive" | "suspended";
+  notes?: string | null;
   createdAt: string;
   userId?: string | null;
   branchId?: string;
@@ -386,6 +387,7 @@ export function MembersTableClient({
             <QuickEnrollModal
               gymId={gymId}
               branchId={effectiveBranchId}
+              branches={branches}
               plans={plans}
               triggerLabel="Add Member"
               triggerClassName="h-10 px-4 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary hover:opacity-95 active:scale-[0.99] text-primary-foreground text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial"
@@ -825,6 +827,8 @@ export function MembersTableClient({
             phone: editingMember.phone,
             email: editingMember.email,
             status: editingMember.status,
+            notes: editingMember.notes,
+            createdAt: editingMember.createdAt,
             branchId: editingMember.branchId || effectiveBranchId,
           }}
           branches={branches}

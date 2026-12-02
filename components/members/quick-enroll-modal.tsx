@@ -1,439 +1,876 @@
 "use client";
 
-import { useState, startTransition } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { UserPlus, X, Loader2, CheckCircle2, Copy, Check, IndianRupee } from "lucide-react";
-import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { quickEnrollMemberAction } from "@/lib/actions/members";
+import { formatCurrency, getTodayIST } from "@/lib/utils";
+import {
+  computeMembershipEndDate,
+  formatCombinedPhone,
+  formatDisplayDate,
+} from "@/lib/member-form-utils";
+import {
+  CountryPhoneInput,
+  ResponsiveMemberDialog,
+} from "@/components/members/member-form-primitives";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
+import {
+  UserPlus,
+  User,
+  Mail,
+  Calendar,
+  CreditCard,
+  Banknote,
+  Smartphone,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Copy,
+  Check,
+  Building2,
+  Phone,
+  Link2,
+} from "lucide-react";
 
 interface Plan {
   id: string;
   name: string;
   price: number;
-  durationDays: number;
+  duration_days?: number;
+  durationDays?: number;
 }
+
+function getPlanDurationDays(plan: Plan | null | undefined): number {
+  if (!plan) return 30;
+  return plan.duration_days ?? plan.durationDays ?? 30;
+}
+
+interface Branch {
+  id: string;
+  name: string;
+}
+
+type PaymentMode = "cash" | "upi" | "card" | "pay_later";
 
 interface QuickEnrollModalProps {
   gymId: string;
   branchId: string;
+  branches?: Branch[];
   plans: Plan[];
   triggerLabel?: string;
   triggerClassName?: string;
   controlledOpen?: boolean;
   onControlledClose?: () => void;
   hideTrigger?: boolean;
+  onSuccess?: () => void;
 }
+
+const PAYMENT_TILES: {
+  id: PaymentMode;
+  label: string;
+  icon: typeof Banknote;
+}[] = [
+  { id: "cash", label: "Cash", icon: Banknote },
+  { id: "upi", label: "UPI", icon: Smartphone },
+  { id: "card", label: "Card", icon: CreditCard },
+  { id: "pay_later", label: "Pay Later", icon: Clock },
+];
 
 export function QuickEnrollModal({
   gymId,
   branchId,
+  branches = [],
   plans,
-  triggerLabel = "+ Add Member",
+  triggerLabel = "Quick Enroll Member",
   triggerClassName,
   controlledOpen,
   onControlledClose,
   hideTrigger = false,
+  onSuccess,
 }: QuickEnrollModalProps) {
   const router = useRouter();
   const [internalOpen, setInternalOpen] = useState(false);
-  const isOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : internalOpen;
+
+  const defaultBranchId = useMemo(() => {
+    if (branchId && branchId !== "all") return branchId;
+    return branches[0]?.id ?? "";
+  }, [branchId, branches]);
+
+  // Personal info state
   const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phoneCode, setPhoneCode] = useState("+91");
+  const [phoneLocal, setPhoneLocal] = useState("");
+  const [sameAsPhone, setSameAsPhone] = useState(true);
+  const [whatsappCode, setWhatsappCode] = useState("+91");
+  const [whatsappLocal, setWhatsappLocal] = useState("");
   const [email, setEmail] = useState("");
-  const [notes, setNotes] = useState("");
+  const [selectedBranchId, setSelectedBranchId] = useState(defaultBranchId);
 
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(plans[0]?.id || "");
-  const [discount, setDiscount] = useState<string>("");
-  const [amountPaid, setAmountPaid] = useState<string>(
-    plans[0]?.price ? plans[0].price.toString() : ""
+  // Membership & payment state
+  const [assignMembership, setAssignMembership] = useState(plans.length > 0);
+  const [selectedPlanId, setSelectedPlanId] = useState(plans[0]?.id || "");
+  const [startDate, setStartDate] = useState(() => getTodayIST());
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>("cash");
+  const [discount, setDiscount] = useState("0");
+  const [amountPaid, setAmountPaid] = useState(() =>
+    plans[0]?.price !== undefined ? String(plans[0].price) : ""
   );
-  const [paymentMethod, setPaymentMethod] = useState<string>("cash");
 
-  const [createdInviteUrl, setCreatedInviteUrl] = useState<string | null>(null);
-  const [createdWaUrl, setCreatedWaUrl] = useState<string | null>(null);
+  // Submission & confirmation state
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [enrolledName, setEnrolledName] = useState("");
   const [copied, setCopied] = useState(false);
+  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
 
-  function handlePlanChange(planId: string) {
-    setSelectedPlanId(planId);
-    const plan = plans.find((p) => p.id === planId);
-    if (plan) {
-      setAmountPaid(plan.price.toString());
+  const effectiveBranchId = useMemo(() => {
+    if (selectedBranchId && branches.some((b) => b.id === selectedBranchId)) {
+      return selectedBranchId;
     }
-  }
+    return defaultBranchId;
+  }, [selectedBranchId, branches, defaultBranchId]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-
-    if (!fullName.trim() || !phone.trim()) {
-      setError("Please provide at least member name and phone number");
-      return;
+  const effectivePlanId = useMemo(() => {
+    if (selectedPlanId && plans.some((p) => p.id === selectedPlanId)) {
+      return selectedPlanId;
     }
+    return plans[0]?.id || "";
+  }, [selectedPlanId, plans]);
 
-    setLoading(true);
+  const selectedPlan = useMemo(
+    () => plans.find((p) => p.id === effectivePlanId) || null,
+    [plans, effectivePlanId]
+  );
 
-    let res;
-    try {
-      const parsedDiscount = parseFloat(discount) || 0;
-      res = await quickEnrollMemberAction({
-        gymId,
-        branchId,
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        email: email.trim() || undefined,
-        notes: notes.trim() || null,
-        planId: selectedPlanId || null,
-        amountPaid: amountPaid !== "" && !isNaN(parseFloat(amountPaid)) ? parseFloat(amountPaid) : undefined,
-        discount: parsedDiscount > 0 ? parsedDiscount : 0,
-        paymentMethod: paymentMethod as "cash" | "upi" | "card" | "bank_transfer" | "cheque" | "other",
-      });
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to enroll member");
-      setLoading(false);
-      return;
-    }
+  const planPrice = selectedPlan?.price ?? 0;
+  const parsedDiscount = Math.max(0, Math.min(planPrice, Number(discount) || 0));
+  const netPayable = Math.max(0, planPrice - parsedDiscount);
+  const parsedPaid =
+    paymentMode === "pay_later"
+      ? 0
+      : Math.max(0, Math.min(netPayable, Number(amountPaid) || 0));
+  const balanceDue = Math.max(0, netPayable - parsedPaid);
 
-    if (!res || !res.success) {
-      setError(res?.error || "Failed to enroll member");
-      setLoading(false);
-      return;
-    }
+  const computedEndDate = useMemo(() => {
+    if (!assignMembership || !selectedPlan) return "";
+    return computeMembershipEndDate(startDate, getPlanDurationDays(selectedPlan));
+  }, [assignMembership, selectedPlan, startDate]);
 
-    setLoading(false);
-    setCreatedInviteUrl(res.inviteUrl || null);
-    setCreatedWaUrl(res.waShareUrl || null);
-  }
+  const hasUnsavedInput = Boolean(
+    !inviteUrl &&
+      (fullName.trim() || phoneLocal.trim() || email.trim() || (!sameAsPhone && whatsappLocal.trim()))
+  );
 
-  function handleClose() {
-    setInternalOpen(false);
-    onControlledClose?.();
-    setCreatedInviteUrl(null);
-    setCreatedWaUrl(null);
+  const resetForm = useCallback(() => {
     setFullName("");
-    setPhone("");
+    setPhoneCode("+91");
+    setPhoneLocal("");
+    setSameAsPhone(true);
+    setWhatsappCode("+91");
+    setWhatsappLocal("");
     setEmail("");
-    setNotes("");
-    setDiscount("");
-    setTimeout(() => {
-      startTransition(() => {
-        router.refresh();
-      });
-    }, 200);
-  }
+    setSelectedBranchId(defaultBranchId);
+    setAssignMembership(plans.length > 0);
+    setSelectedPlanId(plans[0]?.id || "");
+    setStartDate(getTodayIST());
+    setPaymentMode("cash");
+    setDiscount("0");
+    setAmountPaid(plans[0]?.price !== undefined ? String(plans[0].price) : "");
+    setError(null);
+    setInviteUrl(null);
+    setEnrolledName("");
+    setCopied(false);
+    setShowUnsavedConfirm(false);
+  }, [defaultBranchId, plans]);
 
-  function handleCopy() {
-    if (createdInviteUrl) {
-      navigator.clipboard.writeText(createdInviteUrl);
+  const closeImmediately = useCallback(() => {
+    resetForm();
+    if (isControlled) {
+      onControlledClose?.();
+    } else {
+      setInternalOpen(false);
+    }
+  }, [isControlled, onControlledClose, resetForm]);
+
+  const handleRequestClose = useCallback(() => {
+    if (isSubmitting) return;
+    if (hasUnsavedInput && !showUnsavedConfirm) {
+      setShowUnsavedConfirm(true);
+      return;
+    }
+    closeImmediately();
+  }, [closeImmediately, hasUnsavedInput, isSubmitting, showUnsavedConfirm]);
+
+  const handlePlanChange = (newPlanId: string) => {
+    setSelectedPlanId(newPlanId);
+    const plan = plans.find((p) => p.id === newPlanId);
+    if (plan) {
+      const nextDiscount = Math.min(plan.price, Math.max(0, Number(discount) || 0));
+      const nextNet = Math.max(0, plan.price - nextDiscount);
+      if (Number(discount) > plan.price) {
+        setDiscount(String(nextDiscount));
+      }
+      setAmountPaid(paymentMode === "pay_later" ? "0" : String(nextNet));
+    }
+  };
+
+  const handleDiscountChange = (val: string) => {
+    setDiscount(val);
+    const numericDiscount = Math.max(0, Math.min(planPrice, Number(val) || 0));
+    const nextNet = Math.max(0, planPrice - numericDiscount);
+    if (paymentMode !== "pay_later") {
+      setAmountPaid(String(nextNet));
+    }
+  };
+
+  const handlePaymentModeChange = (mode: PaymentMode) => {
+    const prevMode = paymentMode;
+    setPaymentMode(mode);
+    if (mode === "pay_later") {
+      setAmountPaid("0");
+    } else if (prevMode === "pay_later") {
+      setAmountPaid(String(netPayable));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const trimmedName = fullName.trim();
+    const combinedPhone = formatCombinedPhone(phoneCode, phoneLocal);
+    if (!trimmedName) {
+      setError("Full name is required.");
+      return;
+    }
+    if (!phoneLocal.trim() || combinedPhone.replace(/\D/g, "").length < 6) {
+      setError("Please enter a valid mobile number.");
+      return;
+    }
+    if (!effectiveBranchId) {
+      setError("No valid branch selected for this member.");
+      return;
+    }
+    if (assignMembership && plans.length > 0 && !effectivePlanId) {
+      setError("Please select a membership plan or uncheck Assign membership now.");
+      return;
+    }
+
+    setError(null);
+    setIsSubmitting(true);
+
+    try {
+      const result = await quickEnrollMemberAction({
+        gymId,
+        branchId: effectiveBranchId,
+        fullName: trimmedName,
+        phone: combinedPhone,
+        email: email.trim() || undefined,
+        notes: null,
+        planId: assignMembership && selectedPlan ? selectedPlan.id : null,
+        startDate: assignMembership && selectedPlan ? startDate : undefined,
+        discount: assignMembership && selectedPlan ? parsedDiscount : 0,
+        amountPaid: assignMembership && selectedPlan ? parsedPaid : undefined,
+        paymentMethod: paymentMode === "pay_later" ? "cash" : paymentMode,
+      });
+
+      if (result.error) {
+        setError(result.error);
+      } else if (result.success) {
+        setEnrolledName(trimmedName);
+        setInviteUrl(result.inviteUrl || null);
+        onSuccess?.();
+        router.refresh();
+      }
+    } catch {
+      setError("An unexpected error occurred while registering member.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyInvite = async () => {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API may be blocked in restricted browser contexts
     }
-  }
+  };
+
+  const whatsappPreviewCode = sameAsPhone ? phoneCode : whatsappCode;
+  const whatsappPreviewLocal = sameAsPhone ? phoneLocal : whatsappLocal;
+  const hasIndependentWhatsappMismatch =
+    !sameAsPhone &&
+    Boolean(whatsappLocal.trim()) &&
+    formatCombinedPhone(whatsappCode, whatsappLocal) !==
+      formatCombinedPhone(phoneCode, phoneLocal);
+
+  const footerContent = inviteUrl ? (
+    <div className="flex justify-end">
+      <button
+        type="button"
+        onClick={closeImmediately}
+        className="w-full md:w-auto min-w-[140px] px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold transition-colors cursor-pointer"
+      >
+        Done
+      </button>
+    </div>
+  ) : (
+    <div className="grid grid-cols-2 md:grid-cols-2 gap-2.5 md:gap-3">
+      <button
+        type="button"
+        onClick={handleRequestClose}
+        disabled={isSubmitting}
+        className="w-full px-4 py-2.5 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+      >
+        Cancel
+      </button>
+      <button
+        type="submit"
+        form="quick-enroll-form"
+        disabled={isSubmitting}
+        className="w-full px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 active:scale-[0.99] text-white text-sm font-bold shadow-sm inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+      >
+        <UserPlus className="w-4 h-4 shrink-0" />
+        <span>{isSubmitting ? "Adding Member..." : "Add Member"}</span>
+      </button>
+    </div>
+  );
 
   return (
     <>
       {!hideTrigger && (
         <button
+          type="button"
           onClick={() => setInternalOpen(true)}
           className={
             triggerClassName ||
-            "flex items-center justify-center gap-2 h-10 sm:h-11 px-4 py-2 bg-primary hover:opacity-95 text-primary-foreground rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-primary/20 transition-all cursor-pointer w-full sm:w-auto"
+            "px-4 py-2 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:opacity-95 transition-all cursor-pointer inline-flex items-center gap-1.5"
           }
         >
-          <UserPlus className="w-4 h-4" />
+          <UserPlus className="w-4 h-4 shrink-0" />
           <span>{triggerLabel}</span>
         </button>
       )}
 
-      {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-card text-card-foreground rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 text-primary rounded-2xl shadow-2xs">
-                  <UserPlus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-foreground">Quick Member Onboarding</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Add member, assign plan & generate portal invite in 30s
-                  </p>
-                </div>
-              </div>
+      <ResponsiveMemberDialog
+        isOpen={isOpen}
+        onRequestClose={handleRequestClose}
+        title={inviteUrl ? "Member Added" : "Add Member"}
+        subtitle={
+          inviteUrl
+            ? "Registration completed successfully."
+            : "Register a new gym member."
+        }
+        icon={<UserPlus className="w-5 h-5" />}
+        maxWidthClass="md:max-w-[820px]"
+        showUnsavedConfirm={showUnsavedConfirm}
+        onConfirmDiscard={closeImmediately}
+        onCancelDiscard={() => setShowUnsavedConfirm(false)}
+        footer={footerContent}
+      >
+        {inviteUrl ? (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] p-5 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 [.dark_&]:text-emerald-400 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-foreground">
+                {enrolledName} has been added
+              </h3>
+              <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
+                Share this portal invite link with {enrolledName} so they can access
+                their membership status and self check-in pass.
+              </p>
+            </div>
+            <div className="max-w-lg mx-auto rounded-xl border border-border bg-card p-3 flex items-center gap-2 text-left">
+              <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
+              <input
+                type="text"
+                readOnly
+                value={inviteUrl}
+                aria-label="Member portal invite link"
+                className="flex-1 min-w-0 bg-transparent text-xs font-mono text-foreground focus:outline-none truncate"
+              />
               <button
-                onClick={handleClose}
-                className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                type="button"
+                onClick={handleCopyInvite}
+                className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:opacity-95 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? "Copied" : "Copy"}</span>
               </button>
             </div>
-
-            {createdInviteUrl ? (
-              <div className="mt-6 text-center space-y-4">
-                <div className="mx-auto w-14 h-14 bg-emerald-500/10 text-emerald-600 rounded-full flex items-center justify-center border border-emerald-500/20">
-                  <CheckCircle2 className="w-7 h-7" />
-                </div>
-                <div>
-                  <h4 className="text-lg font-black text-foreground">Member Enrolled Successfully!</h4>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Send the Member Portal claim link to {fullName}&apos;s phone
-                  </p>
-                </div>
-
-                <div className="pt-2 flex flex-col gap-2.5">
-                  <input
-                    type="text"
-                    readOnly
-                    value={createdInviteUrl}
-                    className="w-full h-11 px-3 bg-muted/50 border border-input rounded-xl text-xs font-mono text-foreground outline-hidden truncate text-center select-all"
-                  />
-
-                  {createdWaUrl && (
-                    <a
-                      href={createdWaUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-center gap-2 w-full h-12 px-4 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer active:scale-[0.99]"
-                    >
-                      <WhatsAppIcon className="w-4 h-4 shrink-0" />
-                      Send Portal Link via WhatsApp
-                    </a>
-                  )}
-
-                  <button
-                    onClick={handleCopy}
-                    className="flex items-center justify-center gap-2 w-full h-11 px-4 bg-muted hover:bg-muted/80 text-foreground border border-border rounded-xl text-xs font-bold transition-all cursor-pointer"
-                  >
-                    {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                    {copied ? "Link Copied!" : "Copy Portal Claim Link"}
-                  </button>
-
-                  <button
-                    onClick={handleClose}
-                    className="w-full py-2.5 text-xs font-bold text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    Done & Close
-                  </button>
-                </div>
+          </div>
+        ) : (
+          <form id="quick-enroll-form" onSubmit={handleSubmit} className="space-y-3.5">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs sm:text-sm text-destructive flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
               </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-                {error && (
-                  <div className="p-3.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 rounded-xl text-xs font-semibold">
-                    {error}
-                  </div>
-                )}
+            )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Rahul Sharma"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary transition-all"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Phone Number *
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      required
-                      placeholder="e.g. 9876543210"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary transition-all"
-                    />
-                  </div>
+            {/* Desktop 2-Column / Mobile 1-Column Form Body */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+              {/* Left Card: Personal Information */}
+              <section className="md:col-span-6 rounded-xl border border-border/80 bg-card/80 p-3.5 space-y-2.5">
+                <div className="flex items-center gap-2 pb-1.5 border-b border-border/50">
+                  <span className="w-6 h-6 rounded-lg bg-orange-500/12 text-orange-600 [.dark_&]:text-orange-400 flex items-center justify-center shrink-0">
+                    <User className="w-3.5 h-3.5" />
+                  </span>
+                  <h3 className="text-sm font-bold text-foreground">Personal Information</h3>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                    Email Address (Optional)
+                {/* Full Name */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="add-member-full-name"
+                    className="block text-xs font-semibold text-foreground"
+                  >
+                    Full Name <span className="text-destructive">*</span>
                   </label>
                   <input
-                    type="email"
-                    placeholder="e.g. rahul@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary transition-all"
+                    id="add-member-full-name"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Enter full name"
+                    className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
 
-                {/* Plan Selection */}
-                {plans.length > 0 && (
-                  <div className="pt-2 border-t border-border">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Assign Membership Plan
-                    </label>
-                    <select
-                      value={selectedPlanId}
-                      onChange={(e) => handlePlanChange(e.target.value)}
-                      className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary transition-all font-semibold cursor-pointer"
+                {/* Phone Number */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="add-member-phone"
+                    className="block text-xs font-semibold text-foreground"
+                  >
+                    Phone Number <span className="text-destructive">*</span>
+                  </label>
+                  <CountryPhoneInput
+                    id="add-member-phone"
+                    required
+                    countryCode={phoneCode}
+                    onCountryCodeChange={setPhoneCode}
+                    value={phoneLocal}
+                    onChange={setPhoneLocal}
+                    placeholder="Enter mobile number"
+                    prefixIcon={<Phone className="w-3.5 h-3.5 text-primary/80" />}
+                  />
+                </div>
+
+                {/* WhatsApp Number */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="add-member-whatsapp"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-foreground"
+                  >
+                    <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
+                    <span>WhatsApp Number</span>
+                    <span className="font-normal text-muted-foreground">(optional)</span>
+                  </label>
+                  <CountryPhoneInput
+                    id="add-member-whatsapp"
+                    countryCode={whatsappPreviewCode}
+                    onCountryCodeChange={setWhatsappCode}
+                    value={whatsappPreviewLocal}
+                    onChange={setWhatsappLocal}
+                    readOnly={sameAsPhone}
+                    placeholder="Enter WhatsApp number"
+                  />
+                  <label className="inline-flex items-center gap-2 pt-0.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={sameAsPhone}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setSameAsPhone(checked);
+                        if (!checked && !whatsappLocal) {
+                          setWhatsappCode(phoneCode);
+                          setWhatsappLocal(phoneLocal);
+                        }
+                      }}
+                      className="w-4 h-4 rounded border-input accent-orange-500 cursor-pointer"
+                    />
+                    <span className="text-xs font-medium text-foreground">
+                      Same as phone number
+                    </span>
+                  </label>
+                  {hasIndependentWhatsappMismatch && (
+                    <p className="text-[11px] leading-snug text-amber-600 [.dark_&]:text-amber-400">
+                      Separate WhatsApp storage is pending a database update; WhatsApp
+                      links currently use the primary Phone Number.
+                    </p>
+                  )}
+                </div>
+
+                {/* Email Address */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="add-member-email"
+                    className="block text-xs font-semibold text-foreground"
+                  >
+                    Email Address{" "}
+                    <span className="font-normal text-muted-foreground">(optional)</span>
+                  </label>
+                  <div className="relative flex items-center">
+                    <Mail className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                    <input
+                      id="add-member-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Enter email address"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                </div>
+
+                {/* Branch selector (only when multiple branches exist) */}
+                {branches.length > 1 && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="add-member-branch"
+                      className="block text-xs font-semibold text-foreground"
                     >
-                      <option value="">No Plan (Register Member Only)</option>
-                      {plans.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} — ₹{p.price} ({p.durationDays} days)
-                        </option>
-                      ))}
-                    </select>
+                      Branch
+                    </label>
+                    <div className="relative flex items-center">
+                      <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                      <select
+                        id="add-member-branch"
+                        value={effectiveBranchId}
+                        onChange={(e) => setSelectedBranchId(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                      >
+                        {branches.map((b) => (
+                          <option key={b.id} value={b.id} className="bg-card text-foreground">
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 )}
+              </section>
 
-                {selectedPlanId && (() => {
-                  const plan = plans.find((p) => p.id === selectedPlanId);
-                  const planPrice = plan ? plan.price : 0;
-                  const currentDiscount = parseFloat(discount) || 0;
-                  const currentPaid = parseFloat(amountPaid) || 0;
-                  const effectiveTotal = Math.max(0, planPrice - currentDiscount);
-                  const balanceDue = Math.max(0, effectiveTotal - currentPaid);
-
-                  return (
-                    <div className="space-y-3.5 pt-1">
-                      {/* Segmented Payment Method Selector */}
-                      <div>
-                        <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
-                          Payment Mode
-                        </label>
-                        <div className="grid grid-cols-4 gap-2">
-                          {(["cash", "upi", "card", "pay_later"] as const).map((method) => {
-                            const isPayLater = method === "pay_later";
-                            const isSelected = isPayLater
-                              ? currentPaid === 0
-                              : paymentMethod === method && currentPaid > 0;
-                            return (
-                              <button
-                                key={method}
-                                type="button"
-                                onClick={() => {
-                                  if (isPayLater) {
-                                    setAmountPaid("0");
-                                  } else {
-                                    setPaymentMethod(method);
-                                    if (currentPaid === 0) {
-                                      setAmountPaid(String(effectiveTotal));
-                                    }
-                                  }
-                                }}
-                                className={`h-11 rounded-xl text-xs font-bold border transition-all cursor-pointer capitalize flex items-center justify-center ${
-                                  isSelected
-                                    ? "bg-primary/10 border-primary text-primary shadow-2xs"
-                                    : "bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-                                }`}
-                              >
-                                {method === "pay_later" ? "Pay Later" : method.toUpperCase()}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Currency Input (Large Bold) */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            Amount Paid Now (₹)
-                          </label>
-                          <span className="text-[11px] text-muted-foreground">
-                            Plan Price: ₹{planPrice}
-                          </span>
-                        </div>
-                        <div className="relative">
-                          <IndianRupee className="w-5 h-5 absolute left-3.5 top-3.5 text-muted-foreground" />
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            step="0.01"
-                            min="0"
-                            placeholder="0.00"
-                            value={amountPaid}
-                            onChange={(e) => setAmountPaid(e.target.value)}
-                            className="w-full h-12 pl-10 pr-4 bg-muted/40 border border-input rounded-xl text-2xl font-bold tracking-tight text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary transition-all"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">
-                            Discount (₹)
-                          </label>
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            step="0.01"
-                            min="0"
-                            placeholder="0.00"
-                            value={discount}
-                            onChange={(e) => setDiscount(e.target.value)}
-                            className="w-full h-11 px-3 bg-muted/40 border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary font-semibold"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">
-                            Net Total (₹)
-                          </label>
-                          <div className="h-11 px-3.5 bg-muted/60 border border-border rounded-xl flex items-center text-sm font-bold text-foreground">
-                            ₹{effectiveTotal.toLocaleString("en-IN")}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Dynamic Balance Due Banner */}
-                      {currentPaid >= effectiveTotal && effectiveTotal > 0 ? (
-                        <div className="text-xs font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3 flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span>Full payment of ₹{currentPaid.toLocaleString("en-IN")} recorded. Zero balance due.</span>
-                        </div>
-                      ) : currentPaid > 0 && currentPaid < effectiveTotal ? (
-                        <div className="text-xs font-bold text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 flex items-center gap-2">
-                          <IndianRupee className="w-4 h-4 text-amber-600 shrink-0" />
-                          <span>Partial payment of ₹{currentPaid.toLocaleString("en-IN")} recorded. Balance due: ₹{balanceDue.toLocaleString("en-IN")}</span>
-                        </div>
-                      ) : (
-                        <div className="text-xs font-bold text-primary bg-primary/10 border border-primary/20 rounded-xl p-3 flex items-center gap-2">
-                          <IndianRupee className="w-4 h-4 text-primary shrink-0" />
-                          <span>Pay Later: Plan assigned. Full ₹{effectiveTotal.toLocaleString("en-IN")} recorded as pending dues.</span>
-                        </div>
-                      )}
+              {/* Right Column: Membership + Payment */}
+              <div className="md:col-span-6 space-y-3">
+                {/* Membership Card */}
+                <section className="rounded-xl border border-border/80 bg-card/80 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/50">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-orange-500/12 text-orange-600 [.dark_&]:text-orange-400 flex items-center justify-center shrink-0">
+                        <Calendar className="w-3.5 h-3.5" />
+                      </span>
+                      <h3 className="text-sm font-bold text-foreground">Membership</h3>
                     </div>
-                  );
-                })()}
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={assignMembership && plans.length > 0}
+                        disabled={plans.length === 0}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAssignMembership(checked);
+                          if (checked && selectedPlan) {
+                            setAmountPaid(
+                              paymentMode === "pay_later" ? "0" : String(netPayable)
+                            );
+                          }
+                        }}
+                        className="w-4 h-4 rounded border-input accent-orange-500 cursor-pointer disabled:cursor-not-allowed"
+                      />
+                      <span className="text-xs font-medium text-foreground whitespace-nowrap">
+                        Assign membership now
+                      </span>
+                    </label>
+                  </div>
 
-                <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    className="h-11 px-4 text-xs font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="flex items-center gap-2 h-11 px-5 bg-primary hover:opacity-95 text-primary-foreground text-xs font-bold rounded-xl shadow-md shadow-primary/25 transition-all disabled:opacity-50 cursor-pointer"
-                  >
-                    {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    Complete Registration
-                  </button>
+                  {plans.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                      No active plans configured yet. You can register this member now and
+                      assign a plan once plans are created.
+                    </div>
+                  ) : !assignMembership ? (
+                    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                      Member will be saved without a membership contract. You can assign one
+                      anytime from their profile.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="add-member-plan"
+                          className="block text-xs font-semibold text-foreground"
+                        >
+                          Membership Plan <span className="text-destructive">*</span>
+                        </label>
+                        <select
+                          id="add-member-plan"
+                          value={effectivePlanId}
+                          onChange={(e) => handlePlanChange(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                        >
+                          {plans.map((p) => (
+                            <option key={p.id} value={p.id} className="bg-card text-foreground">
+                              {p.name} — {formatCurrency(p.price)} ({getPlanDurationDays(p)}d)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="add-member-start-date"
+                          className="block text-xs font-semibold text-foreground"
+                        >
+                          Start Date
+                        </label>
+                        <input
+                          id="add-member-start-date"
+                          type="date"
+                          value={startDate}
+                          onChange={(e) => setStartDate(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                        />
+                        {selectedPlan && computedEndDate && (
+                          <p className="text-[11px] text-muted-foreground pt-0.5">
+                            Valid until{" "}
+                            <span className="font-semibold text-foreground">
+                              {formatDisplayDate(computedEndDate)}
+                            </span>{" "}
+                            ({getPlanDurationDays(selectedPlan)} days)
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </section>
+
+                {/* Payment Card */}
+                {assignMembership && selectedPlan && (
+                  <section className="rounded-xl border border-border/80 bg-card/80 p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-2 pb-1.5 border-b border-border/50">
+                      <span className="w-6 h-6 rounded-lg bg-orange-500/12 text-orange-600 [.dark_&]:text-orange-400 flex items-center justify-center shrink-0">
+                        <CreditCard className="w-3.5 h-3.5" />
+                      </span>
+                      <h3 className="text-sm font-bold text-foreground">Payment</h3>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-semibold text-foreground">
+                        Payment Method
+                      </span>
+                      <div className="grid grid-cols-4 gap-2">
+                        {PAYMENT_TILES.map((tile) => {
+                          const Icon = tile.icon;
+                          const isSelected = paymentMode === tile.id;
+                          return (
+                            <button
+                              key={tile.id}
+                              type="button"
+                              onClick={() => handlePaymentModeChange(tile.id)}
+                              aria-pressed={isSelected}
+                              className={`flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold transition-all cursor-pointer ${
+                                isSelected
+                                  ? "border-orange-500 bg-orange-500/10 text-orange-600 [.dark_&]:text-orange-400 shadow-xs"
+                                  : "border-border bg-background/70 text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                              }`}
+                            >
+                              <Icon className="w-4 h-4 shrink-0" />
+                              <span className="truncate max-w-full">{tile.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="add-member-discount"
+                          className="block text-xs font-semibold text-foreground"
+                        >
+                          Discount (₹)
+                        </label>
+                        <input
+                          id="add-member-discount"
+                          type="number"
+                          min="0"
+                          max={selectedPlan.price}
+                          value={discount}
+                          onChange={(e) => handleDiscountChange(e.target.value)}
+                          placeholder="0"
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="add-member-amount-paid"
+                          className="block text-xs font-semibold text-foreground"
+                        >
+                          Amount Paid (₹)
+                        </label>
+                        <input
+                          id="add-member-amount-paid"
+                          type="number"
+                          min="0"
+                          max={netPayable}
+                          disabled={paymentMode === "pay_later"}
+                          value={paymentMode === "pay_later" ? "0" : amountPaid}
+                          onChange={(e) => setAmountPaid(e.target.value)}
+                          placeholder={String(netPayable)}
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 disabled:cursor-not-allowed"
+                        />
+                      </div>
+                    </div>
+                  </section>
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Full-Width Payment Summary Strip */}
+            {assignMembership && selectedPlan && (
+              <section
+                aria-label="Payment Summary"
+                className="rounded-xl border border-orange-500/25 bg-orange-500/[0.04] [.dark_&]:bg-orange-500/[0.07] p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-orange-500/15 text-orange-600 [.dark_&]:text-orange-400 flex items-center justify-center shrink-0">
+                    <Calendar className="w-3.5 h-3.5" />
+                  </span>
+                  <h3 className="text-sm font-bold text-foreground">Payment Summary</h3>
                 </div>
-              </form>
+
+                {/* Desktop 5-Column Strip */}
+                <div className="hidden md:grid md:grid-cols-[1fr_1fr_1fr_1fr_1.85fr] gap-3 items-center">
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-muted-foreground font-medium">Plan Price</p>
+                    <p className="text-sm font-bold text-foreground tabular-nums mt-0.5">
+                      {formatCurrency(planPrice)}
+                    </p>
+                  </div>
+                  <div className="min-w-0 border-l border-border/60 pl-3">
+                    <p className="text-[11px] text-muted-foreground font-medium">Discount</p>
+                    <p className="text-sm font-bold text-emerald-600 [.dark_&]:text-emerald-400 tabular-nums mt-0.5">
+                      − {formatCurrency(parsedDiscount)}
+                    </p>
+                  </div>
+                  <div className="min-w-0 border-l border-border/60 pl-3">
+                    <p className="text-[11px] text-muted-foreground font-medium">Net Payable</p>
+                    <p className="text-sm font-bold text-foreground tabular-nums mt-0.5">
+                      {formatCurrency(netPayable)}
+                    </p>
+                  </div>
+                  <div className="min-w-0 border-l border-border/60 pl-3">
+                    <p className="text-[11px] text-muted-foreground font-medium">Amount Paid</p>
+                    <p className="text-sm font-bold text-emerald-600 [.dark_&]:text-emerald-400 tabular-nums mt-0.5">
+                      {formatCurrency(parsedPaid)}
+                    </p>
+                  </div>
+                  <div
+                    className={`rounded-xl border px-3 py-2 flex items-center gap-2.5 min-w-0 ${
+                      balanceDue === 0
+                        ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 [.dark_&]:text-emerald-300"
+                        : "border-amber-500/40 bg-amber-500/12 text-amber-700 [.dark_&]:text-amber-300"
+                    }`}
+                  >
+                    {balanceDue === 0 ? (
+                      <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 [.dark_&]:text-emerald-400" />
+                    ) : (
+                      <Clock className="w-5 h-5 shrink-0 text-amber-600 [.dark_&]:text-amber-400" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
+                        <span className="text-xs font-semibold">Balance Due</span>
+                        <span className="text-sm font-extrabold tabular-nums">
+                          {formatCurrency(balanceDue)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] opacity-90 leading-tight mt-0.5">
+                        {balanceDue === 0
+                          ? "Fully paid · No dues"
+                          : paymentMode === "pay_later"
+                          ? "Pay later · Dues recorded"
+                          : "Partial · Dues recorded"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Mobile Compact Vertical Summary */}
+                <div className="md:hidden space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Plan Price</span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {formatCurrency(planPrice)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Discount</span>
+                    <span className="font-semibold text-emerald-600 [.dark_&]:text-emerald-400 tabular-nums">
+                      − {formatCurrency(parsedDiscount)}
+                    </span>
+                  </div>
+                  <div className="border-t border-border/60 my-1" />
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground">Net Payable</span>
+                    <span className="font-bold text-foreground tabular-nums">
+                      {formatCurrency(netPayable)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Amount Paid</span>
+                    <span className="font-bold text-emerald-600 [.dark_&]:text-emerald-400 tabular-nums">
+                      {formatCurrency(parsedPaid)}
+                    </span>
+                  </div>
+                  <div
+                    className={`mt-2 rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                      balanceDue === 0
+                        ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 [.dark_&]:text-emerald-300"
+                        : "border-amber-500/40 bg-amber-500/12 text-amber-700 [.dark_&]:text-amber-300"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {balanceDue === 0 ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <Clock className="w-4 h-4 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold leading-tight">Balance Due</p>
+                        <p className="text-[10px] opacity-90 truncate">
+                          {balanceDue === 0
+                            ? "Fully paid · No outstanding balance"
+                            : "Pending dues will be recorded"}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-sm font-extrabold tabular-nums shrink-0">
+                      {formatCurrency(balanceDue)}
+                    </span>
+                  </div>
+                </div>
+              </section>
             )}
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </ResponsiveMemberDialog>
     </>
   );
 }

@@ -782,6 +782,7 @@ export function DashboardViewClient(props: DashboardViewProps) {
             <QuickEnrollModal
               gymId={gymId}
               branchId={selectedBranchId}
+              branches={branches}
               plans={modalPlans}
               triggerLabel="Add Member"
               triggerClassName="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-orange-50/90 hover:bg-orange-100/90 active:bg-orange-100 [.dark_&]:bg-orange-500/[0.14] [.dark_&]:hover:bg-orange-500/[0.22] [.dark_&]:active:bg-orange-500/[0.26] border border-orange-200/90 hover:border-orange-300 [.dark_&]:border-orange-500/30 [.dark_&]:hover:border-orange-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all cursor-pointer [&_svg]:text-orange-600 [.dark_&]:[&_svg]:text-orange-400 [&_svg]:shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -1092,6 +1093,7 @@ export function DashboardViewClient(props: DashboardViewProps) {
         <QuickEnrollModal
           gymId={gymId}
           branchId={selectedBranchId}
+          branches={branches}
           plans={modalPlans}
           hideTrigger
           controlledOpen={quickEnrollOpen}
