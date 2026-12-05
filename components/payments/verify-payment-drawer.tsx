@@ -145,7 +145,7 @@ export function VerifyPaymentDrawer({
 
       <div className="relative z-10 w-full h-[100dvh] sm:h-full sm:w-[460px] max-w-full bg-background sm:bg-card sm:border-l sm:border-border shadow-2xl flex flex-col text-foreground animate-in slide-in-from-right duration-200">
         {/* 1. Mobile Sticky Header */}
-        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card/95 backdrop-blur-sm shrink-0">
+        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card shrink-0">
           <button
             type="button"
             disabled={isVerifying}
@@ -438,7 +438,7 @@ export function VerifyPaymentDrawer({
         </div>
 
         {/* 9. Safe-Area-Aware Sticky Action Footer */}
-        <div className="shrink-0 border-t border-border bg-card/95 backdrop-blur-sm px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 flex items-center gap-2.5">
+        <div className="shrink-0 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 flex items-center gap-2.5">
           {!showRejectInput && (
             <button
               type="button"

@@ -53,7 +53,7 @@ export function Topbar({
   return (
     <>
       {/* Desktop Top Bar */}
-      <header className="hidden md:flex h-16 px-5 lg:px-6 bg-card/95 backdrop-blur-xs border-b border-border/80 items-center justify-between gap-4 shrink-0 sticky top-0 z-30 transition-colors">
+      <header className="hidden md:flex h-16 px-5 lg:px-6 bg-topbar border-b border-border items-center justify-between gap-4 shrink-0 sticky top-0 z-30 transition-colors">
         {/* Left: Sidebar Toggle & Personalized User Identity */}
         <div className="flex-1 min-w-0 flex items-center gap-3">
           <button
@@ -61,7 +61,7 @@ export function Topbar({
             onClick={onToggleSidebar}
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!sidebarCollapsed}
-            className="w-8 h-8 rounded-lg border border-border/80 text-muted-foreground hover:text-foreground hover:bg-muted/80 flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30"
+            className="w-8 h-8 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30"
           >
             <PanelLeft className="w-[17px] h-[17px]" strokeWidth={1.75} />
           </button>
@@ -91,7 +91,7 @@ export function Topbar({
             type="button"
             onClick={onOpenSearch}
             aria-label="Search navigation"
-            className="w-full h-9 px-3 rounded-lg bg-muted/45 hover:bg-muted/75 border border-border/80 flex items-center justify-between gap-2.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35"
+            className="w-full h-9 px-3 rounded-lg bg-muted hover:bg-hover border border-border flex items-center justify-between gap-2.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35"
           >
             <span className="flex items-center gap-2 min-w-0">
               <Search className="w-4 h-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
@@ -103,7 +103,7 @@ export function Topbar({
               </span>
             </span>
             <kbd
-              className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-card border border-border/80 text-muted-foreground font-medium shrink-0 select-none"
+              className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-card border border-border text-muted-foreground font-medium shrink-0 select-none"
               style={{ fontSize: "11px", lineHeight: "1.1" }}
             >
               Ctrl K
@@ -141,7 +141,7 @@ export function Topbar({
       <header
         className={`${
           isMemberProfileRoute ? "hidden" : "block md:hidden"
-        } sticky top-0 z-30 shrink-0 bg-card/95 backdrop-blur-md border-b border-border/80 pt-[env(safe-area-inset-top)] transition-colors`}
+        } sticky top-0 z-30 shrink-0 bg-topbar border-b border-border pt-[env(safe-area-inset-top)] transition-colors`}
       >
         <div className="h-16 px-4 flex items-center justify-between gap-3">
           {/* Left: Personalized User Identity & Role */}

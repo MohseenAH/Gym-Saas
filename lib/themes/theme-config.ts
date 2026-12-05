@@ -28,8 +28,6 @@ export interface ThemeMetadata {
   primaryHover: string;
   bgTone: string;
   swatchColors: [string, string]; // [surface, accent]
-  overlayCss: string;
-  radialGlow: string;
   sidebarBg: string;
   sidebarAccent: string;
   sidebarForeground: string;
@@ -44,14 +42,10 @@ export const THEME_LIST: ThemeMetadata[] = [
     description: "Crisp architectural chalk-white with sharp zinc contrast (Default Light).",
     primaryColor: "#18181B",
     primaryHover: "#27272A",
-    bgTone: "#F8F9FA",
+    bgTone: "#F4F5F7",
     swatchColors: ["#FFFFFF", "#18181B"],
-    overlayCss:
-      "linear-gradient(135deg, #F4F5F7 0%, #F8F9FA 52%, #F1F3F5 100%)",
-    radialGlow:
-      "radial-gradient(circle at 50% 0%, rgba(24, 24, 27, 0.03) 0%, transparent 60%)",
     sidebarBg: "#18181B",
-    sidebarAccent: "#3F3F46",
+    sidebarAccent: "#2E2E33",
     sidebarForeground: "#FFFFFF",
     sidebarMuted: "#D4D4D8",
   },
@@ -62,12 +56,8 @@ export const THEME_LIST: ThemeMetadata[] = [
     description: "Clean, crisp sapphire & glacier-white SaaS.",
     primaryColor: "#2563EB",
     primaryHover: "#1D4ED8",
-    bgTone: "#DCEAF7",
+    bgTone: "#E6EFF8",
     swatchColors: ["#FFFFFF", "#2563EB"],
-    overlayCss:
-      "radial-gradient(circle at 85% 10%, rgba(37, 99, 235, 0.08), transparent 45%), linear-gradient(135deg, #D4E5F5 0%, #E4EFF9 52%, #CFE2F3 100%)",
-    radialGlow:
-      "radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.06) 0%, transparent 60%)",
     sidebarBg: "#10243E",
     sidebarAccent: "#234C78",
     sidebarForeground: "#FFFFFF",
@@ -79,17 +69,13 @@ export const THEME_LIST: ThemeMetadata[] = [
     mode: "dark",
     description: "Premium, elegant dark luxury with warm champagne gold.",
     primaryColor: "#C9A66B",
-    primaryHover: "#B89455",
-    bgTone: "#171717",
-    swatchColors: ["#242424", "#C9A66B"],
-    overlayCss:
-      "radial-gradient(circle at top right, rgba(201, 166, 107, 0.14), transparent 50%), linear-gradient(180deg, #171717 0%, #1F1F1F 100%)",
-    radialGlow:
-      "radial-gradient(circle at 50% 0%, rgba(201, 166, 107, 0.08) 0%, transparent 60%)",
-    sidebarBg: "#0D0D0D",
-    sidebarAccent: "#383024",
+    primaryHover: "#D6B77E",
+    bgTone: "#111111",
+    swatchColors: ["#1C1C1C", "#C9A66B"],
+    sidebarBg: "#0B0B0B",
+    sidebarAccent: "#2E271C",
     sidebarForeground: "#F5F5F4",
-    sidebarMuted: "#A8A29E",
+    sidebarMuted: "#B5AFA9",
   },
   {
     id: "obsidian-ember",
@@ -97,14 +83,11 @@ export const THEME_LIST: ThemeMetadata[] = [
     mode: "dark",
     description: "Deep obsidian charcoal with high-contrast ember orange accents.",
     primaryColor: "#FF6500",
-    primaryHover: "#FF8533",
-    bgTone: "#121212",
-    swatchColors: ["#1C1C1C", "#FF6500"],
-    overlayCss:
-      "linear-gradient(180deg, #121212 0%, #161616 100%)",
-    radialGlow: "none",
-    sidebarBg: "#090909",
-    sidebarAccent: "#332013",
+    primaryHover: "#FF7A26",
+    bgTone: "#0E0E10",
+    swatchColors: ["#1A1A1D", "#FF6500"],
+    sidebarBg: "#09090A",
+    sidebarAccent: "#2D1B0F",
     sidebarForeground: "#FAFAFA",
     sidebarMuted: "#A1A1AA",
   },

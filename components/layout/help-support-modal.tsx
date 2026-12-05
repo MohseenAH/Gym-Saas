@@ -88,7 +88,7 @@ export function HelpSupportModal({
         className="fixed inset-0 w-full h-full cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-2xl bg-card text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
+      <div className="relative z-10 w-full max-w-2xl bg-modal text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[92dvh] flex flex-col">
         {/* Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-border flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -112,7 +112,7 @@ export function HelpSupportModal({
             type="button"
             onClick={handleClose}
             aria-label="Close Help and Support"
-            className="w-9 h-9 rounded-xl border border-border bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-xl border border-border bg-muted hover:bg-hover text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -132,8 +132,8 @@ export function HelpSupportModal({
                   onClick={() => setOverrideTopic(t.id)}
                   className={`flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
                     isSelected
-                      ? "bg-primary/10 border-primary/40 text-primary"
-                      : "bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+                      ? "bg-accent border-primary/40 text-accent-foreground"
+                      : "bg-muted border-border text-muted-foreground hover:text-foreground hover:bg-hover"
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -144,7 +144,7 @@ export function HelpSupportModal({
           </div>
 
           {/* Guide Body */}
-          <div className="rounded-2xl border border-border bg-muted/30 p-4 space-y-3">
+          <div className="rounded-2xl border border-border bg-muted p-4 space-y-3">
             {activeTopic === "plans" && (
               <>
                 <h3 className="text-sm font-bold text-foreground">
@@ -244,14 +244,14 @@ export function HelpSupportModal({
               </a>
               <a
                 href={COMPANY_CONTACT.callUrl}
-                className="flex items-center justify-center gap-2 h-11 px-3 rounded-xl border border-border bg-muted/40 hover:bg-muted text-foreground text-xs font-semibold transition-colors"
+                className="flex items-center justify-center gap-2 h-11 px-3 rounded-xl border border-border bg-muted hover:bg-hover text-foreground text-xs font-semibold transition-colors"
               >
                 <Phone className="w-4 h-4 text-primary shrink-0" />
                 <span>{COMPANY_CONTACT.phone}</span>
               </a>
               <a
                 href={COMPANY_CONTACT.emailUrl}
-                className="flex items-center justify-center gap-2 h-11 px-3 rounded-xl border border-border bg-muted/40 hover:bg-muted text-foreground text-xs font-semibold transition-colors truncate"
+                className="flex items-center justify-center gap-2 h-11 px-3 rounded-xl border border-border bg-muted hover:bg-hover text-foreground text-xs font-semibold transition-colors truncate"
               >
                 <Mail className="w-4 h-4 text-primary shrink-0" />
                 <span className="truncate">{COMPANY_CONTACT.email}</span>

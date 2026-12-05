@@ -79,10 +79,10 @@ export function MobileMoreMenu({
       role="dialog"
       aria-modal="true"
       aria-label="Full navigation menu"
-      className="fixed inset-0 z-50 md:hidden bg-card text-card-foreground flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 md:hidden bg-modal text-card-foreground flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] animate-in fade-in duration-150"
     >
       {/* Fixed Header: Brand Logo + Close Button */}
-      <div className="h-16 px-4 border-b border-border flex items-center justify-between gap-3 shrink-0 bg-card">
+      <div className="h-16 px-4 border-b border-border flex items-center justify-between gap-3 shrink-0 bg-topbar">
         <Link
           href={buildBranchHref(dashboardPath, currentBranchId)}
           onClick={onClose}

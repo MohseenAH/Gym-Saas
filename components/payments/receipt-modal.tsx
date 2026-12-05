@@ -317,7 +317,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
     >
       <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[94vh] sm:max-w-[620px] bg-background sm:bg-card text-foreground sm:border sm:border-border sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden print:h-auto print:max-h-none print:max-w-none print:border-0 print:shadow-none print:rounded-none print:bg-white">
         {/* Mobile Sticky Application Header */}
-        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card/95 backdrop-blur-sm shrink-0 print:hidden">
+        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card shrink-0 print:hidden">
           <button
             type="button"
             onClick={onClose}
@@ -363,7 +363,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
         </div>
 
         {/* Scrollable Document Viewport */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 bg-muted/35 print:bg-white print:p-0 print:overflow-visible">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 bg-muted print:bg-white print:p-0 print:overflow-visible">
           {/* Professional White Business Document Surface */}
           <div
             id="printable-receipt"
@@ -712,7 +712,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
         </div>
 
         {/* H. Safe-Area-Aware Sticky Action Footer (Outside Printable Area) */}
-        <div className="shrink-0 border-t border-border bg-card/95 backdrop-blur-sm px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 grid grid-cols-3 gap-2 sm:gap-3 print:hidden">
+        <div className="shrink-0 border-t border-border bg-card px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 grid grid-cols-3 gap-2 sm:gap-3 print:hidden">
           <button
             type="button"
             onClick={handlePrint}

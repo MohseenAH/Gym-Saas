@@ -37,8 +37,8 @@ export default function RootLayout({
   const isProd = process.env.NODE_ENV === "production";
 
   return (
-    <html lang="en" data-theme="titanium-chalk" className="transition-colors duration-200" suppressHydrationWarning>
-      <body className="antialiased min-h-screen bg-transparent text-foreground selection:bg-primary/20 selection:text-primary" suppressHydrationWarning>
+    <html lang="en" data-theme="titanium-chalk" suppressHydrationWarning>
+      <body className="antialiased min-h-screen bg-background text-foreground selection:bg-primary/20 selection:text-primary" suppressHydrationWarning>
         <Script
           id="theme-init"
           strategy="beforeInteractive"
@@ -59,6 +59,7 @@ export default function RootLayout({
                 document.documentElement.dataset.theme = t;
                 var isDark = t === "obsidian-champagne" || t === "obsidian-ember";
                 document.documentElement.classList.toggle("dark", isDark);
+                document.documentElement.style.colorScheme = isDark ? "dark" : "light";
               } catch (e) {}
             `,
           }}

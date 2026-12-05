@@ -201,7 +201,7 @@ export function MembershipSummaryCard({
           )}
         </>
       ) : (
-        <div className="rounded-xl border border-dashed border-border bg-muted/25 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="rounded-xl border border-dashed border-border bg-muted p-3.5 flex flex-wrap items-center justify-between gap-2.5">
           <div>
             <p className="text-sm font-bold text-foreground">No Membership Assigned</p>
             <p className="text-xs text-muted-foreground">
@@ -418,7 +418,7 @@ export function MemberQuickActionsCard({
           type="button"
           disabled={!permissions.canRecordAttendance || checkInLoading}
           onClick={onMarkAttendance}
-          className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-background/70 hover:bg-muted/60 text-foreground text-[11px] font-semibold transition-colors disabled:opacity-45 cursor-pointer text-center"
+          className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-card hover:bg-hover text-foreground text-[11px] font-semibold transition-colors disabled:opacity-45 cursor-pointer text-center"
         >
           {checkInLoading ? (
             <Loader2 className="w-4 h-4 animate-spin text-primary" />
@@ -444,7 +444,7 @@ export function MemberQuickActionsCard({
           type="button"
           disabled={!permissions.canRecordPayments}
           onClick={onOpenRecordPayment}
-          className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-background/70 hover:bg-muted/60 text-foreground text-[11px] font-semibold transition-colors disabled:opacity-45 cursor-pointer text-center"
+          className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-card hover:bg-hover text-foreground text-[11px] font-semibold transition-colors disabled:opacity-45 cursor-pointer text-center"
         >
           <CreditCard className="w-4 h-4 text-foreground/80" />
           <span className="leading-tight">Record Payment</span>
@@ -453,7 +453,7 @@ export function MemberQuickActionsCard({
         <button
           type="button"
           onClick={onViewMembership}
-          className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-background/70 hover:bg-muted/60 text-foreground text-[11px] font-semibold transition-colors cursor-pointer text-center"
+          className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-card hover:bg-hover text-foreground text-[11px] font-semibold transition-colors cursor-pointer text-center"
         >
           <Crown className="w-4 h-4 text-foreground/80" />
           <span className="leading-tight">View Contract</span>
@@ -467,7 +467,7 @@ export function MemberQuickActionsCard({
           onClick={(e) => {
             if (!hasPhone) e.preventDefault();
           }}
-          className={`flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-background/70 text-[11px] font-semibold transition-colors text-center ${
+          className={`flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-xl border border-border bg-card text-[11px] font-semibold transition-colors text-center ${
             hasPhone
               ? "hover:bg-muted/60 text-foreground cursor-pointer"
               : "opacity-45 pointer-events-none text-muted-foreground"

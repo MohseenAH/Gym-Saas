@@ -5,7 +5,6 @@ import { GymApraLogo } from "@/components/ui/gymapra-logo";
 import Link from "next/link";
 import { logoutAction } from "@/lib/actions/auth";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
-import { ThemedPageBackground } from "@/components/layout/themed-page-background";
 
 interface BranchRelation {
   gym_id: string;
@@ -47,12 +46,9 @@ export default async function MemberPortalLayout({
   const gymName = branchData?.gyms?.name || "Member Portal";
 
   return (
-    <div className="relative min-h-screen bg-transparent text-foreground flex flex-col justify-between">
-      {/* Dynamic Themed Background Canvas Layer */}
-      <ThemedPageBackground />
-
+    <div className="relative min-h-screen bg-canvas text-foreground flex flex-col justify-between">
       {/* Top Header */}
-      <header className="h-16 px-4 sm:px-6 bg-card border-b border-border flex items-center justify-between sticky top-0 z-40 transition-colors">
+      <header className="h-16 px-4 sm:px-6 bg-topbar border-b border-border flex items-center justify-between sticky top-0 z-40 transition-colors">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 bg-black rounded-2xl border border-border/50 flex items-center justify-center p-1.5 shadow-xs shrink-0">
             <GymApraLogo variant="symbol" size="sm" />
@@ -123,7 +119,7 @@ export default async function MemberPortalLayout({
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-0 left-0 right-0 h-16 bg-card border-t border-border flex items-center justify-around z-40 px-2 transition-colors">
+      <nav className="sm:hidden fixed bottom-0 left-0 right-0 h-16 bg-mobile-nav border-t border-border flex items-center justify-around z-40 px-2 transition-colors">
         <Link
           href={`/portal/${gymId}/dashboard`}
           className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"

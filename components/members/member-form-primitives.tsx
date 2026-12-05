@@ -71,10 +71,10 @@ export function ResponsiveMemberDialog({
       }}
     >
       <div
-        className={`relative w-full h-[100dvh] md:h-auto md:max-h-[94vh] ${maxWidthClass} bg-background md:bg-card text-foreground md:border md:border-border/90 md:rounded-2xl md:shadow-2xl flex flex-col overflow-hidden`}
+        className={`relative w-full h-[100dvh] md:h-auto md:max-h-[94vh] ${maxWidthClass} bg-background md:bg-modal text-foreground md:border md:border-border md:rounded-2xl md:shadow-xl flex flex-col overflow-hidden`}
       >
         {/* Mobile sticky top app header bar */}
-        <div className="flex md:hidden items-center justify-between px-3.5 py-2.5 border-b border-border/80 bg-card/95 backdrop-blur-sm shrink-0">
+        <div className="flex md:hidden items-center justify-between px-3.5 py-2.5 border-b border-border bg-card shrink-0">
           <button
             type="button"
             onClick={onRequestClose}
@@ -100,7 +100,7 @@ export function ResponsiveMemberDialog({
         </div>
 
         {/* Desktop header */}
-        <div className="hidden md:flex items-center justify-between px-5 py-3.5 border-b border-border/70 bg-card/95 shrink-0">
+        <div className="hidden md:flex items-center justify-between px-5 py-3.5 border-b border-border bg-card shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-orange-500/12 text-orange-600 [.dark_&]:text-orange-400 border border-orange-500/20 flex items-center justify-center shrink-0">
               {icon}
@@ -171,7 +171,7 @@ export function ResponsiveMemberDialog({
 
         {/* Fixed/sticky action footer */}
         {footer && (
-          <div className="shrink-0 border-t border-border/80 bg-card/95 backdrop-blur-sm px-3.5 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] md:px-5 md:py-3">
+          <div className="shrink-0 border-t border-border bg-card px-3.5 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] md:px-5 md:py-3">
             {footer}
           </div>
         )}
@@ -212,11 +212,11 @@ export function CountryPhoneInput({
 }: CountryPhoneInputProps) {
   return (
     <div
-      className={`flex items-stretch rounded-xl border border-input bg-background/90 focus-within:ring-2 focus-within:ring-ring focus-within:border-ring transition-all overflow-hidden ${
-        disabled || readOnly ? "opacity-75 bg-muted/40" : ""
+      className={`flex items-stretch rounded-xl border border-input bg-input-bg focus-within:ring-2 focus-within:ring-ring focus-within:border-ring transition-all overflow-hidden ${
+        disabled || readOnly ? "opacity-75 bg-disabled-bg" : ""
       }`}
     >
-      <div className="flex items-center pl-2.5 pr-1 border-r border-input bg-muted/30 shrink-0">
+      <div className="flex items-center pl-2.5 pr-1 border-r border-input bg-muted shrink-0">
         {prefixIcon && <span className="mr-1.5 shrink-0">{prefixIcon}</span>}
         <select
           aria-label={`${id} country code`}

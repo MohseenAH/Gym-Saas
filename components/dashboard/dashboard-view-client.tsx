@@ -358,8 +358,8 @@ function AttendanceTrendChart({
                     width={boxW}
                     height={boxH}
                     rx="8"
-                    fill="var(--card)"
-                    stroke="var(--border)"
+                    fill="var(--chart-tooltip-bg)"
+                    stroke="var(--chart-tooltip-border)"
                     strokeWidth="1"
                   />
                   <text

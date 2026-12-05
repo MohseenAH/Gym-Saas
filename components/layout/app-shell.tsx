@@ -9,7 +9,6 @@ import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { MobileMoreMenu } from "./mobile-more-menu";
-import { ThemedPageBackground } from "./themed-page-background";
 import { ShellActionsProvider, HelpTopic } from "./shell-context";
 import { HelpSupportModal } from "./help-support-modal";
 import {
@@ -229,7 +228,7 @@ export function AppShell({
     <ShellActionsProvider value={{ openHelpSupport, openSearch }}>
       <div className="relative min-h-dvh bg-background text-foreground">
         {/* Main App Container (no z-index stacking trap so topbar/page popovers layer above MobileBottomNav) */}
-        <div className="relative flex h-dvh w-full overflow-hidden bg-transparent">
+        <div className="relative flex h-dvh w-full overflow-hidden bg-background">
           {/* Desktop Collapsible Flat Sidebar */}
           <div className="hidden md:flex shrink-0 relative z-20">
             <Sidebar
@@ -247,10 +246,8 @@ export function AppShell({
             />
           </div>
 
-          {/* Main Content Viewport (Layers 1 & 2 stationary; Layer 3 topbar + scrolling content above) */}
-          <div className="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden bg-background">
-            <ThemedPageBackground variant="app-viewport" />
-
+          {/* Main Content Viewport */}
+          <div className="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden bg-canvas">
             <Topbar
               gymId={gymId}
               gymName={gymName}
@@ -264,7 +261,7 @@ export function AppShell({
               onOpenSearch={openSearch}
             />
 
-            <main className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5 sm:p-5 md:p-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 bg-transparent">
+            <main className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5 sm:p-5 md:p-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 bg-canvas">
               {children}
             </main>
           </div>

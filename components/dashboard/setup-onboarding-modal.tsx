@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
-import { BlendedSurfaceBackground } from "@/components/ui/blended-surface-background";
 import { COMPANY_CONTACT } from "@/lib/config/company";
 import { useShellActions, HelpTopic } from "@/components/layout/shell-context";
 import { HelpSupportModal } from "@/components/layout/help-support-modal";
@@ -233,18 +232,9 @@ export function SetupOnboardingModal({
           if (e.target === e.currentTarget) handleDismiss();
         }}
       >
-        <div className="relative bg-card text-card-foreground rounded-2xl md:rounded-2xl max-w-2xl md:max-w-[580px] w-full max-h-[calc(100dvh-1.5rem)] md:max-h-[85dvh] overflow-hidden shadow-2xl border border-border animate-in zoom-in-95 duration-150">
-          {/* Layers 1 & 2: Full-Card Gym Background Image + Theme-Adaptive Blended Overlays */}
-          <BlendedSurfaceBackground
-            imageSrc="/images/auth-gym-dumbbells.jpg"
-            imagePosition="center"
-            overlayIntensity="medium"
-            gradientDirection="to-right"
-            surfaceToken="card"
-          />
-
-          {/* Layer 3: Foreground Content & Interactive Controls */}
-          <div className="relative z-10 max-h-[calc(100dvh-1.5rem)] md:max-h-[85dvh] overflow-y-auto">
+        <div className="relative bg-modal text-card-foreground rounded-2xl md:rounded-2xl max-w-2xl md:max-w-[580px] w-full max-h-[calc(100dvh-1.5rem)] md:max-h-[85dvh] overflow-hidden shadow-xl border border-border animate-in zoom-in-95 duration-150">
+          {/* Foreground Content & Interactive Controls */}
+          <div className="max-h-[calc(100dvh-1.5rem)] md:max-h-[85dvh] overflow-y-auto">
             {/* Header */}
             <div className="p-4 md:p-5 pb-3 md:pb-3">
               <div className="flex items-center justify-between gap-3 mb-3 md:mb-2.5">
@@ -261,7 +251,7 @@ export function SetupOnboardingModal({
                   type="button"
                   onClick={handleDismiss}
                   aria-label="Close setup popup"
-                  className="relative z-20 w-10 h-10 md:w-8 md:h-8 rounded-full bg-card/95 hover:bg-muted active:scale-95 text-foreground border border-border shadow-md backdrop-blur-xs flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  className="relative z-20 w-10 h-10 md:w-8 md:h-8 rounded-full bg-card hover:bg-muted active:scale-95 text-foreground border border-border flex items-center justify-center transition-all cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card"
                 >
                   <X className="w-4 h-4" strokeWidth={2.25} />
                 </button>
@@ -289,7 +279,7 @@ export function SetupOnboardingModal({
                     {progressPct}%
                   </span>
                 </div>
-                <div className="w-full h-2 md:h-1.5 rounded-full bg-muted/90 overflow-hidden border border-border/70">
+                <div className="w-full h-2 md:h-1.5 rounded-full bg-muted overflow-hidden border border-border">
                   <div
                     className="h-full bg-primary transition-all duration-300 rounded-full"
                     style={{ width: `${progressPct}%` }}
@@ -304,7 +294,7 @@ export function SetupOnboardingModal({
               <div className="hidden md:grid md:grid-cols-2 gap-2.5">
                 {/* Step 1: Create Plans */}
                 <div
-                  className={`p-3.5 rounded-xl border bg-card/95 flex flex-col justify-between gap-2.5 transition-all shadow-xs ${
+                  className={`p-3.5 rounded-xl border bg-card flex flex-col justify-between gap-2.5 transition-all ${
                     hasPlans
                       ? "border-emerald-500/45"
                       : highlightPlans
@@ -366,7 +356,7 @@ export function SetupOnboardingModal({
 
                 {/* Step 2: Add Members */}
                 <div
-                  className={`p-3.5 rounded-xl border bg-card/95 flex flex-col justify-between gap-2.5 transition-all shadow-xs ${
+                  className={`p-3.5 rounded-xl border bg-card flex flex-col justify-between gap-2.5 transition-all ${
                     hasMembers
                       ? "border-emerald-500/45"
                       : highlightMembers
@@ -438,7 +428,7 @@ export function SetupOnboardingModal({
                       setManualOpen(false);
                       onOpenCreatePlan();
                     }}
-                    className={`w-full p-3 rounded-xl border bg-card/95 flex items-center justify-between gap-2.5 text-left transition-all cursor-pointer shadow-2xs ${
+                    className={`w-full p-3 rounded-xl border bg-card flex items-center justify-between gap-2.5 text-left transition-all cursor-pointer ${
                       hasPlans
                         ? "border-emerald-500/45"
                         : highlightPlans
@@ -482,7 +472,7 @@ export function SetupOnboardingModal({
                       setManualOpen(false);
                       onOpenAddMember();
                     }}
-                    className={`w-full p-3 rounded-xl border bg-card/95 flex items-center justify-between gap-2.5 text-left transition-all cursor-pointer shadow-2xs ${
+                    className={`w-full p-3 rounded-xl border bg-card flex items-center justify-between gap-2.5 text-left transition-all cursor-pointer ${
                       hasMembers
                         ? "border-emerald-500/45"
                         : highlightMembers
@@ -523,7 +513,7 @@ export function SetupOnboardingModal({
               </div>
 
               {/* Help & Support Section inside Popup */}
-              <div className="rounded-2xl md:rounded-xl bg-card/95 border border-border p-3.5 md:p-3 space-y-2.5 md:space-y-2 shadow-xs">
+              <div className="rounded-2xl md:rounded-xl bg-card border border-border p-3.5 md:p-3 space-y-2.5 md:space-y-2">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-primary shrink-0" />
@@ -542,7 +532,7 @@ export function SetupOnboardingModal({
                   <button
                     type="button"
                     onClick={() => openHelpGuide("plans")}
-                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
+                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted hover:bg-hover border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
                   >
                     <span className="truncate">How to create plans</span>
                     <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -550,7 +540,7 @@ export function SetupOnboardingModal({
                   <button
                     type="button"
                     onClick={() => openHelpGuide("members")}
-                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
+                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted hover:bg-hover border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
                   >
                     <span className="truncate">How to add members</span>
                     <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -558,7 +548,7 @@ export function SetupOnboardingModal({
                   <button
                     type="button"
                     onClick={() => openHelpGuide("bulk-import")}
-                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
+                    className="px-2.5 py-2 md:py-1.5 rounded-xl md:rounded-lg bg-muted hover:bg-hover border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
                   >
                     <span className="truncate">Bulk import members</span>
                     <FileSpreadsheet className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -640,21 +630,21 @@ export function DashboardHelpSupportBar({ gymId }: { gymId: string }) {
           <button
             type="button"
             onClick={() => openGuide("plans")}
-            className="px-2.5 py-1.5 rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-muted hover:bg-hover border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer"
           >
             How to create plans
           </button>
           <button
             type="button"
             onClick={() => openGuide("members")}
-            className="px-2.5 py-1.5 rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-muted hover:bg-hover border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer"
           >
             How to add members
           </button>
           <button
             type="button"
             onClick={() => openGuide("bulk-import")}
-            className="px-2.5 py-1.5 rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-muted hover:bg-hover border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer"
           >
             Bulk import
           </button>

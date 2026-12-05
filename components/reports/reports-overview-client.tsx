@@ -441,19 +441,19 @@ export function ReportsOverviewClient({
     const segments = [
       {
         id: "active",
-        color: "var(--primary)",
+        color: "var(--chart-1)",
         dasharray: `${activeLength} ${circumference - activeLength}`,
         dashoffset: -offset,
       },
       {
         id: "expired",
-        color: "#94a3b8", // slate
+        color: "var(--chart-6)",
         dasharray: `${expiredLength} ${circumference - expiredLength}`,
         dashoffset: -(offset += activeLength),
       },
       {
         id: "frozen",
-        color: "#38bdf8", // sky
+        color: "var(--chart-2)",
         dasharray: `${frozenLength} ${circumference - frozenLength}`,
         dashoffset: -(offset += expiredLength),
       },

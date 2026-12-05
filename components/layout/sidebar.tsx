@@ -66,7 +66,7 @@ export function Sidebar({
     >
       {/* Top Brand Header + Subscription Badge + Collapse Control */}
       <div
-        className={`h-16 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 ${
+        className={`h-16 border-b border-[var(--sidebar-border)] flex items-center justify-between gap-2 shrink-0 ${
           collapsed ? "justify-center px-2" : "px-4"
         }`}
       >
@@ -78,7 +78,7 @@ export function Sidebar({
             collapsed ? "justify-center p-1" : "gap-2.5 flex-1 py-1"
           }`}
         >
-          <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.09] flex items-center justify-center shrink-0 p-1.5">
+          <div className="w-8 h-8 rounded-lg bg-[var(--sidebar-surface)] border border-[var(--sidebar-border)] flex items-center justify-center shrink-0 p-1.5">
             <GymApraLogo variant="symbol" size="xs" />
           </div>
           {!collapsed && (
@@ -94,7 +94,7 @@ export function Sidebar({
                 GymApra
               </div>
               <div
-                className="inline-flex items-center gap-1.5 mt-1 px-1.5 py-0.5 rounded bg-white/[0.08] font-medium truncate"
+                className="inline-flex items-center gap-1.5 mt-1 px-1.5 py-0.5 rounded bg-[var(--sidebar-surface)] border border-[var(--sidebar-border)] font-medium truncate"
                 style={{ color: "var(--sidebar-muted)", fontSize: "10.5px", lineHeight: "1.15" }}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
@@ -110,7 +110,7 @@ export function Sidebar({
             onClick={onToggleCollapse}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="w-7 h-7 rounded-md border border-white/[0.08] hover:bg-white/[0.08] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
+            className="w-7 h-7 rounded-md border border-[var(--sidebar-border)] hover:bg-[var(--sidebar-hover)] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
             style={{ color: "var(--sidebar-muted)" }}
           >
             <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -189,7 +189,7 @@ export function Sidebar({
         {/* Expanded mode keeps Help & Support inside the independently scrollable navigation */}
         {!collapsed && footerItems.length > 0 && (
           <>
-            <div className="my-1.5 border-t border-white/[0.08] shrink-0" />
+            <div className="my-1.5 border-t border-[var(--sidebar-border)] shrink-0" />
             {footerItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -198,7 +198,7 @@ export function Sidebar({
                   type="button"
                   onClick={onOpenHelpSupport}
                   aria-label={item.label}
-                  className="w-full min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium text-left hover:bg-white/[0.06] hover:text-white transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
+                  className="w-full min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium text-left hover:bg-[var(--sidebar-hover)] hover:text-white transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
                   style={{
                     color: "var(--sidebar-muted)",
                     fontSize: "14px",
@@ -220,7 +220,7 @@ export function Sidebar({
 
       {/* Fixed Bottom Footer Area (expanded pins Workspace Plan Card + User Profile Card permanently; collapsed retains icon controls) */}
       <div
-        className={`border-t border-white/[0.08] shrink-0 ${
+        className={`border-t border-[var(--sidebar-border)] shrink-0 ${
           collapsed ? "py-3 px-2 space-y-2" : "p-3 space-y-2.5"
         }`}
       >

@@ -424,7 +424,7 @@ export function QuickEnrollModal({
             {/* Desktop 2-Column / Mobile 1-Column Form Body */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
               {/* Left Card: Personal Information */}
-              <section className="md:col-span-6 rounded-xl border border-border/80 bg-card/80 p-3.5 space-y-2.5">
+              <section className="md:col-span-6 rounded-xl border border-border bg-card p-3.5 space-y-2.5">
                 <div className="flex items-center gap-2 pb-1.5 border-b border-border/50">
                   <span className="w-6 h-6 rounded-lg bg-orange-500/12 text-orange-600 [.dark_&]:text-orange-400 flex items-center justify-center shrink-0">
                     <User className="w-3.5 h-3.5" />
@@ -447,7 +447,7 @@ export function QuickEnrollModal({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Enter full name"
-                    className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full px-3 py-2 rounded-xl border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
 
@@ -533,7 +533,7 @@ export function QuickEnrollModal({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="Enter email address"
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                   </div>
                 </div>
@@ -553,7 +553,7 @@ export function QuickEnrollModal({
                         id="add-member-branch"
                         value={effectiveBranchId}
                         onChange={(e) => setSelectedBranchId(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
                       >
                         {branches.map((b) => (
                           <option key={b.id} value={b.id} className="bg-card text-foreground">
@@ -569,7 +569,7 @@ export function QuickEnrollModal({
               {/* Right Column: Membership + Payment */}
               <div className="md:col-span-6 space-y-3">
                 {/* Membership Card */}
-                <section className="rounded-xl border border-border/80 bg-card/80 p-3.5 space-y-2.5">
+                <section className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/50">
                     <div className="flex items-center gap-2">
                       <span className="w-6 h-6 rounded-lg bg-orange-500/12 text-orange-600 [.dark_&]:text-orange-400 flex items-center justify-center shrink-0">
@@ -600,12 +600,12 @@ export function QuickEnrollModal({
                   </div>
 
                   {plans.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                    <div className="rounded-xl border border-dashed border-border bg-muted p-3 text-xs text-muted-foreground">
                       No active plans configured yet. You can register this member now and
                       assign a plan once plans are created.
                     </div>
                   ) : !assignMembership ? (
-                    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                    <div className="rounded-xl border border-dashed border-border bg-muted p-3 text-xs text-muted-foreground">
                       Member will be saved without a membership contract. You can assign one
                       anytime from their profile.
                     </div>
@@ -622,7 +622,7 @@ export function QuickEnrollModal({
                           id="add-member-plan"
                           value={effectivePlanId}
                           onChange={(e) => handlePlanChange(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-input-bg text-base sm:text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
                         >
                           {plans.map((p) => (
                             <option key={p.id} value={p.id} className="bg-card text-foreground">
@@ -644,7 +644,7 @@ export function QuickEnrollModal({
                           type="date"
                           value={startDate}
                           onChange={(e) => setStartDate(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                         />
                         {selectedPlan && computedEndDate && (
                           <p className="text-[11px] text-muted-foreground pt-0.5">
@@ -662,7 +662,7 @@ export function QuickEnrollModal({
 
                 {/* Payment Card */}
                 {assignMembership && selectedPlan && (
-                  <section className="rounded-xl border border-border/80 bg-card/80 p-3.5 space-y-2.5">
+                  <section className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
                     <div className="flex items-center gap-2 pb-1.5 border-b border-border/50">
                       <span className="w-6 h-6 rounded-lg bg-orange-500/12 text-orange-600 [.dark_&]:text-orange-400 flex items-center justify-center shrink-0">
                         <CreditCard className="w-3.5 h-3.5" />
@@ -687,7 +687,7 @@ export function QuickEnrollModal({
                               className={`flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold transition-all cursor-pointer ${
                                 isSelected
                                   ? "border-orange-500 bg-orange-500/10 text-orange-600 [.dark_&]:text-orange-400 shadow-xs"
-                                  : "border-border bg-background/70 text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                  : "border-border bg-background text-muted-foreground hover:text-foreground hover:bg-hover"
                               }`}
                             >
                               <Icon className="w-4 h-4 shrink-0" />
@@ -714,7 +714,7 @@ export function QuickEnrollModal({
                           value={discount}
                           onChange={(e) => handleDiscountChange(e.target.value)}
                           placeholder="0"
-                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-input-bg text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                         />
                       </div>
 
@@ -734,7 +734,7 @@ export function QuickEnrollModal({
                           value={paymentMode === "pay_later" ? "0" : amountPaid}
                           onChange={(e) => setAmountPaid(e.target.value)}
                           placeholder={String(netPayable)}
-                          className="w-full px-3 py-2 rounded-xl border border-input bg-background/90 text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 disabled:cursor-not-allowed"
+                          className="w-full px-3 py-2 rounded-xl border border-input bg-input-bg text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 disabled:cursor-not-allowed"
                         />
                       </div>
                     </div>

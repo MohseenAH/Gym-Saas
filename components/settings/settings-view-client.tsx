@@ -558,7 +558,7 @@ export function SettingsViewClient({
               </form>
 
               {plans.length > 0 && (
-                <div className="rounded-2xl border border-border divide-y divide-border overflow-hidden bg-background/50">
+                <div className="rounded-2xl border border-border divide-y divide-border overflow-hidden bg-background">
                   {plans.map((p) => (
                     <div
                       key={p.id}
@@ -664,7 +664,7 @@ export function SettingsViewClient({
                 }}
               />
 
-              <div className="rounded-2xl border border-border divide-y divide-border overflow-hidden bg-background/50">
+              <div className="rounded-2xl border border-border divide-y divide-border overflow-hidden bg-background">
                 {branches.map((b) => (
                   <div
                     key={b.id}

@@ -251,7 +251,7 @@ export function RecordPaymentModal({
           >
             <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-[540px] bg-background sm:bg-card text-foreground sm:border sm:border-border sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden">
               {/* Mobile Sticky Header */}
-              <div className="flex sm:hidden items-center gap-3 px-4 py-3 border-b border-border bg-card/95 backdrop-blur-sm shrink-0">
+              <div className="flex sm:hidden items-center gap-3 px-4 py-3 border-b border-border bg-card shrink-0">
                 <button
                   type="button"
                   onClick={handleClose}
@@ -609,7 +609,7 @@ export function RecordPaymentModal({
                         >
                           Notes / Remarks
                         </label>
-                        <span className="text-[11px] font-medium text-muted-foreground px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
+                        <span className="text-[11px] font-medium text-muted-foreground px-2 py-0.5 rounded-md bg-muted border border-border">
                           Optional
                         </span>
                       </div>
@@ -629,7 +629,7 @@ export function RecordPaymentModal({
                   </div>
 
                   {/* Sticky Safe-Area Action Footer */}
-                  <div className="shrink-0 border-t border-border bg-card/95 backdrop-blur-sm px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 flex items-center gap-3">
+                  <div className="shrink-0 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 flex items-center gap-3">
                     <button
                       type="button"
                       onClick={handleClose}

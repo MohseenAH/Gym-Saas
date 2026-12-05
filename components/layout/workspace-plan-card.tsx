@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { StaffRole } from "@/lib/auth/roles";
 import { hasCapability } from "@/lib/auth/capabilities";
-import { BlendedSurfaceBackground } from "@/components/ui/blended-surface-background";
 import { getInitials } from "./shell-controls";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 
@@ -24,8 +23,7 @@ interface WorkspacePlanCardProps {
 }
 
 /**
- * Reusable athletic workspace subscription card with blended local gym equipment imagery.
- * Adapts gradient blending to dark sidebar or card surface tokens across all 4 themes.
+ * Solid workspace subscription card aligned with the Linear + Vercel solid aesthetic.
  */
 export function WorkspacePlanCard({
   gymId,
@@ -55,38 +53,27 @@ export function WorkspacePlanCard({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl shrink-0 ${
+      className={`rounded-xl shrink-0 ${
         isSidebar
-          ? "border border-white/[0.1] shadow-2xs"
-          : "border border-border bg-card shadow-2xs"
+          ? "border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)]"
+          : "border border-border bg-card"
       }`}
       style={
         isSidebar
           ? {
-              backgroundColor: "var(--sidebar)",
               color: "var(--sidebar-foreground)",
             }
           : undefined
       }
     >
-      {/* Optimized Local Gym Equipment Photo + Theme-Adaptive Gradient Blend */}
-      <BlendedSurfaceBackground
-        imageSrc="/images/auth-gym-dumbbells.jpg"
-        imagePosition="right"
-        overlayIntensity="medium"
-        gradientDirection="to-right"
-        surfaceToken={isSidebar ? "sidebar" : "card"}
-        imageClassName={isSidebar ? "opacity-45" : "opacity-30 dark:opacity-40"}
-      />
-
       {/* Card Content */}
-      <div className="relative z-10 p-3.5 space-y-2.5">
+      <div className="p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span
             className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-semibold tracking-tight ${
               isSidebar
-                ? "bg-white/[0.1] border border-white/[0.1]"
-                : "bg-muted/90 border border-border text-foreground"
+                ? "bg-[var(--sidebar-accent)] border border-[var(--sidebar-border)]"
+                : "bg-muted border border-border text-foreground"
             }`}
             style={{
               color: isSidebar ? "var(--sidebar-foreground)" : undefined,
@@ -100,7 +87,7 @@ export function WorkspacePlanCard({
 
           <span
             className={`font-medium uppercase tracking-wider shrink-0 ${
-              isSidebar ? "opacity-80" : "text-muted-foreground"
+              isSidebar ? "" : "text-muted-foreground"
             }`}
             style={{
               color: isSidebar ? "var(--sidebar-muted)" : undefined,
@@ -132,8 +119,8 @@ export function WorkspacePlanCard({
             onClick={onNavigate}
             className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg font-medium transition-colors focus:outline-hidden focus-visible:ring-2 ${
               isSidebar
-                ? "bg-white/[0.12] hover:bg-white/[0.2] border border-white/[0.14] focus-visible:ring-white/35"
-                : "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary/40"
+                ? "bg-[var(--sidebar-accent)] hover:bg-[var(--sidebar-hover)] border border-[var(--sidebar-border)] focus-visible:ring-white/35"
+                : "bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-primary/40"
             }`}
             style={{
               color: isSidebar ? "var(--sidebar-foreground)" : undefined,
@@ -197,19 +184,19 @@ export function WorkspaceProfileCard({
       type="button"
       onClick={onClick}
       aria-label={`${displayName} — Account & Preferences`}
-      className={`w-full flex items-center justify-between gap-2.5 text-left transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 ${
-        isSidebar
-          ? "min-h-[52px] px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] focus-visible:ring-white/35"
-          : "min-h-[58px] px-3.5 py-3 rounded-xl bg-muted/60 hover:bg-muted border border-border focus-visible:ring-primary/35"
-      }`}
+        className={`w-full flex items-center justify-between gap-2.5 text-left transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 ${
+          isSidebar
+            ? "min-h-[52px] px-2.5 py-2 rounded-lg bg-[var(--sidebar-surface)] hover:bg-[var(--sidebar-hover)] border border-[var(--sidebar-border)] focus-visible:ring-white/35"
+            : "min-h-[58px] px-3.5 py-3 rounded-xl bg-muted hover:bg-hover border border-border focus-visible:ring-primary/35"
+        }`}
       style={isSidebar ? { color: "var(--sidebar-foreground)" } : undefined}
     >
       <span className="flex items-center gap-2.5 min-w-0">
         <span
           className={`w-8 h-8 rounded-full font-semibold text-xs flex items-center justify-center shrink-0 ${
             isSidebar
-              ? "bg-white/15 border border-white/15"
-              : "bg-foreground text-background dark:bg-primary/15 dark:text-primary dark:border dark:border-primary/30"
+              ? "bg-[var(--sidebar-accent)] border border-[var(--sidebar-border)]"
+              : "bg-foreground text-background dark:bg-accent dark:text-accent-foreground dark:border dark:border-border"
           }`}
         >
           {initials}

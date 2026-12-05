@@ -170,7 +170,7 @@ export function BranchSelectorControl({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label="Select gym branch"
-        className={`inline-flex items-center justify-between gap-1.5 bg-muted/50 hover:bg-muted/80 border border-border/80 text-foreground font-medium transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 min-w-0 ${
+        className={`inline-flex items-center justify-between gap-1.5 bg-muted hover:bg-hover border border-border text-foreground font-medium transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 min-w-0 ${
           compact
             ? "h-8 px-2.5 rounded-xl text-xs max-w-[220px]"
             : "h-8 px-2.5 rounded-lg text-[13px] max-w-[210px]"
@@ -191,7 +191,7 @@ export function BranchSelectorControl({
       {open && (
         <div
           role="listbox"
-          className={`absolute mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-card text-card-foreground rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in-50 zoom-in-95 duration-150 ${
+          className={`absolute mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground rounded-xl border border-border shadow-lg p-1.5 z-50 animate-in fade-in-50 zoom-in-95 duration-150 ${
             compact ? "left-0" : "right-0"
           }`}
         >
@@ -292,7 +292,7 @@ function AccountPanelContent({
   return (
     <>
       {/* Identity Summary */}
-      <div className="px-3 py-2.5 bg-muted/50 rounded-xl mb-2 border border-border">
+      <div className="px-3 py-2.5 bg-muted rounded-xl mb-2 border border-border">
         <div className="flex items-center justify-between gap-2">
           <div className="text-sm font-bold text-foreground truncate">
             {userName || "Gym Staff"}
@@ -317,7 +317,7 @@ function AccountPanelContent({
 
       {/* Authorized Branch Control (rendered only when multiple authorized branches exist) */}
       {showBranchSelector && branches.length > 1 && (
-        <div className="px-2.5 py-2 mb-2 bg-muted/30 rounded-xl border border-border/70 flex items-center justify-between gap-2">
+        <div className="px-2.5 py-2 mb-2 bg-muted rounded-xl border border-border flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
             Branch
           </span>
@@ -331,7 +331,7 @@ function AccountPanelContent({
       )}
 
       {/* Appearance Preferences (inside Profile controls) */}
-      <div className="px-2 py-2 mb-2 bg-muted/30 rounded-xl border border-border/70">
+      <div className="px-2 py-2 mb-2 bg-muted rounded-xl border border-border">
         <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5 px-1">
           <span className="flex items-center gap-1.5">
             <Palette className="w-3.5 h-3.5 text-primary" />
@@ -354,8 +354,8 @@ function AccountPanelContent({
                 aria-checked={isSelected}
                 className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex flex-col items-center gap-1 transition-all border cursor-pointer ${
                   isSelected
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground"
+                    ? "border-primary bg-accent text-accent-foreground"
+                    : "border-border bg-card hover:bg-hover text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <span
@@ -502,7 +502,7 @@ export function ProfileAccountMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-card text-card-foreground rounded-2xl border border-border shadow-2xl p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
+          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
         >
           <AccountPanelContent
             gymId={gymId}
@@ -570,7 +570,7 @@ export function MyProfileModal({
         className="fixed inset-0 w-full h-full cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-sm bg-card text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden p-3.5 max-h-[90dvh] overflow-y-auto pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5">
+      <div className="relative z-10 w-full max-w-sm bg-modal text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden p-3.5 max-h-[90dvh] overflow-y-auto pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5">
         <div className="flex items-center justify-between px-1 pb-2.5">
           <div>
             <h2 className="text-sm font-bold text-foreground">My Profile</h2>
@@ -582,7 +582,7 @@ export function MyProfileModal({
             type="button"
             onClick={onClose}
             aria-label="Close My Profile"
-            className="w-9 h-9 rounded-xl border border-border bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-xl border border-border bg-muted hover:bg-hover text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -658,7 +658,7 @@ export function NotificationButton({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-card text-card-foreground rounded-2xl border border-border shadow-2xl p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
+          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
         >
           <div className="px-2.5 py-1.5 border-b border-border mb-1.5">
             <div className="text-xs font-bold text-foreground">
@@ -786,7 +786,7 @@ export function ShellSearchModal({
         className="fixed inset-0 w-full h-full cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-lg bg-card text-card-foreground border border-border rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-lg bg-modal text-card-foreground border border-border rounded-2xl shadow-xl overflow-hidden">
         <div className="px-3.5 py-2.5 border-b border-border flex items-center gap-2.5">
           <Search className="w-4 h-4 text-muted-foreground shrink-0" />
           <input
@@ -833,7 +833,7 @@ export function ShellSearchModal({
           )}
         </div>
 
-        <div className="px-3.5 py-2 border-t border-border bg-muted/30 text-[11px] text-muted-foreground">
+        <div className="px-3.5 py-2 border-t border-border bg-muted text-[11px] text-muted-foreground">
           Quick module navigation. For member or invoice search, open Members or Payments.
         </div>
       </div>

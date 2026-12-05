@@ -42,7 +42,7 @@ export function MobileBottomNav({
   return (
     <nav
       aria-label="Mobile bottom navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border pb-[env(safe-area-inset-bottom)] select-none shadow-[0_-2px_12px_rgba(0,0,0,0.04)] dark:shadow-[0_-2px_12px_rgba(0,0,0,0.28)]"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-mobile-nav border-t border-border pb-[env(safe-area-inset-bottom)] select-none"
     >
       <div className="grid grid-cols-5 items-stretch w-full h-16 max-w-lg mx-auto px-1">
         {items.map((item) => {
