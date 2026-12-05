@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, startTransition } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,8 +9,6 @@ import {
   MapPin,
   Phone,
   Users,
-  Loader2,
-  X,
   Search,
   AlertTriangle,
   Layers,
@@ -23,7 +21,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { KpiCard } from "@/components/ui/kpi-card";
-import { createBranchAction, updateBranchAction } from "@/lib/actions/branches";
+import { BranchFormDialog } from "@/components/branches/branch-form-dialog";
 
 export interface BranchItem {
   id: string;
@@ -64,24 +62,9 @@ export function BranchManagerClient({
   const [filterMode, setFilterMode] = useState<BranchFilter>("all");
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
-  // Add Branch modal state
+  // Add / Edit Branch dialog state
   const [modalOpen, setModalOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [phone, setPhone] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Edit Branch modal state
   const [editingBranch, setEditingBranch] = useState<BranchItem | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editAddress, setEditAddress] = useState("");
-  const [editCity, setEditCity] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editIsActive, setEditIsActive] = useState(true);
-  const [editLoading, setEditLoading] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
 
   // Aggregated Metrics
   const totalActiveMembers = useMemo(
@@ -133,63 +116,6 @@ export function BranchManagerClient({
 
   function openEditModal(branch: BranchItem) {
     setEditingBranch(branch);
-    setEditName(branch.name);
-    setEditAddress(branch.address || "");
-    setEditCity(branch.city || "");
-    setEditPhone(branch.phone || "");
-    setEditIsActive(branch.isActive);
-    setEditError(null);
-  }
-
-  async function handleCreateBranch(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-
-    const res = await createBranchAction({
-      gymId,
-      name: name.trim(),
-      address: address.trim() || undefined,
-      city: city.trim() || undefined,
-      phone: phone.trim() || undefined,
-    });
-
-    setLoading(false);
-    if (!res.success) {
-      setError(res.error || "Failed to create branch");
-    } else {
-      setModalOpen(false);
-      setName("");
-      setAddress("");
-      setCity("");
-      setPhone("");
-      startTransition(() => router.refresh());
-    }
-  }
-
-  async function handleUpdateBranch(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingBranch) return;
-    setEditError(null);
-    setEditLoading(true);
-
-    const res = await updateBranchAction({
-      gymId,
-      branchId: editingBranch.id,
-      name: editName.trim(),
-      address: editAddress.trim() || null,
-      city: editCity.trim() || null,
-      phone: editPhone.trim() || null,
-      isActive: editIsActive,
-    });
-
-    setEditLoading(false);
-    if (!res.success) {
-      setEditError(res.error || "Failed to update branch");
-    } else {
-      setEditingBranch(null);
-      startTransition(() => router.refresh());
-    }
   }
 
   return (
@@ -569,240 +495,36 @@ export function BranchManagerClient({
         </div>
       )}
 
-      {/* Add Branch Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-card text-card-foreground rounded-3xl max-w-md w-full p-6 shadow-2xl border border-border">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-card-foreground">
-                    Add Gym Branch
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Configure a new location for your gym
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* 08-A Add Branch Shared Dialog */}
+      <BranchFormDialog
+        key={modalOpen ? "create-open" : "create-closed"}
+        gymId={gymId}
+        mode="create"
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+      />
 
-            {error && (
-              <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-xs font-medium">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateBranch} className="mt-5 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Branch Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Koramangala Hub"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    City
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mumbai"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Contact Phone
-                  </label>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    placeholder="e.g. +91 9988776655"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Street Address
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 5th Main, 4th Block"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="h-10 px-4 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="h-10 flex items-center gap-2 px-5 bg-primary hover:opacity-95 text-primary-foreground text-xs font-bold rounded-xl shadow-xs disabled:opacity-50 cursor-pointer"
-                >
-                  {loading ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="w-3.5 h-3.5" />
-                  )}
-                  Create Branch
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Branch Modal */}
-      {editingBranch && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-card text-card-foreground rounded-3xl max-w-md w-full p-6 shadow-2xl border border-border">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
-                  <Edit2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-card-foreground">
-                    Edit Branch
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    {editingBranch.name}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingBranch(null)}
-                className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {editError && (
-              <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-xs font-medium">
-                {editError}
-              </div>
-            )}
-
-            <form onSubmit={handleUpdateBranch} className="mt-5 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Branch Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    City
-                  </label>
-                  <input
-                    type="text"
-                    value={editCity}
-                    onChange={(e) => setEditCity(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Contact Phone
-                  </label>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Street Address
-                </label>
-                <input
-                  type="text"
-                  value={editAddress}
-                  onChange={(e) => setEditAddress(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                />
-              </div>
-
-              {!editingBranch.isMain && (
-                <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editIsActive}
-                    onChange={(e) => setEditIsActive(e.target.checked)}
-                  />
-                  <span>Branch is active</span>
-                </label>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setEditingBranch(null)}
-                  className="h-10 px-4 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={editLoading}
-                  className="h-10 flex items-center gap-2 px-5 bg-primary hover:opacity-95 text-primary-foreground text-xs font-bold rounded-xl shadow-xs disabled:opacity-50 cursor-pointer"
-                >
-                  {editLoading && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  )}
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* 08-B Edit Branch Shared Dialog */}
+      <BranchFormDialog
+        key={editingBranch ? `edit-${editingBranch.id}` : "edit-closed"}
+        gymId={gymId}
+        mode="edit"
+        isOpen={Boolean(editingBranch)}
+        onClose={() => setEditingBranch(null)}
+        initialBranch={
+          editingBranch
+            ? {
+                id: editingBranch.id,
+                name: editingBranch.name,
+                address: editingBranch.address,
+                city: editingBranch.city,
+                phone: editingBranch.phone,
+                isActive: editingBranch.isActive,
+                isMain: editingBranch.isMain,
+              }
+            : null
+        }
+      />
     </div>
   );
 }

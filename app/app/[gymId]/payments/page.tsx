@@ -53,7 +53,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   // Prepare active members & payments queries filtered by branch context
   let membersQuery = supabase
     .from("members")
-    .select("id, full_name, phone, branch_id")
+    .select("id, full_name, phone, branch_id, avatar_url")
     .eq("status", "active")
     .order("full_name");
 
@@ -66,7 +66,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   let paymentsQuery = supabase
     .from("payments")
     .select(
-      "id, member_id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_at, members(id, full_name, phone, email, branch_id), branches(name), memberships(id, membership_plans(name, price))"
+      "id, member_id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_by, created_at, members(id, full_name, phone, email, branch_id, avatar_url), branches(name, address, city), memberships(id, start_date, end_date, pending_dues, membership_plans(name, price))"
     )
     .eq("gym_id", gymId)
     .order("payment_date", { ascending: false })
@@ -79,24 +79,75 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   }
 
   // Execute all payments queries concurrently in parallel
-  const [membersRes, paymentsRes] = await Promise.all([
+  const [membersRes, paymentsRes, gymDetailsRes, staffUsersRes] = await Promise.all([
     membersQuery,
     paymentsQuery,
+    supabase
+      .from("gyms")
+      .select("name, phone, email, address")
+      .eq("id", gymId)
+      .maybeSingle(),
+    supabase
+      .from("gym_users")
+      .select("user_id, role, profiles(id, full_name)")
+      .eq("gym_id", gymId),
   ]);
 
   const gym = authContext.gym;
+  const gymDetails = gymDetailsRes.data;
   const branches = authContext.branches;
 
   const members = membersRes.data || [];
   const allPayments = paymentsRes.data || [];
 
+  // Build authorized staff lookup for payment recording attribution
+  const staffMap = new Map<string, { name: string; role: string }>();
+  for (const su of staffUsersRes.data || []) {
+    const prof = su.profiles as unknown as { id?: string; full_name?: string | null } | null;
+    if (su.user_id && prof?.full_name) {
+      staffMap.set(su.user_id, { name: prof.full_name, role: su.role });
+    }
+  }
+  const ownerId = gym?.accounts?.owner_id;
+  if (ownerId && !staffMap.has(ownerId)) {
+    const { data: ownerProf } = await supabase
+      .from("profiles")
+      .select("id, full_name")
+      .eq("id", ownerId)
+      .maybeSingle();
+    if (ownerProf?.full_name) {
+      staffMap.set(ownerId, { name: ownerProf.full_name, role: "owner" });
+    }
+  }
+
   const formattedLedger: PaymentLedgerItem[] = allPayments.map((p) => {
-    const member = p.members as unknown as { full_name?: string; phone?: string; email?: string } | null;
-    const branch = p.branches as unknown as { name?: string } | null;
-    const membership = p.memberships as unknown as { membership_plans?: { name?: string; price?: number } | null } | null;
+    const member = p.members as unknown as {
+      full_name?: string;
+      phone?: string;
+      email?: string | null;
+      avatar_url?: string | null;
+    } | null;
+    const branch = p.branches as unknown as {
+      name?: string;
+      address?: string | null;
+      city?: string | null;
+    } | null;
+    const membership = p.memberships as unknown as {
+      start_date?: string | null;
+      end_date?: string | null;
+      pending_dues?: number | null;
+      membership_plans?: { name?: string; price?: number } | null;
+    } | null;
     const utr = extractUtrFromNotes(p.notes);
     const proofUrl = extractProofUrlFromNotes(p.notes);
-    const planName = membership?.membership_plans?.name || (p.notes && !p.notes.startsWith("Member UPI") ? p.notes : "Membership Fee");
+    const isMemberUpiSubmission = Boolean(p.notes && p.notes.startsWith("Member UPI"));
+    const planName =
+      membership?.membership_plans?.name ||
+      (p.notes && !isMemberUpiSubmission ? p.notes : "Membership Fee");
+
+    // Only attribute "Recorded by" for non-member-submitted payments when created_by matches a staff/owner user
+    const recorder =
+      !isMemberUpiSubmission && p.created_by ? staffMap.get(p.created_by) : undefined;
 
     return {
       id: p.id,
@@ -104,9 +155,16 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       memberName: member?.full_name || "Unknown Member",
       memberPhone: member?.phone || "",
       memberEmail: member?.email || null,
+      memberAvatarUrl: member?.avatar_url || null,
       branchName: branch?.name || "Main Branch",
       planName,
       membershipId: p.membership_id,
+      membershipStartDate: membership?.start_date || null,
+      membershipEndDate: membership?.end_date || null,
+      outstandingDues:
+        membership?.pending_dues !== undefined && membership?.pending_dues !== null
+          ? Number(membership.pending_dues)
+          : undefined,
       amount: Number(p.amount),
       paymentMethod: p.payment_method,
       paymentStatus: p.payment_status,
@@ -115,6 +173,9 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       notes: p.notes,
       utr,
       proofUrl,
+      recordedByName: recorder?.name || null,
+      recordedByRole: recorder?.role || null,
+      recordedAt: recorder ? p.created_at : null,
     };
   });
 
@@ -123,6 +184,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     fullName: m.full_name,
     phone: m.phone,
     branchId: m.branch_id,
+    avatarUrl: m.avatar_url || null,
   }));
 
   const modalBranches = (branches || []).map((b) => ({
@@ -136,7 +198,10 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     <div className="space-y-4 max-w-7xl mx-auto">
       <PaymentsLedgerClient
         gymId={gymId}
-        gymName={gym?.name || "Our Gym"}
+        gymName={gymDetails?.name || gym?.name || "Our Gym"}
+        gymPhone={gymDetails?.phone || gym?.phone || null}
+        gymEmail={gymDetails?.email || null}
+        gymAddress={gymDetails?.address || null}
         todayStr={todayStr}
         payments={formattedLedger}
         members={modalMembers}

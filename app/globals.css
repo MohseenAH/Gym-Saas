@@ -265,6 +265,9 @@ html[data-theme="arctic-titanium"] {
   .no-print {
     display: none !important;
   }
+  body:has([data-receipt-portal="true"]) > *:not([data-receipt-portal="true"]) {
+    display: none !important;
+  }
   body,
   main {
     background: #ffffff !important;

@@ -36,7 +36,7 @@ import {
   togglePlanAction,
   redeemPilotCodeAction,
 } from "@/lib/actions/gym";
-import { createBranchAction } from "@/lib/actions/branches";
+import { BranchFormDialog } from "@/components/branches/branch-form-dialog";
 import { logoutAction } from "@/lib/actions/auth";
 import { useGymTheme } from "@/lib/theme";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
@@ -214,11 +214,8 @@ export function SettingsViewClient({
   const [planMsg, setPlanMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [togglingPlanId, setTogglingPlanId] = useState<string | null>(null);
 
-  // New Branch Form State
-  const [branchName, setBranchName] = useState("");
-  const [branchAddress, setBranchAddress] = useState("");
-  const [branchCity, setBranchCity] = useState("");
-  const [branchLoading, setBranchLoading] = useState(false);
+  // Quick Add Branch Dialog State
+  const [quickBranchOpen, setQuickBranchOpen] = useState(false);
   const [branchMsg, setBranchMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Pilot Code Form State
@@ -278,30 +275,6 @@ export function SettingsViewClient({
     });
     setTogglingPlanId(null);
     router.refresh();
-  }
-
-  async function handleAddBranch(e: React.FormEvent) {
-    e.preventDefault();
-    setBranchLoading(true);
-    setBranchMsg(null);
-
-    const res = await createBranchAction({
-      gymId,
-      name: branchName,
-      address: branchAddress || undefined,
-      city: branchCity || undefined,
-    });
-
-    setBranchLoading(false);
-    if (!res.success) {
-      setBranchMsg({ type: "error", text: res.error || "Failed to create branch" });
-    } else {
-      setBranchMsg({ type: "success", text: "New branch created successfully!" });
-      setBranchName("");
-      setBranchAddress("");
-      setBranchCity("");
-      router.refresh();
-    }
   }
 
   async function handleRedeemPilot(e: React.FormEvent) {
@@ -647,73 +620,49 @@ export function SettingsViewClient({
                 </div>
               )}
 
-              <form onSubmit={handleAddBranch} className="p-4 rounded-2xl bg-muted/30 border border-border space-y-3">
-                <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
+              {/* 10-C Quick Add Branch Trigger (reusing shared BranchFormDialog) */}
+              <div className="p-4 rounded-2xl bg-muted/30 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary border border-primary/15 flex items-center justify-center shrink-0">
+                    <MapPin className="w-4 h-4" />
+                  </div>
                   <div className="min-w-0">
-                    <label
-                      htmlFor="settings-branch-name"
-                      className="block text-xs font-semibold text-foreground mb-1"
-                    >
-                      Branch Name <span className="text-destructive">*</span>
-                    </label>
-                    <input
-                      id="settings-branch-name"
-                      type="text"
-                      required
-                      placeholder="e.g. Indiranagar Branch"
-                      value={branchName}
-                      onChange={(e) => setBranchName(e.target.value)}
-                      className="w-full h-11 px-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="settings-branch-city"
-                      className="block text-xs font-semibold text-foreground mb-1"
-                    >
-                      City
-                    </label>
-                    <input
-                      id="settings-branch-city"
-                      type="text"
-                      placeholder="e.g. Bengaluru"
-                      value={branchCity}
-                      onChange={(e) => setBranchCity(e.target.value)}
-                      className="w-full h-11 px-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                    />
+                    <div className="text-sm font-bold text-foreground">
+                      Quick Add Branch
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      Add a new gym branch quickly without leaving Settings.
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <label
-                    htmlFor="settings-branch-address"
-                    className="block text-xs font-semibold text-foreground mb-1"
-                  >
-                    Street Address
-                  </label>
-                  <input
-                    id="settings-branch-address"
-                    type="text"
-                    placeholder="e.g. 100ft Road, 2nd Stage"
-                    value={branchAddress}
-                    onChange={(e) => setBranchAddress(e.target.value)}
-                    className="w-full h-11 px-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium"
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={branchLoading}
-                    className="h-10 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 cursor-pointer"
-                  >
-                    {branchLoading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
-                    Create Branch
-                  </button>
-                </div>
-              </form>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBranchMsg(null);
+                    setQuickBranchOpen(true);
+                  }}
+                  className="h-10 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-all cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Quick Add Branch
+                </button>
+              </div>
+
+              <BranchFormDialog
+                key={quickBranchOpen ? "settings-quick-branch-open" : "settings-quick-branch-closed"}
+                gymId={gymId}
+                mode="create"
+                isOpen={quickBranchOpen}
+                onClose={() => setQuickBranchOpen(false)}
+                titleOverride="Quick Add Branch"
+                subtitleOverride="Add a new branch to your gym in a few steps."
+                onSuccess={() => {
+                  setBranchMsg({
+                    type: "success",
+                    text: "New branch created successfully!",
+                  });
+                }}
+              />
 
               <div className="rounded-2xl border border-border divide-y divide-border overflow-hidden bg-background/50">
                 {branches.map((b) => (

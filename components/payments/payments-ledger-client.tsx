@@ -7,16 +7,13 @@ import {
   Search,
   FileText,
   Check,
-  Loader2,
   Clock,
   XCircle,
   AlertCircle,
-  AlertTriangle,
   CreditCard,
   Banknote,
   X,
   Copy,
-  ExternalLink,
   ChevronRight,
   ChevronLeft,
   ChevronDown,
@@ -34,7 +31,8 @@ import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { FilterPillBar } from "@/components/ui/filter-pill-bar";
 import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
-import { RecordPaymentModal } from "@/components/payments/record-payment-modal";
+import { RecordPaymentModal, RecordPaymentMemberOption } from "@/components/payments/record-payment-modal";
+import { VerifyPaymentDrawer } from "@/components/payments/verify-payment-drawer";
 import { verifyPaymentAction, rejectPaymentAction } from "@/lib/actions/payments";
 import { formatDate } from "@/lib/utils";
 
@@ -44,9 +42,13 @@ export interface PaymentLedgerItem {
   memberName: string;
   memberPhone: string;
   memberEmail?: string | null;
+  memberAvatarUrl?: string | null;
   branchName: string;
   planName?: string | null;
   membershipId?: string | null;
+  membershipStartDate?: string | null;
+  membershipEndDate?: string | null;
+  outstandingDues?: number;
   amount: number;
   paymentMethod: string;
   paymentStatus: string;
@@ -55,14 +57,21 @@ export interface PaymentLedgerItem {
   notes?: string | null;
   utr?: string | null;
   proofUrl?: string | null;
+  recordedByName?: string | null;
+  recordedByRole?: string | null;
+  recordedAt?: string | null;
 }
 
 interface PaymentsLedgerClientProps {
   gymId: string;
   gymName: string;
+  gymPhone?: string | null;
+  gymEmail?: string | null;
+  gymAddress?: string | null;
+  gymLogoUrl?: string | null;
   todayStr: string;
   payments: PaymentLedgerItem[];
-  members: { id: string; fullName: string; phone: string; branchId: string }[];
+  members: RecordPaymentMemberOption[];
   branches: { id: string; name: string }[];
 }
 
@@ -90,6 +99,10 @@ function formatMethodLabel(method: string): string {
 export function PaymentsLedgerClient({
   gymId,
   gymName,
+  gymPhone,
+  gymEmail,
+  gymAddress,
+  gymLogoUrl,
   todayStr,
   payments: initialPayments,
   members,
@@ -119,11 +132,7 @@ export function PaymentsLedgerClient({
 
   // Verification Drawer State
   const [drawerPayment, setDrawerPayment] = useState<PaymentLedgerItem | null>(null);
-  const [checklistVerified, setChecklistVerified] = useState(false);
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [showRejectInput, setShowRejectInput] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [copiedUtr, setCopiedUtr] = useState(false);
 
   // Receipt Modal State
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
@@ -309,15 +318,29 @@ export function PaymentsLedgerClient({
         id: drawerPayment.id,
         gymName,
         branchName: drawerPayment.branchName,
+        gymPhone: gymPhone || undefined,
+        gymEmail: gymEmail || undefined,
+        gymAddress: gymAddress || undefined,
+        gymLogoUrl: gymLogoUrl || undefined,
+        memberId: drawerPayment.memberId,
         memberName: drawerPayment.memberName,
         memberPhone: drawerPayment.memberPhone,
         memberEmail: drawerPayment.memberEmail || undefined,
+        memberAvatarUrl: drawerPayment.memberAvatarUrl || undefined,
         planName: drawerPayment.planName || "Gym Membership / Subscription Fee",
+        membershipStartDate: drawerPayment.membershipStartDate || undefined,
+        membershipEndDate: drawerPayment.membershipEndDate || undefined,
         amount: drawerPayment.amount,
         paymentMethod: drawerPayment.paymentMethod,
         paymentStatus: "paid",
         paymentDate: drawerPayment.paymentDate,
+        createdAt: drawerPayment.createdAt,
+        utr: drawerPayment.utr || undefined,
         notes: drawerPayment.notes || undefined,
+        outstandingDues: drawerPayment.outstandingDues,
+        recordedByName: drawerPayment.recordedByName || undefined,
+        recordedByRole: drawerPayment.recordedByRole || undefined,
+        recordedAt: drawerPayment.recordedAt || undefined,
       };
 
       setDrawerPayment(null);
@@ -333,7 +356,7 @@ export function PaymentsLedgerClient({
     }
   }
 
-  async function handleRejectFromDrawer() {
+  async function handleRejectFromDrawer(reason?: string) {
     if (!drawerPayment) return;
     setIsVerifying(true);
     setActionMessage(null);
@@ -342,7 +365,7 @@ export function PaymentsLedgerClient({
       const res = await rejectPaymentAction({
         gymId,
         paymentId: drawerPayment.id,
-        reason: rejectionReason.trim() || undefined,
+        reason: reason?.trim() || undefined,
       });
 
       if (!res.success) {
@@ -359,7 +382,7 @@ export function PaymentsLedgerClient({
         [drawerPayment.id]: {
           paymentStatus: "rejected",
           notes: `${drawerPayment.notes || ""} [REJECTED: ${
-            rejectionReason.trim() || "Declined by front desk"
+            reason?.trim() || "Declined by front desk"
           }]`.trim(),
         },
       }));
@@ -369,8 +392,6 @@ export function PaymentsLedgerClient({
         text: "Payment submission declined.",
       });
       setDrawerPayment(null);
-      setShowRejectInput(false);
-      setRejectionReason("");
       startTransition(() => router.refresh());
     } catch (err: unknown) {
       setActionMessage({
@@ -395,9 +416,6 @@ export function PaymentsLedgerClient({
 
   function handleOpenDrawer(p: PaymentLedgerItem) {
     setDrawerPayment(p);
-    setChecklistVerified(false);
-    setShowRejectInput(false);
-    setRejectionReason("");
   }
 
   function handleOpenReceipt(p: PaymentLedgerItem) {
@@ -405,23 +423,39 @@ export function PaymentsLedgerClient({
       id: p.id,
       gymName,
       branchName: p.branchName,
+      gymPhone: gymPhone || undefined,
+      gymEmail: gymEmail || undefined,
+      gymAddress: gymAddress || undefined,
+      gymLogoUrl: gymLogoUrl || undefined,
+      memberId: p.memberId,
       memberName: p.memberName,
       memberPhone: p.memberPhone,
       memberEmail: p.memberEmail || undefined,
+      memberAvatarUrl: p.memberAvatarUrl || undefined,
       planName: p.planName || "Gym Membership / Subscription Fee",
+      membershipStartDate: p.membershipStartDate || undefined,
+      membershipEndDate: p.membershipEndDate || undefined,
       amount: p.amount,
       paymentMethod: p.paymentMethod,
       paymentStatus: p.paymentStatus,
       paymentDate: p.paymentDate,
+      createdAt: p.createdAt,
+      utr: p.utr || undefined,
       notes: p.notes || undefined,
+      outstandingDues: p.outstandingDues,
+      recordedByName: p.recordedByName || undefined,
+      recordedByRole: p.recordedByRole || undefined,
+      recordedAt: p.recordedAt || undefined,
     });
   }
 
   function handleCopyUtr(utrText: string) {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       navigator.clipboard.writeText(utrText);
-      setCopiedUtr(true);
-      setTimeout(() => setCopiedUtr(false), 2000);
+      setActionMessage({
+        type: "success",
+        text: `UTR ${utrText} copied to clipboard.`,
+      });
     }
   }
 
@@ -1146,211 +1180,17 @@ export function PaymentsLedgerClient({
         </div>
       </div>
 
-      {/* Verification Desk Drawer (Preserved) */}
-      {drawerPayment && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
-            onClick={() => setDrawerPayment(null)}
-          />
-          <div className="relative z-10 w-full sm:w-[460px] max-w-full bg-card border-l border-border shadow-2xl flex flex-col h-full text-foreground">
-            <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between bg-muted/20">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-black text-foreground">
-                    Review Submission
-                  </h2>
-                  <div className="text-[11px] text-muted-foreground font-mono">
-                    #{drawerPayment.id.slice(0, 8).toUpperCase()}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerPayment(null)}
-                className="p-1.5 rounded-xl text-muted-foreground hover:bg-muted cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-              {isDuplicateUtrInDrawer && (
-                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>Duplicate UTR Detected!</span>
-                  </div>
-                  <p className="text-[11px]">
-                    UTR <strong>{drawerPayment.utr}</strong> already exists on a
-                    confirmed payment. Verify your bank statement before approving.
-                  </p>
-                </div>
-              )}
-
-              <div className="bg-muted/35 border border-border rounded-2xl p-4 space-y-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-sm text-foreground">
-                      {drawerPayment.memberName}
-                    </div>
-                    <div className="text-muted-foreground font-mono">
-                      #{drawerPayment.memberId.slice(0, 8).toUpperCase()}
-                    </div>
-                  </div>
-                  <span className="font-black text-lg text-foreground">
-                    ₹{drawerPayment.amount.toLocaleString("en-IN")}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                  <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
-                      Plan / Item
-                    </span>
-                    <span className="font-semibold text-foreground">
-                      {drawerPayment.planName || "Membership Fee"}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
-                      Date
-                    </span>
-                    <span className="font-semibold text-foreground">
-                      {formatDate(drawerPayment.paymentDate)}
-                    </span>
-                  </div>
-                </div>
-
-                {drawerPayment.utr && (
-                  <div className="p-2.5 rounded-xl bg-card border border-border flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase text-muted-foreground block">
-                        UTR Number
-                      </span>
-                      <span className="font-mono font-bold text-foreground truncate block">
-                        {drawerPayment.utr}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyUtr(drawerPayment.utr!)}
-                      className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedUtr ? (
-                        <Check className="w-3 h-3 text-emerald-500" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                      {copiedUtr ? "Copied" : "Copy"}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {drawerPayment.proofUrl ? (
-                <div className="rounded-2xl border border-border overflow-hidden bg-muted/20 relative">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={drawerPayment.proofUrl}
-                    alt="Member Payment Proof"
-                    className="w-full max-h-64 object-contain mx-auto"
-                  />
-                  <a
-                    href={drawerPayment.proofUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-black/75 text-white text-xs font-bold inline-flex items-center gap-1"
-                  >
-                    <ExternalLink className="w-3 h-3" /> Open
-                  </a>
-                </div>
-              ) : (
-                <div className="p-4 rounded-2xl border border-border bg-muted/20 text-xs text-muted-foreground">
-                  No screenshot attached with this UPI submission.
-                </div>
-              )}
-
-              <label className="flex items-start gap-2.5 p-3.5 rounded-2xl border border-border bg-card cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={checklistVerified}
-                  onChange={(e) => setChecklistVerified(e.target.checked)}
-                  className="mt-0.5 cursor-pointer"
-                />
-                <span>
-                  I verified this UTR and ₹
-                  {drawerPayment.amount.toLocaleString("en-IN")} deposit in the
-                  gym bank/UPI account.
-                </span>
-              </label>
-
-              {showRejectInput && (
-                <div className="p-3.5 rounded-2xl bg-rose-500/8 border border-rose-500/25 space-y-2 text-xs">
-                  <label className="block font-bold text-rose-600 dark:text-rose-400">
-                    Rejection Reason (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={rejectionReason}
-                    onChange={(e) => setRejectionReason(e.target.value)}
-                    placeholder="e.g. UTR mismatch or not credited"
-                    className="w-full h-9 px-3 rounded-xl bg-background border border-rose-500/30 text-foreground"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowRejectInput(false)}
-                      className="px-3 py-1.5 font-semibold text-muted-foreground cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isVerifying}
-                      onClick={handleRejectFromDrawer}
-                      className="px-3 py-1.5 rounded-xl bg-rose-600 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {isVerifying && <Loader2 className="w-3 h-3 animate-spin" />}
-                      Confirm Reject
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="p-4 sm:p-5 border-t border-border bg-card flex items-center gap-2">
-              {!showRejectInput && (
-                <button
-                  type="button"
-                  disabled={isVerifying}
-                  onClick={() => setShowRejectInput(true)}
-                  className="flex-1 h-10 rounded-xl border border-rose-500/30 bg-rose-500/8 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <XCircle className="w-4 h-4" />
-                  Reject
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={isVerifying}
-                onClick={handleApproveFromDrawer}
-                className="flex-[2] h-10 rounded-xl bg-primary text-primary-foreground font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                {isVerifying ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4" />
-                )}
-                Approve &amp; Issue Receipt
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Verification Desk Drawer (03-B) */}
+      <VerifyPaymentDrawer
+        key={drawerPayment?.id || "closed"}
+        gymId={gymId}
+        payment={drawerPayment}
+        isDuplicateUtr={isDuplicateUtrInDrawer}
+        isVerifying={isVerifying}
+        onClose={() => setDrawerPayment(null)}
+        onApprove={handleApproveFromDrawer}
+        onReject={handleRejectFromDrawer}
+      />
 
       {/* Official Receipt Modal */}
       {selectedReceipt && (

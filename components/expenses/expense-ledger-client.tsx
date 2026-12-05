@@ -7,7 +7,6 @@ import {
   Search,
   Receipt,
   Layers,
-  Tag,
   Eye,
   Edit2,
   Trash2,
@@ -16,6 +15,23 @@ import {
   Plus,
   ArrowLeft,
   X,
+  MoreHorizontal,
+  Banknote,
+  QrCode,
+  Landmark,
+  CreditCard,
+  FileText,
+  Wallet,
+  SlidersHorizontal,
+  RotateCcw,
+  ArrowUpDown,
+  AlertCircle,
+  Home,
+  Zap,
+  Users,
+  Dumbbell,
+  Wrench,
+  Megaphone,
 } from "lucide-react";
 import { KpiCard } from "@/components/ui/kpi-card";
 import {
@@ -24,41 +40,104 @@ import {
   EditExpenseModal,
   DeleteExpenseModal,
   getCategoryBadgeClass,
+  getCategoryLabel,
+  getPaymentMethodLabel,
   formatVoucherId,
   type ExpenseItem,
   EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
 } from "@/components/expenses/expense-modals";
+import {
+  type ExpensePeriod,
+  CATEGORY_VISUALS,
+  resolveCoverageStartDate,
+  getExpensePeriodOptions,
+  isValidExpensePeriod,
+  filterExpensesByPeriod,
+  formatINR,
+} from "@/lib/expenses/expense-analytics";
+import { formatDate, getTodayIST } from "@/lib/utils";
+
+type ExpenseSortOption = "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
 
 interface ExpenseLedgerClientProps {
   gymId: string;
   branches: { id: string; name: string }[];
+  selectedBranchId?: string | null;
   initialExpenses: ExpenseItem[];
   canManage: boolean;
   canDelete: boolean;
+  todayStr?: string;
+  gymCreatedDate?: string | null;
   initialCategory?: string;
+  initialPeriod?: string;
+  queryError?: string | null;
+}
+
+function renderMethodIcon(method: string) {
+  if (method === "upi") return <QrCode className="w-3.5 h-3.5 text-primary shrink-0" />;
+  if (method === "bank_transfer")
+    return <Landmark className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+  if (method === "card")
+    return <CreditCard className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />;
+  if (method === "cash")
+    return <Banknote className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+  return <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />;
+}
+
+function getCategoryIcon(category: string) {
+  switch (category) {
+    case "rent":
+      return Home;
+    case "electricity":
+      return Zap;
+    case "salaries":
+      return Users;
+    case "equipment":
+      return Dumbbell;
+    case "maintenance":
+      return Wrench;
+    case "marketing":
+      return Megaphone;
+    default:
+      return Receipt;
+  }
 }
 
 export function ExpenseLedgerClient({
   gymId,
   branches,
+  selectedBranchId: initialSelectedBranchId,
   initialExpenses,
   canManage,
   canDelete,
+  todayStr: providedTodayStr,
+  gymCreatedDate = null,
   initialCategory,
+  initialPeriod,
+  queryError = null,
 }: ExpenseLedgerClientProps) {
   const searchParams = useSearchParams();
   const urlCategory = searchParams.get("category") || initialCategory || "all";
+  const urlPeriod = searchParams.get("period") || initialPeriod || "all_time";
+  const resolvedInitialPeriod: ExpensePeriod = isValidExpensePeriod(urlPeriod)
+    ? urlPeriod
+    : "all_time";
 
-  // Filter States
+  const todayStr = providedTodayStr || getTodayIST();
+
+  // Filter & Sort States
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>(urlCategory);
   const [selectedMethod, setSelectedMethod] = useState<string>("all");
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("all");
+  const [selectedPeriod, setSelectedPeriod] = useState<ExpensePeriod>(resolvedInitialPeriod);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<ExpenseSortOption>("date_desc");
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
-  // Pagination State
+  // Pagination & Row Menu State
   const [currentPage, setCurrentPage] = useState(1);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const pageSize = 10;
 
   // Modals state
@@ -67,7 +146,29 @@ export function ExpenseLedgerClient({
   const [editingExpense, setEditingExpense] = useState<ExpenseItem | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<ExpenseItem | null>(null);
 
-  // Reset to page 1 on filter changes
+  const activeCreateBranchContext =
+    selectedBranchId !== "all"
+      ? selectedBranchId
+      : initialSelectedBranchId || null;
+
+  const coverageStartDate = useMemo(
+    () => resolveCoverageStartDate(initialExpenses, gymCreatedDate, todayStr),
+    [initialExpenses, gymCreatedDate, todayStr]
+  );
+
+  const periodOptions = useMemo(() => {
+    const all = getExpensePeriodOptions(todayStr, coverageStartDate, initialExpenses);
+    return all.filter((opt) => opt.hasCoverage);
+  }, [todayStr, coverageStartDate, initialExpenses]);
+
+  const activePeriodOption = useMemo(
+    () =>
+      periodOptions.find((o) => o.value === selectedPeriod) ||
+      periodOptions.find((o) => o.value === "all_time") ||
+      periodOptions[0],
+    [periodOptions, selectedPeriod]
+  );
+
   function handleCategoryChange(cat: string) {
     setSelectedCategory(cat);
     setCurrentPage(1);
@@ -78,7 +179,7 @@ export function ExpenseLedgerClient({
     setCurrentPage(1);
   }
 
-  function handlePeriodChange(p: string) {
+  function handlePeriodChange(p: ExpensePeriod) {
     setSelectedPeriod(p);
     setCurrentPage(1);
   }
@@ -88,124 +189,167 @@ export function ExpenseLedgerClient({
     setCurrentPage(1);
   }
 
-  // Filter dataset based on all active criteria
+  function handleSortChange(s: ExpenseSortOption) {
+    setSortBy(s);
+    setCurrentPage(1);
+  }
+
+  function handleResetFilters() {
+    setSelectedCategory("all");
+    setSelectedMethod("all");
+    setSelectedPeriod("all_time");
+    setSelectedBranchId("all");
+    setSortBy("date_desc");
+    setSearch("");
+    setCurrentPage(1);
+  }
+
+  // Filter + sort across complete authorized dataset
   const filteredExpenses = useMemo(() => {
-    const timeZone = "Asia/Kolkata";
-    const todayStr = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
+    const byPeriod = activePeriodOption
+      ? filterExpensesByPeriod(initialExpenses, activePeriodOption)
+      : initialExpenses;
 
-    const [y, m, d] = todayStr.split("-").map(Number);
-
-    return initialExpenses.filter((expense) => {
-      // 1. Branch filter
+    const filtered = byPeriod.filter((expense) => {
       if (selectedBranchId !== "all" && expense.branch_id !== selectedBranchId) {
         return false;
       }
-
-      // 2. Category filter
       if (selectedCategory !== "all" && expense.category !== selectedCategory) {
         return false;
       }
-
-      // 3. Payment Method filter
       if (selectedMethod !== "all" && expense.payment_method !== selectedMethod) {
         return false;
       }
 
-      // 4. Period filter
-      if (selectedPeriod === "this_month") {
-        const curMonthPrefix = `${y}-${String(m).padStart(2, "0")}`;
-        if (!expense.expense_date.startsWith(curMonthPrefix)) return false;
-      } else if (selectedPeriod === "last_30_days") {
-        const targetDate = new Date(Date.UTC(y, m - 1, d - 30));
-        const dateStr = targetDate.toISOString().slice(0, 10);
-        if (expense.expense_date < dateStr) return false;
-      } else if (selectedPeriod === "last_7_days") {
-        const targetDate = new Date(Date.UTC(y, m - 1, d - 7));
-        const dateStr = targetDate.toISOString().slice(0, 10);
-        if (expense.expense_date < dateStr) return false;
-      } else if (selectedPeriod === "this_year") {
-        const curYearPrefix = `${y}-`;
-        if (!expense.expense_date.startsWith(curYearPrefix)) return false;
-      }
-
-      // 5. Search query (notes, vendor, voucher ID, category)
       if (search.trim()) {
         const q = search.toLowerCase();
         const voucher = formatVoucherId(expense.id).toLowerCase();
         const desc = (expense.description || "").toLowerCase();
         const cat = expense.category.toLowerCase();
-        const branchName = (expense.branch_name || expense.branches?.name || "").toLowerCase();
+        const catLabel = getCategoryLabel(expense.category).toLowerCase();
+        const branchName = (
+          expense.branch_name ||
+          expense.branches?.name ||
+          ""
+        ).toLowerCase();
 
         return (
           voucher.includes(q) ||
           desc.includes(q) ||
           cat.includes(q) ||
+          catLabel.includes(q) ||
           branchName.includes(q)
         );
       }
 
       return true;
     });
-  }, [initialExpenses, selectedBranchId, selectedCategory, selectedMethod, selectedPeriod, search]);
 
-  // Entire filtered dataset aggregations (NOT just current page!)
-  const filteredTotal = useMemo(() => {
-    return filteredExpenses.reduce((sum, e) => sum + Number(e.amount), 0);
-  }, [filteredExpenses]);
-
-  const filteredCount = filteredExpenses.length;
-
-  const largestCategory = useMemo(() => {
-    const map: Record<string, number> = {};
-    filteredExpenses.forEach((e) => {
-      map[e.category] = (map[e.category] || 0) + Number(e.amount);
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      if (sortBy === "date_asc") {
+        return a.expense_date.localeCompare(b.expense_date);
+      }
+      if (sortBy === "amount_desc") {
+        return Number(b.amount) - Number(a.amount);
+      }
+      if (sortBy === "amount_asc") {
+        return Number(a.amount) - Number(b.amount);
+      }
+      return b.expense_date.localeCompare(a.expense_date);
     });
+    return sorted;
+  }, [
+    initialExpenses,
+    activePeriodOption,
+    selectedBranchId,
+    selectedCategory,
+    selectedMethod,
+    search,
+    sortBy,
+  ]);
 
+  // Complete-dataset summary KPIs (NOT just visible page)
+  const { filteredTotal, filteredCount, largestCategory } = useMemo(() => {
+    let sum = 0;
+    const map: Record<string, number> = {};
+    for (const e of filteredExpenses) {
+      const amt = Number(e.amount);
+      sum += amt;
+      map[e.category] = (map[e.category] || 0) + amt;
+    }
+
+    const roundedSum = Math.round(sum * 100) / 100;
     const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
-    if (entries.length === 0) return { label: "None", amount: 0 };
+    if (entries.length === 0) {
+      return {
+        filteredTotal: roundedSum,
+        filteredCount: 0,
+        largestCategory: { label: "None", amount: 0, pct: 0 },
+      };
+    }
 
-    const topCatKey = entries[0][0];
-    const label = EXPENSE_CATEGORIES.find((c) => c.value === topCatKey)?.label || topCatKey;
-    return { label, amount: entries[0][1] };
+    const topKey = entries[0][0];
+    const topAmt = Math.round(entries[0][1] * 100) / 100;
+    const pct = roundedSum > 0 ? Math.round((topAmt / roundedSum) * 1000) / 10 : 0;
+
+    return {
+      filteredTotal: roundedSum,
+      filteredCount: filteredExpenses.length,
+      largestCategory: {
+        label: getCategoryLabel(topKey),
+        amount: topAmt,
+        pct,
+      },
+    };
   }, [filteredExpenses]);
 
-  // Paginated Slices
-  const totalPages = Math.ceil(filteredCount / pageSize) || 1;
+  // Clamped pagination
+  const totalPages = Math.max(1, Math.ceil(filteredCount / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
   const paginatedExpenses = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (safePage - 1) * pageSize;
     return filteredExpenses.slice(start, start + pageSize);
-  }, [filteredExpenses, currentPage, pageSize]);
+  }, [filteredExpenses, safePage, pageSize]);
 
-  const pageStart = filteredCount === 0 ? 0 : (currentPage - 1) * pageSize + 1;
-  const pageEnd = Math.min(currentPage * pageSize, filteredCount);
+  const pageStart = filteredCount === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const pageEnd = Math.min(safePage * pageSize, filteredCount);
+
+  const activeFilterCount =
+    (selectedCategory !== "all" ? 1 : 0) +
+    (selectedMethod !== "all" ? 1 : 0) +
+    (selectedPeriod !== "all_time" ? 1 : 0) +
+    (selectedBranchId !== "all" ? 1 : 0) +
+    (sortBy !== "date_desc" ? 1 : 0);
+
+  const hasActiveFilters = activeFilterCount > 0 || Boolean(search.trim());
+  const showBranchColumn = branches.length > 1;
 
   return (
-    <div className="space-y-6 text-foreground">
-      {/* 1. Top Breadcrumb & Header */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-semibold">
+    <div className="space-y-4 sm:space-y-5 text-foreground">
+      {/* 1. Back Navigation & Compact Page Header */}
+      <div className="space-y-1.5">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center gap-1.5 text-xs text-muted-foreground font-semibold"
+        >
           <Link
             href={`/app/${gymId}/expenses`}
-            className="hover:text-primary transition-colors flex items-center gap-1"
+            className="hover:text-primary transition-colors inline-flex items-center gap-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Expenses</span>
           </Link>
           <span>/</span>
           <span className="text-foreground">All Expenses</span>
-        </div>
+        </nav>
 
-        <div className="flex items-center justify-between gap-4 mt-1">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-              <Receipt className="w-5 h-5" />
+              <Wallet className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight truncate">
+            <h1 className="text-lg sm:text-2xl font-black text-foreground tracking-tight truncate">
               All Expenses
             </h1>
           </div>
@@ -214,7 +358,7 @@ export function ExpenseLedgerClient({
             <button
               type="button"
               onClick={() => setIsRecordOpen(true)}
-              className="h-9 sm:h-10 px-3.5 sm:px-4 bg-primary hover:opacity-95 text-primary-foreground rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
+              className="h-9 sm:h-10 px-3.5 sm:px-4 bg-primary hover:opacity-95 text-primary-foreground rounded-xl text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add Expense</span>
@@ -223,404 +367,574 @@ export function ExpenseLedgerClient({
         </div>
       </div>
 
-      {/* 2. Filtered Summary Strip (Computed from ALL filtered items) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+      {/* Query Error Banner */}
+      {queryError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-2xl bg-destructive/10 border border-destructive/25 text-destructive text-xs font-semibold flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>Unable to load expense records: {queryError}</span>
+        </div>
+      )}
+
+      {/* 2. Three Compact Summary Cards (Desktop: 3 in one row; Mobile: 2 + 1 full-width) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
         <KpiCard
-          compact
-          label="Filtered Total"
-          value={`₹${filteredTotal.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`}
-          variant="red"
-          icon={<Receipt className="w-4 h-4" />}
-          subtext="Total spend"
+          expenseCompact
+          label="Total Expenses"
+          value={formatINR(filteredTotal, filteredTotal % 1 !== 0)}
+          variant="slate"
+          icon={<Wallet className="w-4 h-4" />}
         />
         <KpiCard
-          compact
-          label="Expense Vouchers"
+          expenseCompact
+          label="Number of Expenses"
           value={filteredCount}
-          variant="purple"
-          icon={<Layers className="w-4 h-4" />}
-          subtext="Matching records"
+          variant="slate"
+          icon={<Receipt className="w-4 h-4" />}
+          subtext={filteredCount === 1 ? "1 record" : `${filteredCount} records`}
         />
-        <div className="col-span-2 sm:col-span-1">
+        <div className="col-span-2 md:col-span-1">
           <KpiCard
-            compact
+            expenseCompact
             label="Largest Category"
             value={largestCategory.label}
-            variant="amber"
-            icon={<Tag className="w-4 h-4" />}
+            variant="slate"
+            icon={<Layers className="w-4 h-4" />}
             subtext={
               largestCategory.amount > 0
-                ? `₹${largestCategory.amount.toLocaleString("en-IN")}`
-                : "No vouchers"
+                ? `${formatINR(largestCategory.amount)} (${largestCategory.pct.toFixed(
+                    largestCategory.pct % 1 === 0 ? 0 : 1
+                  )}%)`
+                : "No records"
             }
           />
         </div>
       </div>
 
-      {/* 3. Responsive Search & Filter Bar */}
-      <div className="bg-card p-3.5 sm:p-4 rounded-2xl border border-border shadow-xs space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-          {/* Search Box */}
+      {/* 3. Search & Filter Toolbar */}
+      <div className="bg-card p-3 sm:p-4 rounded-2xl border border-border shadow-2xs space-y-3">
+        <div className="flex items-center gap-2">
+          {/* Full-width Search */}
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 absolute left-3.5 top-3 text-muted-foreground pointer-events-none" />
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Search notes, vendor, or voucher #..."
-              className="w-full h-10 pl-10 pr-9 bg-muted/40 border border-input rounded-xl text-xs sm:text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary transition-all placeholder:text-muted-foreground"
+              placeholder="Search by description, category, or voucher..."
+              aria-label="Search expenses"
+              className="w-full h-10 pl-10 pr-9 bg-background border border-input rounded-xl text-xs sm:text-sm font-medium text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 placeholder:text-muted-foreground"
             />
             {search && (
               <button
                 type="button"
+                aria-label="Clear search"
                 onClick={() => handleSearchChange("")}
-                className="absolute right-3 top-3 text-muted-foreground hover:text-foreground cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {/* Filter Dropdowns */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:items-center gap-2">
-            {/* Period */}
-            <select
-              value={selectedPeriod}
-              onChange={(e) => handlePeriodChange(e.target.value)}
-              className="h-10 px-3 bg-muted/40 border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/40 cursor-pointer"
-            >
-              <option value="all">All Time</option>
-              <option value="this_month">This Month</option>
-              <option value="last_30_days">Last 30 Days</option>
-              <option value="last_7_days">Last 7 Days</option>
-              <option value="this_year">This Year</option>
-            </select>
+          {/* Mobile Compact Filter Button */}
+          <button
+            type="button"
+            onClick={() => setMobileFilterOpen(true)}
+            aria-label="Open expense filters"
+            className={`lg:hidden h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+              activeFilterCount > 0
+                ? "bg-primary/12 border-primary text-primary"
+                : "bg-background border-input text-foreground hover:bg-muted"
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            <span>Filters</span>
+            {activeFilterCount > 0 && (
+              <span className="min-w-5 h-5 px-1 rounded-full bg-primary text-primary-foreground text-[11px] font-bold inline-flex items-center justify-center">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
 
-            {/* Category */}
+        {/* Desktop Filter Controls */}
+        <div className="hidden lg:flex items-center flex-wrap gap-2">
+          <select
+            value={selectedPeriod}
+            onChange={(e) => handlePeriodChange(e.target.value as ExpensePeriod)}
+            aria-label="Filter by period"
+            className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
+          >
+            {periodOptions.map((opt) => (
+              <option key={opt.value} value={opt.value} className="bg-popover text-popover-foreground">
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedCategory}
+            onChange={(e) => handleCategoryChange(e.target.value)}
+            aria-label="Filter by category"
+            className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
+          >
+            <option value="all">All Categories</option>
+            {EXPENSE_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedMethod}
+            onChange={(e) => handleMethodChange(e.target.value)}
+            aria-label="Filter by payment method"
+            className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
+          >
+            <option value="all">All Methods</option>
+            {PAYMENT_METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+
+          {branches.length > 1 && (
             <select
-              value={selectedCategory}
-              onChange={(e) => handleCategoryChange(e.target.value)}
-              className="h-10 px-3 bg-muted/40 border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/40 cursor-pointer capitalize"
+              value={selectedBranchId}
+              onChange={(e) => {
+                setSelectedBranchId(e.target.value);
+                setCurrentPage(1);
+              }}
+              aria-label="Filter by branch"
+              className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
             >
-              <option value="all">All Categories</option>
-              {EXPENSE_CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
+              <option value="all">All Branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
                 </option>
               ))}
             </select>
+          )}
 
-            {/* Payment Method */}
-            <select
-              value={selectedMethod}
-              onChange={(e) => handleMethodChange(e.target.value)}
-              className="h-10 px-3 bg-muted/40 border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/40 cursor-pointer"
-            >
-              <option value="all">All Methods</option>
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-
-            {/* Branch (if multi-branch) */}
-            {branches.length > 1 && (
+          <div className="ml-auto flex items-center gap-2">
+            <div className="relative flex items-center">
+              <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground absolute left-3 pointer-events-none" />
               <select
-                value={selectedBranchId}
-                onChange={(e) => {
-                  setSelectedBranchId(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="h-10 px-3 bg-muted/40 border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/40 cursor-pointer col-span-2 sm:col-span-1"
+                value={sortBy}
+                onChange={(e) => handleSortChange(e.target.value as ExpenseSortOption)}
+                aria-label="Sort expenses"
+                className="h-9 pl-8 pr-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
               >
-                <option value="all">All Branches</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
+                <option value="date_desc">Expense Date (Newest)</option>
+                <option value="date_asc">Expense Date (Oldest)</option>
+                <option value="amount_desc">Amount (High to Low)</option>
+                <option value="amount_asc">Amount (Low to High)</option>
               </select>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="h-9 px-3 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
             )}
           </div>
         </div>
 
-        {/* Active Filter Badges */}
-        {(selectedCategory !== "all" ||
-          selectedMethod !== "all" ||
-          selectedPeriod !== "all" ||
-          selectedBranchId !== "all" ||
-          search) && (
-          <div className="flex items-center gap-1.5 flex-wrap pt-1 text-xs text-muted-foreground border-t border-border/60">
-            <span className="font-semibold text-foreground">Active Filters:</span>
-            {selectedCategory !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted border border-border text-foreground font-semibold">
-                Category: {selectedCategory}
+        {/* Active Filter Chips */}
+        {hasActiveFilters && (
+          <div className="flex items-center gap-1.5 flex-wrap pt-2 text-xs text-muted-foreground border-t border-border/60">
+            {selectedPeriod !== "all_time" && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted border border-border text-foreground font-semibold">
+                {activePeriodOption?.shortLabel || selectedPeriod}
                 <button
                   type="button"
-                  onClick={() => handleCategoryChange("all")}
-                  className="hover:text-rose-500 cursor-pointer"
+                  aria-label="Remove period filter"
+                  onClick={() => handlePeriodChange("all_time")}
+                  className="hover:text-destructive cursor-pointer ml-0.5"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            )}
+            {selectedCategory !== "all" && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted border border-border text-foreground font-semibold">
+                {getCategoryLabel(selectedCategory)}
+                <button
+                  type="button"
+                  aria-label="Remove category filter"
+                  onClick={() => handleCategoryChange("all")}
+                  className="hover:text-destructive cursor-pointer ml-0.5"
+                >
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </span>
             )}
             {selectedMethod !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted border border-border text-foreground font-semibold">
-                Method: {selectedMethod}
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted border border-border text-foreground font-semibold">
+                {getPaymentMethodLabel(selectedMethod)}
                 <button
                   type="button"
+                  aria-label="Remove payment method filter"
                   onClick={() => handleMethodChange("all")}
-                  className="hover:text-rose-500 cursor-pointer"
+                  className="hover:text-destructive cursor-pointer ml-0.5"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </span>
             )}
-            {selectedPeriod !== "all" && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted border border-border text-foreground font-semibold">
-                Period: {selectedPeriod.replace("_", " ")}
+            {selectedBranchId !== "all" && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted border border-border text-foreground font-semibold">
+                {branches.find((b) => b.id === selectedBranchId)?.name || "Branch"}
                 <button
                   type="button"
-                  onClick={() => handlePeriodChange("all")}
-                  className="hover:text-rose-500 cursor-pointer"
+                  aria-label="Remove branch filter"
+                  onClick={() => {
+                    setSelectedBranchId("all");
+                    setCurrentPage(1);
+                  }}
+                  className="hover:text-destructive cursor-pointer ml-0.5"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </span>
             )}
             <button
               type="button"
-              onClick={() => {
-                setSelectedCategory("all");
-                setSelectedMethod("all");
-                setSelectedPeriod("all");
-                setSelectedBranchId("all");
-                setSearch("");
-                setCurrentPage(1);
-              }}
+              onClick={handleResetFilters}
               className="text-xs text-primary hover:underline font-bold ml-1 cursor-pointer"
             >
-              Clear All
+              Reset Filters
             </button>
           </div>
         )}
       </div>
 
-      {/* 4. Voucher Ledger & Pagination */}
-
-      {/* Desktop (>= lg) Data Table */}
-      <div className="hidden lg:block bg-card rounded-2xl border border-border shadow-xs overflow-hidden">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-muted/40 text-muted-foreground font-bold uppercase tracking-wider text-[11px] border-b border-border">
-            <tr>
-              <th className="py-3 px-4">Voucher</th>
-              <th className="py-3 px-3">Date</th>
-              <th className="py-3 px-3">Category</th>
-              <th className="py-3 px-3">Notes / Vendor</th>
-              <th className="py-3 px-3">Method</th>
-              <th className="py-3 px-4 text-right">Amount</th>
-              <th className="py-3 px-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border text-foreground">
-            {paginatedExpenses.length === 0 ? (
+      {/* 4. Desktop (>= lg) Table */}
+      <div className="hidden lg:block bg-card rounded-2xl border border-border shadow-2xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-muted/40 text-muted-foreground font-bold border-b border-border text-[11px] uppercase tracking-wider">
               <tr>
-                <td colSpan={7} className="py-14 text-center text-muted-foreground font-medium">
-                  No expense vouchers match your search and filter criteria.
-                </td>
+                <th className="py-3.5 pl-5 pr-3">Voucher</th>
+                <th className="py-3.5 px-3">Date</th>
+                <th className="py-3.5 px-3">Category</th>
+                <th className="py-3.5 px-3">Description / Payee Note</th>
+                {showBranchColumn && <th className="py-3.5 px-3">Branch</th>}
+                <th className="py-3.5 px-3">Method</th>
+                <th className="py-3.5 px-3 text-right">Amount</th>
+                <th className="py-3.5 pl-3 pr-5 text-right">Actions</th>
               </tr>
-            ) : (
-              paginatedExpenses.map((expense) => (
-                <tr key={expense.id} className="hover:bg-muted/30 transition-colors">
-                  <td className="py-3.5 px-4 font-mono font-bold text-muted-foreground">
-                    {formatVoucherId(expense.id)}
+            </thead>
+            <tbody className="divide-y divide-border text-foreground">
+              {queryError ? (
+                <tr>
+                  <td colSpan={showBranchColumn ? 8 : 7} className="py-12 text-center text-destructive font-semibold">
+                    Could not load expenses due to a query error.
                   </td>
-                  <td className="py-3.5 px-3 font-semibold text-foreground whitespace-nowrap">
-                    {expense.expense_date}
-                  </td>
-                  <td className="py-3.5 px-3">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] border capitalize ${getCategoryBadgeClass(
-                        expense.category
-                      )}`}
-                    >
-                      {expense.category}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-3 max-w-sm truncate text-muted-foreground">
-                    {expense.description || "—"}
-                  </td>
-                  <td className="py-3.5 px-3 uppercase font-medium text-muted-foreground">
-                    {expense.payment_method}
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-black text-foreground whitespace-nowrap text-sm tabular-nums">
-                    ₹{Number(expense.amount).toFixed(2)}
-                  </td>
-                  <td className="py-3.5 px-4 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setViewingExpense(expense)}
-                        className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-
-                      {canManage && (
+                </tr>
+              ) : paginatedExpenses.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={showBranchColumn ? 8 : 7}
+                    className="py-14 text-center text-muted-foreground"
+                  >
+                    <div className="space-y-2">
+                      <p className="font-semibold text-foreground">
+                        {initialExpenses.length === 0
+                          ? "No expenses recorded yet."
+                          : "No expenses match the selected filters."}
+                      </p>
+                      {hasActiveFilters && (
                         <button
                           type="button"
-                          onClick={() => setEditingExpense(expense)}
-                          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
-                          title="Edit Voucher"
+                          onClick={handleResetFilters}
+                          className="text-xs font-bold text-primary hover:underline cursor-pointer"
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => setDeletingExpense(expense)}
-                          className="p-1.5 text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
-                          title="Delete Voucher"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          Reset all filters
                         </button>
                       )}
                     </div>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                paginatedExpenses.map((expense) => {
+                  const branchName =
+                    expense.branch_name || expense.branches?.name || "Main Branch";
+                  const voucherId = formatVoucherId(expense.id);
+                  return (
+                    <tr key={expense.id} className="hover:bg-muted/30 transition-colors">
+                      <td className="py-3.5 pl-5 pr-3">
+                        <button
+                          type="button"
+                          onClick={() => setViewingExpense(expense)}
+                          className="inline-flex items-center gap-2 font-mono font-bold text-foreground hover:text-primary transition-colors cursor-pointer"
+                        >
+                          <span>{voucherId}</span>
+                        </button>
+                      </td>
+                      <td className="py-3.5 px-3 font-medium text-muted-foreground whitespace-nowrap">
+                        {formatDate(expense.expense_date)}
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-[11px] border ${getCategoryBadgeClass(
+                            expense.category
+                          )}`}
+                        >
+                          {getCategoryLabel(expense.category)}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-3 max-w-xs truncate text-muted-foreground">
+                        {expense.description || "—"}
+                      </td>
+                      {showBranchColumn && (
+                        <td className="py-3.5 px-3 text-muted-foreground font-medium truncate max-w-[140px]">
+                          {branchName}
+                        </td>
+                      )}
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                          {renderMethodIcon(expense.payment_method)}
+                          {getPaymentMethodLabel(expense.payment_method)}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-extrabold text-foreground whitespace-nowrap text-sm tabular-nums">
+                        {formatINR(Number(expense.amount), Number(expense.amount) % 1 !== 0)}
+                      </td>
+                      <td className="py-3.5 pl-3 pr-5 text-right">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewingExpense(expense)}
+                            aria-label={`View ${voucherId}`}
+                            className="h-9 w-9 inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingExpense(expense)}
+                              aria-label={`Edit ${voucherId}`}
+                              className="h-9 w-9 inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors cursor-pointer"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
+
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => setDeletingExpense(expense)}
+                              aria-label={`Delete ${voucherId}`}
+                              className="h-9 w-9 inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* Mobile (< lg) Dedicated Expense Cards */}
-      <div className="lg:hidden space-y-3">
-        {paginatedExpenses.length === 0 ? (
-          <div className="bg-card p-10 rounded-2xl border border-border text-center text-xs text-muted-foreground">
-            No expense vouchers match your search and filter criteria.
+      {/* 5. Mobile (< lg) Compact Expense Cards */}
+      <div className="lg:hidden space-y-2.5">
+        {queryError ? (
+          <div className="bg-card p-6 rounded-2xl border border-destructive/25 text-center text-xs text-destructive font-semibold">
+            Could not load expenses due to a query error.
+          </div>
+        ) : paginatedExpenses.length === 0 ? (
+          <div className="bg-card p-8 rounded-2xl border border-border text-center text-xs text-muted-foreground space-y-2">
+            <p className="font-semibold text-foreground">
+              {initialExpenses.length === 0
+                ? "No expenses recorded yet."
+                : "No expenses match the selected filters."}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="text-xs font-bold text-primary hover:underline cursor-pointer"
+              >
+                Reset all filters
+              </button>
+            )}
           </div>
         ) : (
-          paginatedExpenses.map((expense) => (
-            <div
-              key={expense.id}
-              className="bg-card border border-border rounded-xl p-4 space-y-2.5 shadow-xs"
-            >
-              {/* Top Row */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`px-2 py-0.5 rounded-md font-bold text-[10px] border capitalize ${getCategoryBadgeClass(
-                      expense.category
-                    )}`}
-                  >
-                    {expense.category}
-                  </span>
-                  <span className="font-mono text-xs text-muted-foreground font-semibold">
-                    {formatVoucherId(expense.id)}
-                  </span>
-                </div>
-                <div className="text-base font-black text-foreground tabular-nums">
-                  ₹{Number(expense.amount).toFixed(2)}
-                </div>
-              </div>
+          paginatedExpenses.map((expense) => {
+            const voucherId = formatVoucherId(expense.id);
+            const Icon = getCategoryIcon(expense.category);
+            const visuals = CATEGORY_VISUALS[expense.category] || CATEGORY_VISUALS.other;
+            const isMenuOpen = openMenuId === expense.id;
 
-              {/* Middle Row */}
-              <div className="text-xs text-muted-foreground">
-                <div className="font-semibold text-foreground/90">
-                  <span>{expense.expense_date}</span>
-                  <span className="uppercase mx-1.5">•</span>
-                  <span className="uppercase">{expense.payment_method}</span>
-                </div>
-                {expense.description && (
-                  <div className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                    {expense.description}
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom Row Actions */}
-              <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-border/60">
+            return (
+              <div
+                key={expense.id}
+                className="bg-card border border-border rounded-2xl p-3.5 flex items-center justify-between gap-2.5 shadow-2xs relative"
+              >
                 <button
                   type="button"
                   onClick={() => setViewingExpense(expense)}
-                  className="h-8 px-2.5 rounded-lg bg-muted/60 hover:bg-muted text-foreground text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                 >
-                  <Eye className="w-3 h-3" />
-                  <span>View</span>
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${visuals.iconBg}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-bold text-foreground truncate">
+                      {getCategoryLabel(expense.category)}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                      <span className="font-mono">{voucherId}</span> •{" "}
+                      {formatDate(expense.expense_date)} •{" "}
+                      {getPaymentMethodLabel(expense.payment_method)}
+                    </div>
+                    {expense.description && (
+                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {expense.description}
+                      </div>
+                    )}
+                  </div>
                 </button>
 
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingExpense(expense)}
-                    className="h-8 px-2.5 rounded-lg bg-muted/60 hover:bg-muted text-foreground text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <Edit2 className="w-3 h-3" />
-                    <span>Edit</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  <div className="text-right">
+                    <div className="text-sm font-extrabold text-foreground tabular-nums">
+                      {formatINR(Number(expense.amount), Number(expense.amount) % 1 !== 0)}
+                    </div>
+                  </div>
 
-                {canDelete && (
-                  <button
-                    type="button"
-                    onClick={() => setDeletingExpense(expense)}
-                    className="h-8 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>Delete</span>
-                  </button>
-                )}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-label={`Actions for ${voucherId}`}
+                      aria-expanded={isMenuOpen}
+                      onClick={() =>
+                        setOpenMenuId((prev) => (prev === expense.id ? null : expense.id))
+                      }
+                      className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                    >
+                      <MoreHorizontal className="w-5 h-5" />
+                    </button>
+
+                    {isMenuOpen && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-20"
+                          onClick={() => setOpenMenuId(null)}
+                        />
+                        <div className="absolute right-0 top-11 w-44 bg-popover text-popover-foreground border border-border rounded-2xl shadow-lg p-1.5 z-30 text-left text-xs font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setViewingExpense(expense);
+                            }}
+                            className="w-full h-10 flex items-center gap-2 px-3 rounded-xl hover:bg-muted cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4 text-primary" />
+                            <span>View Voucher</span>
+                          </button>
+
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setEditingExpense(expense);
+                              }}
+                              className="w-full h-10 flex items-center gap-2 px-3 rounded-xl hover:bg-muted cursor-pointer"
+                            >
+                              <Edit2 className="w-4 h-4 text-foreground" />
+                              <span>Edit Expense</span>
+                            </button>
+                          )}
+
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setDeletingExpense(expense);
+                              }}
+                              className="w-full h-10 flex items-center gap-2 px-3 rounded-xl hover:bg-destructive/10 text-destructive cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                              <span>Delete Expense</span>
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
-      {/* Pagination Controls */}
-      {filteredCount > 0 && (
-        <div className="bg-card p-3.5 sm:p-4 rounded-xl border border-border shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-muted-foreground">
+      {/* 6. Pagination Controls (Hidden when 0 records or only 1 page) */}
+      {filteredCount > 0 && totalPages > 1 && (
+        <div className="bg-card p-3.5 sm:p-4 rounded-2xl border border-border shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-muted-foreground">
           <div className="font-medium">
             Showing <strong className="text-foreground">{pageStart}</strong>–
             <strong className="text-foreground">{pageEnd}</strong> of{" "}
-            <strong className="text-foreground">{filteredCount}</strong> vouchers
+            <strong className="text-foreground">{filteredCount}</strong> expenses
           </div>
 
           <div className="flex items-center gap-1 self-end sm:self-auto">
             <button
               type="button"
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage <= 1}
-              className="h-8 px-3 rounded-lg border border-border bg-card text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer"
+              onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
+              disabled={safePage <= 1}
+              aria-label="Previous page"
+              className="h-9 px-3 rounded-xl border border-border bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Prev</span>
+              <ChevronLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Prev</span>
             </button>
 
-            {/* Page number buttons */}
             {Array.from({ length: totalPages }, (_, i) => i + 1)
               .filter(
                 (p) =>
-                  p === 1 ||
-                  p === totalPages ||
-                  (p >= currentPage - 1 && p <= currentPage + 1)
+                  p === 1 || p === totalPages || (p >= safePage - 1 && p <= safePage + 1)
               )
               .map((p, idx, arr) => {
                 const prev = arr[idx - 1];
                 return (
                   <span key={p} className="flex items-center">
-                    {prev && p - prev > 1 && <span className="px-1 text-muted-foreground">…</span>}
+                    {prev && p - prev > 1 && (
+                      <span className="px-1 text-muted-foreground">…</span>
+                    )}
                     <button
                       type="button"
                       onClick={() => setCurrentPage(p)}
-                      className={`h-8 w-8 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                        currentPage === p
+                      aria-current={safePage === p ? "page" : undefined}
+                      className={`h-9 w-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        safePage === p
                           ? "bg-primary text-primary-foreground shadow-2xs"
-                          : "border border-border bg-card text-foreground hover:bg-muted"
+                          : "border border-border bg-background text-foreground hover:bg-muted"
                       }`}
                     >
                       {p}
@@ -631,44 +945,212 @@ export function ExpenseLedgerClient({
 
             <button
               type="button"
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage >= totalPages}
-              className="h-8 px-3 rounded-lg border border-border bg-card text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer"
+              onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
+              disabled={safePage >= totalPages}
+              aria-label="Next page"
+              className="h-9 px-3 rounded-xl border border-border bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer"
             >
-              <span>Next</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Next</span>
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Shared Modals */}
+      {/* Mobile Filter Bottom Sheet */}
+      {mobileFilterOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-expense-filters-title"
+          className="fixed inset-0 z-50 lg:hidden bg-black/60 backdrop-blur-xs flex items-end justify-center"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileFilterOpen(false);
+          }}
+        >
+          <div className="w-full bg-card text-card-foreground rounded-t-3xl border-t border-border shadow-2xl max-h-[85dvh] flex flex-col">
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-primary" />
+                <h2 id="mobile-expense-filters-title" className="text-sm font-bold text-foreground">
+                  Filter &amp; Sort Expenses
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close filters"
+                onClick={() => setMobileFilterOpen(false)}
+                className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              <div>
+                <label
+                  htmlFor="mob-filter-period"
+                  className="block text-xs font-semibold text-foreground mb-1.5"
+                >
+                  Reporting Period
+                </label>
+                <select
+                  id="mob-filter-period"
+                  value={selectedPeriod}
+                  onChange={(e) => handlePeriodChange(e.target.value as ExpensePeriod)}
+                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
+                >
+                  {periodOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="mob-filter-category"
+                  className="block text-xs font-semibold text-foreground mb-1.5"
+                >
+                  Category
+                </label>
+                <select
+                  id="mob-filter-category"
+                  value={selectedCategory}
+                  onChange={(e) => handleCategoryChange(e.target.value)}
+                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
+                >
+                  <option value="all">All Categories</option>
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="mob-filter-method"
+                  className="block text-xs font-semibold text-foreground mb-1.5"
+                >
+                  Payment Method
+                </label>
+                <select
+                  id="mob-filter-method"
+                  value={selectedMethod}
+                  onChange={(e) => handleMethodChange(e.target.value)}
+                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
+                >
+                  <option value="all">All Methods</option>
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {branches.length > 1 && (
+                <div>
+                  <label
+                    htmlFor="mob-filter-branch"
+                    className="block text-xs font-semibold text-foreground mb-1.5"
+                  >
+                    Branch
+                  </label>
+                  <select
+                    id="mob-filter-branch"
+                    value={selectedBranchId}
+                    onChange={(e) => {
+                      setSelectedBranchId(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
+                  >
+                    <option value="all">All Branches</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="mob-filter-sort"
+                  className="block text-xs font-semibold text-foreground mb-1.5"
+                >
+                  Sort By
+                </label>
+                <select
+                  id="mob-filter-sort"
+                  value={sortBy}
+                  onChange={(e) => handleSortChange(e.target.value as ExpenseSortOption)}
+                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
+                >
+                  <option value="date_desc">Expense Date (Newest)</option>
+                  <option value="date_asc">Expense Date (Oldest)</option>
+                  <option value="amount_desc">Amount (High to Low)</option>
+                  <option value="amount_asc">Amount (Low to High)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-border flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  handleResetFilters();
+                  setMobileFilterOpen(false);
+                }}
+                className="flex-1 h-11 rounded-xl border border-border bg-background text-sm font-semibold text-foreground cursor-pointer"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFilterOpen(false)}
+                className="flex-1 h-11 rounded-xl bg-primary text-primary-foreground text-sm font-bold cursor-pointer"
+              >
+                Apply Filters
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. Shared Expense Dialogs (05-C, Voucher, 05-D, 05-E) */}
       <RecordExpenseModal
         gymId={gymId}
         branches={branches}
+        selectedBranchId={activeCreateBranchContext}
         isOpen={isRecordOpen}
         onClose={() => setIsRecordOpen(false)}
       />
 
       <ViewExpenseModal
         expense={viewingExpense}
-        isOpen={!!viewingExpense}
+        isOpen={Boolean(viewingExpense)}
         onClose={() => setViewingExpense(null)}
-        onEdit={(exp) => setEditingExpense(exp)}
+        onEdit={canManage ? (exp) => setEditingExpense(exp) : undefined}
       />
 
       <EditExpenseModal
         gymId={gymId}
         expense={editingExpense}
         branches={branches}
-        isOpen={!!editingExpense}
+        isOpen={Boolean(editingExpense)}
         onClose={() => setEditingExpense(null)}
       />
 
       <DeleteExpenseModal
         gymId={gymId}
         expense={deletingExpense}
-        isOpen={!!deletingExpense}
+        isOpen={Boolean(deletingExpense)}
         canDelete={canDelete}
         onClose={() => setDeletingExpense(null)}
       />

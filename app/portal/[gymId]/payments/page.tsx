@@ -5,7 +5,14 @@ import { PortalPaymentsClient } from "@/components/portal/portal-payments-client
 
 interface BranchRelation {
   name: string;
-  gyms: { name: string } | null;
+  address?: string | null;
+  city?: string | null;
+  gyms: {
+    name: string;
+    phone?: string | null;
+    email?: string | null;
+    address?: string | null;
+  } | null;
 }
 
 interface PlanRelation {
@@ -24,7 +31,9 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
 
   const { data: member } = await supabase
     .from("members")
-    .select("id, full_name, phone, branch_id, branches(name, gyms(name))")
+    .select(
+      "id, full_name, phone, email, avatar_url, branch_id, branches(name, address, city, gyms(name, phone, email, address))"
+    )
     .eq("user_id", user?.id)
     .single();
 
@@ -38,19 +47,25 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
 
   const branchData = member.branches as unknown as BranchRelation | null;
   const gymName = branchData?.gyms?.name || "Gym";
+  const gymPhone = branchData?.gyms?.phone || undefined;
+  const gymEmail = branchData?.gyms?.email || undefined;
+  const gymAddress =
+    branchData?.gyms?.address || branchData?.address || undefined;
   const branchName = branchData?.name || "Main Branch";
 
   // Parallel fetch: active membership and payment receipts
   const [membershipRes, paymentsRes] = await Promise.all([
     supabase
       .from("memberships")
-      .select("id, end_date, status, membership_plans(name, price)")
+      .select("id, start_date, end_date, pending_dues, status, membership_plans(name, price)")
       .eq("member_id", member.id)
       .eq("status", "active")
       .maybeSingle(),
     supabase
       .from("payments")
-      .select("id, amount, payment_method, payment_status, payment_date, notes")
+      .select(
+        "id, amount, payment_method, payment_status, payment_date, notes, created_at, memberships(start_date, end_date, pending_dues, membership_plans(name))"
+      )
       .eq("member_id", member.id)
       .order("payment_date", { ascending: false }),
   ]);
@@ -61,14 +76,32 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
   const planName = planData?.name;
   const planPrice = Number(planData?.price || 0);
 
-  const formattedPayments = allPayments.map((p) => ({
-    id: p.id,
-    amount: Number(p.amount),
-    paymentMethod: p.payment_method,
-    paymentStatus: p.payment_status,
-    paymentDate: p.payment_date,
-    notes: p.notes,
-  }));
+  const formattedPayments = allPayments.map((p) => {
+    const pMem = p.memberships as unknown as {
+      start_date?: string | null;
+      end_date?: string | null;
+      pending_dues?: number | null;
+      membership_plans?: { name?: string } | null;
+    } | null;
+    const utrMatch = p.notes?.match(/utr[:\s#-]+([A-Za-z0-9_-]+)/i);
+    return {
+      id: p.id,
+      amount: Number(p.amount),
+      paymentMethod: p.payment_method,
+      paymentStatus: p.payment_status,
+      paymentDate: p.payment_date,
+      createdAt: p.created_at,
+      utr: utrMatch?.[1]?.trim() || undefined,
+      planName: pMem?.membership_plans?.name || planName,
+      membershipStartDate: pMem?.start_date || undefined,
+      membershipEndDate: pMem?.end_date || undefined,
+      outstandingDues:
+        pMem?.pending_dues !== undefined && pMem?.pending_dues !== null
+          ? Number(pMem.pending_dues)
+          : undefined,
+      notes: p.notes,
+    };
+  });
 
   return (
     <div className="space-y-6">
@@ -115,9 +148,15 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
       {/* Past Receipts Feed with ReceiptModal */}
       <PortalPaymentsClient
         gymName={gymName}
+        gymPhone={gymPhone}
+        gymEmail={gymEmail}
+        gymAddress={gymAddress}
         branchName={branchName}
+        memberId={member.id}
         memberName={member.full_name}
         memberPhone={member.phone}
+        memberEmail={member.email || undefined}
+        memberAvatarUrl={member.avatar_url || undefined}
         planName={planName}
         payments={formattedPayments}
       />

@@ -1,22 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useMemo, startTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
-  X,
   Receipt,
   Loader2,
   Trash2,
   Edit2,
-  Eye,
   Plus,
+  Check,
   AlertTriangle,
+  AlertCircle,
   Calendar,
   Building2,
   CreditCard,
   Tag,
   FileText,
+  Hash,
+  X,
 } from "lucide-react";
+import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import {
   createExpenseAction,
   updateExpenseAction,
@@ -24,7 +28,7 @@ import {
   type CreateExpenseInput,
   type UpdateExpenseInput,
 } from "@/lib/actions/expenses";
-import { getTodayIST } from "@/lib/utils";
+import { getTodayIST, formatDate } from "@/lib/utils";
 
 export interface ExpenseItem {
   id: string;
@@ -68,6 +72,16 @@ export const PAYMENT_METHODS = [
   { value: "other", label: "Other" },
 ] as const;
 
+export function getCategoryLabel(category: string): string {
+  return (
+    EXPENSE_CATEGORIES.find((c) => c.value === category)?.label || category
+  );
+}
+
+export function getPaymentMethodLabel(method: string): string {
+  return PAYMENT_METHODS.find((m) => m.value === method)?.label || method;
+}
+
 export function getCategoryBadgeClass(category: string): string {
   switch (category) {
     case "rent":
@@ -93,12 +107,546 @@ export function formatVoucherId(id: string): string {
   return `#EXP-${id.slice(0, 6).toUpperCase()}`;
 }
 
-// ==========================================
-// 1. RECORD EXPENSE MODAL
-// ==========================================
+// ============================================================================
+// SHARED FORM DIALOG (05-B Record Expense & 05-C Edit Expense)
+// ============================================================================
+interface ExpenseFormDialogProps {
+  gymId: string;
+  mode: "create" | "edit";
+  branches: { id: string; name: string }[];
+  selectedBranchId?: string | null;
+  expense?: ExpenseItem | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess?: () => void;
+}
+
+function ExpenseFormDialogInner({
+  gymId,
+  mode,
+  branches,
+  selectedBranchId,
+  expense,
+  isOpen,
+  onClose,
+  onSuccess,
+}: ExpenseFormDialogProps) {
+  const router = useRouter();
+
+  const initialBranchId = useMemo(() => {
+    if (mode === "edit" && expense) {
+      return expense.branch_id;
+    }
+    if (
+      selectedBranchId &&
+      selectedBranchId !== "all" &&
+      branches.some((b) => b.id === selectedBranchId)
+    ) {
+      return selectedBranchId;
+    }
+    if (branches.length === 1) {
+      return branches[0].id;
+    }
+    return "";
+  }, [mode, expense, selectedBranchId, branches]);
+
+  const initialCategory =
+    mode === "edit" && expense ? expense.category : "rent";
+  const initialAmount =
+    mode === "edit" && expense ? String(expense.amount) : "";
+  const initialDate =
+    mode === "edit" && expense ? expense.expense_date : getTodayIST();
+  const initialMethod =
+    mode === "edit" && expense ? expense.payment_method : "cash";
+  const initialDescription =
+    mode === "edit" && expense ? expense.description || "" : "";
+
+  const [branchId, setBranchId] = useState<string>(initialBranchId);
+  const [category, setCategory] = useState<string>(initialCategory);
+  const [amount, setAmount] = useState<string>(initialAmount);
+  const [expenseDate, setExpenseDate] = useState<string>(initialDate);
+  const [paymentMethod, setPaymentMethod] = useState<string>(initialMethod);
+  const [description, setDescription] = useState<string>(initialDescription);
+
+  const [loading, setLoading] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    amount?: string;
+    branchId?: string;
+    expenseDate?: string;
+    description?: string;
+  }>({});
+  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
+
+  const isDirty = useMemo(() => {
+    return (
+      branchId !== initialBranchId ||
+      category !== initialCategory ||
+      amount !== initialAmount ||
+      expenseDate !== initialDate ||
+      paymentMethod !== initialMethod ||
+      description !== initialDescription
+    );
+  }, [
+    branchId,
+    initialBranchId,
+    category,
+    initialCategory,
+    amount,
+    initialAmount,
+    expenseDate,
+    initialDate,
+    paymentMethod,
+    initialMethod,
+    description,
+    initialDescription,
+  ]);
+
+  function handleRequestClose() {
+    if (loading) return;
+    if (isDirty && !showUnsavedConfirm) {
+      setShowUnsavedConfirm(true);
+      return;
+    }
+    setShowUnsavedConfirm(false);
+    onClose();
+  }
+
+  function handleConfirmDiscard() {
+    setShowUnsavedConfirm(false);
+    onClose();
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (loading) return;
+
+    setServerError(null);
+    const nextErrors: {
+      amount?: string;
+      branchId?: string;
+      expenseDate?: string;
+      description?: string;
+    } = {};
+
+    const numAmount = Number(amount);
+    if (
+      !amount.trim() ||
+      !Number.isFinite(numAmount) ||
+      numAmount <= 0 ||
+      numAmount > 99999999.99
+    ) {
+      nextErrors.amount =
+        "Enter a valid positive amount (up to ₹9,99,99,999.99).";
+    }
+
+    if (!branchId) {
+      nextErrors.branchId = "Please select a branch.";
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+      nextErrors.expenseDate = "Please select a valid date.";
+    }
+
+    if (description.length > 500) {
+      nextErrors.description = "Description cannot exceed 500 characters.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
+    setLoading(true);
+
+    try {
+      if (mode === "create") {
+        const res = await createExpenseAction({
+          gymId,
+          branchId,
+          category: category as CreateExpenseInput["category"],
+          amount: numAmount,
+          expenseDate,
+          paymentMethod: paymentMethod as CreateExpenseInput["paymentMethod"],
+          description: description.trim() || null,
+        });
+
+        if (!res.success) {
+          setServerError(res.error || "Failed to record expense.");
+          setLoading(false);
+          return;
+        }
+      } else {
+        if (!expense) {
+          setServerError("Expense record not found.");
+          setLoading(false);
+          return;
+        }
+
+        const res = await updateExpenseAction({
+          gymId,
+          expenseId: expense.id,
+          branchId: expense.branch_id,
+          category: category as UpdateExpenseInput["category"],
+          amount: numAmount,
+          expenseDate,
+          paymentMethod: paymentMethod as UpdateExpenseInput["paymentMethod"],
+          description: description.trim() || null,
+        });
+
+        if (!res.success) {
+          setServerError(res.error || "Failed to update expense.");
+          setLoading(false);
+          return;
+        }
+      }
+
+      setLoading(false);
+      setShowUnsavedConfirm(false);
+      onClose();
+      onSuccess?.();
+      startTransition(() => router.refresh());
+    } catch (err: unknown) {
+      setServerError(
+        err instanceof Error ? err.message : "Failed to save expense record."
+      );
+      setLoading(false);
+    }
+  }
+
+  const formId = `expense-form-${mode}-${expense?.id || "new"}`;
+  const title = mode === "create" ? "Record Expense" : "Edit Expense";
+  const subtitle =
+    mode === "create"
+      ? "Add a new gym expense to keep your finances up to date."
+      : "Update the details of this expense.";
+
+  const editBranchName =
+    expense?.branch_name ||
+    expense?.branches?.name ||
+    branches.find((b) => b.id === expense?.branch_id)?.name ||
+    "Main Branch";
+
+  return (
+    <ResponsiveMemberDialog
+      isOpen={isOpen}
+      onRequestClose={handleRequestClose}
+      title={title}
+      subtitle={subtitle}
+      icon={
+        mode === "create" ? (
+          <Receipt className="w-5 h-5" />
+        ) : (
+          <Edit2 className="w-5 h-5" />
+        )
+      }
+      maxWidthClass="md:max-w-[540px]"
+      showUnsavedConfirm={showUnsavedConfirm}
+      onConfirmDiscard={handleConfirmDiscard}
+      onCancelDiscard={() => setShowUnsavedConfirm(false)}
+      footer={
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleRequestClose}
+            className="h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form={formId}
+            disabled={loading}
+            className="h-11 w-full sm:w-auto px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+          >
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : mode === "create" ? (
+              <Plus className="w-4 h-4" />
+            ) : (
+              <Check className="w-4 h-4" />
+            )}
+            <span>
+              {mode === "create" ? "Save Expense" : "Update Expense"}
+            </span>
+          </button>
+        </div>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} className="space-y-4">
+        {serverError && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs sm:text-sm font-medium flex items-start gap-2"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{serverError}</span>
+          </div>
+        )}
+
+        {mode === "edit" && expense && (
+          <div className="p-3 rounded-xl bg-primary/8 border border-primary/20 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                <Receipt className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  Voucher Reference
+                </div>
+                <div className="text-xs sm:text-sm font-mono font-bold text-foreground truncate">
+                  {formatVoucherId(expense.id)}
+                </div>
+              </div>
+            </div>
+            <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card border border-border text-xs font-semibold text-primary">
+              <Edit2 className="w-3 h-3" />
+              Edit Mode
+            </span>
+          </div>
+        )}
+
+        {/* Row 1: Category & Amount */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="min-w-0">
+            <label
+              htmlFor={`${formId}-category`}
+              className="block text-xs font-semibold text-foreground mb-1.5"
+            >
+              Category <span className="text-destructive">*</span>
+            </label>
+            <div className="relative">
+              <Tag className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id={`${formId}-category`}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
+              >
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <label
+              htmlFor={`${formId}-amount`}
+              className="block text-xs font-semibold text-foreground mb-1.5"
+            >
+              Amount (₹) <span className="text-destructive">*</span>
+            </label>
+            <div className="relative flex items-center">
+              <span className="absolute left-3.5 text-sm font-bold text-muted-foreground pointer-events-none">
+                ₹
+              </span>
+              <input
+                id={`${formId}-amount`}
+                type="number"
+                step="0.01"
+                min="0.01"
+                inputMode="decimal"
+                placeholder="0.00"
+                required
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (fieldErrors.amount) {
+                    setFieldErrors((prev) => ({ ...prev, amount: undefined }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.amount)}
+                className="w-full h-11 pl-8 pr-3.5 bg-background border border-border rounded-xl text-base font-bold text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary tabular-nums transition-all"
+              />
+            </div>
+            {fieldErrors.amount && (
+              <p className="mt-1 text-xs font-medium text-destructive">
+                {fieldErrors.amount}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Payment Method & Expense Date */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="min-w-0">
+            <label
+              htmlFor={`${formId}-method`}
+              className="block text-xs font-semibold text-foreground mb-1.5"
+            >
+              Payment Method <span className="text-destructive">*</span>
+            </label>
+            <div className="relative">
+              <CreditCard className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id={`${formId}-method`}
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value)}
+                className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
+              >
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <label
+              htmlFor={`${formId}-date`}
+              className="block text-xs font-semibold text-foreground mb-1.5"
+            >
+              Expense Date <span className="text-destructive">*</span>
+            </label>
+            <div className="relative">
+              <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id={`${formId}-date`}
+                type="date"
+                required
+                value={expenseDate}
+                onChange={(e) => {
+                  setExpenseDate(e.target.value);
+                  if (fieldErrors.expenseDate) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      expenseDate: undefined,
+                    }));
+                  }
+                }}
+                aria-invalid={Boolean(fieldErrors.expenseDate)}
+                className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
+              />
+            </div>
+            {fieldErrors.expenseDate && (
+              <p className="mt-1 text-xs font-medium text-destructive">
+                {fieldErrors.expenseDate}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Row 3: Branch (shown when multi-branch) */}
+        {branches.length > 1 && (
+          <div className="min-w-0">
+            <label
+              htmlFor={`${formId}-branch`}
+              className="block text-xs font-semibold text-foreground mb-1.5"
+            >
+              Branch <span className="text-destructive">*</span>
+            </label>
+            <div className="relative">
+              <Building2 className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              {mode === "edit" ? (
+                <input
+                  id={`${formId}-branch`}
+                  type="text"
+                  readOnly
+                  disabled
+                  value={editBranchName}
+                  className="w-full h-11 pl-10 pr-3.5 bg-muted/50 border border-border rounded-xl text-sm text-muted-foreground font-medium cursor-not-allowed"
+                />
+              ) : (
+                <select
+                  id={`${formId}-branch`}
+                  required
+                  value={branchId}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    if (fieldErrors.branchId) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        branchId: undefined,
+                      }));
+                    }
+                  }}
+                  aria-invalid={Boolean(fieldErrors.branchId)}
+                  className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
+                >
+                  <option value="">Select branch...</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {fieldErrors.branchId && (
+              <p className="mt-1 text-xs font-medium text-destructive">
+                {fieldErrors.branchId}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Row 4: Description / Payee Note */}
+        <div className="min-w-0">
+          <div className="flex items-center justify-between mb-1.5">
+            <label
+              htmlFor={`${formId}-description`}
+              className="block text-xs font-semibold text-foreground"
+            >
+              Description / Payee Note
+            </label>
+            <span className="text-[11px] font-medium text-muted-foreground px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
+              Optional
+            </span>
+          </div>
+          <textarea
+            id={`${formId}-description`}
+            rows={3}
+            maxLength={500}
+            placeholder="e.g. Monthly gym rent, equipment repair, or vendor note"
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (fieldErrors.description) {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  description: undefined,
+                }));
+              }
+            }}
+            aria-invalid={Boolean(fieldErrors.description)}
+            className="w-full p-3.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium transition-all resize-none"
+          />
+          <div className="mt-1 flex items-center justify-between text-[11px]">
+            <span className="text-destructive font-medium">
+              {fieldErrors.description || ""}
+            </span>
+            <span className="text-muted-foreground tabular-nums">
+              {description.length} / 500
+            </span>
+          </div>
+        </div>
+      </form>
+    </ResponsiveMemberDialog>
+  );
+}
+
+export function ExpenseFormDialog(props: ExpenseFormDialogProps) {
+  if (!props.isOpen) return null;
+  const instanceKey = `${props.mode}-${props.expense?.id || "new"}-${
+    props.selectedBranchId || "all"
+  }`;
+  return <ExpenseFormDialogInner key={instanceKey} {...props} />;
+}
+
+// ============================================================================
+// 1. RECORD EXPENSE MODAL (05-B Backward-Compatible Wrapper)
+// ============================================================================
 interface RecordExpenseModalProps {
   gymId: string;
   branches: { id: string; name: string }[];
+  selectedBranchId?: string | null;
   isOpen?: boolean;
   onClose?: () => void;
   trigger?: React.ReactNode;
@@ -108,14 +656,15 @@ interface RecordExpenseModalProps {
 export function RecordExpenseModal({
   gymId,
   branches,
+  selectedBranchId,
   isOpen: controlledIsOpen,
   onClose: controlledOnClose,
   trigger,
   onSuccess,
 }: RecordExpenseModalProps) {
-  const router = useRouter();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
-  const isOpen = controlledIsOpen !== undefined ? controlledIsOpen : internalIsOpen;
+  const isOpen =
+    controlledIsOpen !== undefined ? controlledIsOpen : internalIsOpen;
 
   function closeModal() {
     if (controlledOnClose) {
@@ -125,69 +674,14 @@ export function RecordExpenseModal({
     }
   }
 
-  function openModal() {
-    setInternalIsOpen(true);
-  }
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [branchId, setBranchId] = useState(branches[0]?.id || "");
-  const [category, setCategory] = useState<string>("rent");
-  const [amount, setAmount] = useState<string>("");
-  const [expenseDate, setExpenseDate] = useState<string>(getTodayIST());
-  const [paymentMethod, setPaymentMethod] = useState<string>("cash");
-  const [description, setDescription] = useState<string>("");
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-
-    const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
-      setError("Please enter a valid expense amount greater than 0");
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const res = await createExpenseAction({
-        gymId,
-        branchId: branchId || branches[0]?.id || "",
-        category: category as CreateExpenseInput["category"],
-        amount: numAmount,
-        expenseDate,
-        paymentMethod: paymentMethod as CreateExpenseInput["paymentMethod"],
-        description: description || null,
-      });
-
-      if (!res.success) {
-        setError(res.error || "Failed to record expense");
-        setLoading(false);
-        return;
-      }
-
-      setLoading(false);
-      closeModal();
-      setAmount("");
-      setDescription("");
-      if (onSuccess) onSuccess();
-      router.refresh();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to record expense");
-      setLoading(false);
-    }
-  }
-
   return (
     <>
       {trigger ? (
-        <div onClick={openModal}>{trigger}</div>
+        <div onClick={() => setInternalIsOpen(true)}>{trigger}</div>
       ) : controlledIsOpen === undefined ? (
         <button
           type="button"
-          onClick={openModal}
+          onClick={() => setInternalIsOpen(true)}
           className="h-10 sm:h-11 flex items-center justify-center gap-2 px-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all active:scale-[0.98] cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -195,279 +689,22 @@ export function RecordExpenseModal({
         </button>
       ) : null}
 
-      {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-card text-card-foreground rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-border animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-rose-500/10 text-rose-600 rounded-xl">
-                  <Receipt className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-card-foreground">Record Gym Expense</h3>
-                  <p className="text-xs text-muted-foreground">Track operational outflow and overhead</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closeModal}
-                className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="mt-4 p-3 bg-rose-500/10 border border-rose-500/20 text-rose-600 rounded-xl text-xs font-medium">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              {branches.length > 1 && (
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Branch Location
-                  </label>
-                  <select
-                    value={branchId}
-                    onChange={(e) => setBranchId(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Category
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer capitalize"
-                  >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-base text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-black tracking-tight transition-all"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Payment Method
-                  </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer"
-                  >
-                    {PAYMENT_METHODS.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Expense Date
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={expenseDate}
-                    onChange={(e) => setExpenseDate(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Description / Payee Note (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. Paid monthly gym rent, purchased barbell plates, maintenance vendor"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full p-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="h-10 px-4 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="h-10 flex items-center gap-2 px-5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 active:scale-[0.98] cursor-pointer"
-                >
-                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Save Expense Record
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ExpenseFormDialog
+        gymId={gymId}
+        mode="create"
+        branches={branches}
+        selectedBranchId={selectedBranchId}
+        isOpen={isOpen}
+        onClose={closeModal}
+        onSuccess={onSuccess}
+      />
     </>
   );
 }
 
-// ==========================================
-// 2. VIEW EXPENSE DETAILS MODAL
-// ==========================================
-interface ViewExpenseModalProps {
-  expense: ExpenseItem | null;
-  isOpen: boolean;
-  onClose: () => void;
-  onEdit?: (expense: ExpenseItem) => void;
-}
-
-export function ViewExpenseModal({ expense, isOpen, onClose, onEdit }: ViewExpenseModalProps) {
-  if (!isOpen || !expense) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-      <div className="bg-card text-card-foreground rounded-3xl max-w-md w-full p-6 shadow-2xl border border-border animate-in zoom-in-95 duration-150 flex flex-col gap-5">
-        <div className="flex items-center justify-between pb-4 border-b border-border">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
-              <Receipt className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-card-foreground">Expense Voucher Details</h3>
-              <p className="text-xs font-mono text-muted-foreground">{formatVoucherId(expense.id)}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Big Amount Card */}
-        <div className="bg-muted/40 p-4 rounded-2xl border border-border flex items-center justify-between">
-          <div>
-            <div className="text-xs uppercase font-semibold text-muted-foreground tracking-wider">
-              Voucher Total
-            </div>
-            <div className="text-2xl font-black tracking-tight text-foreground mt-0.5">
-              ₹{Number(expense.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-            </div>
-          </div>
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-bold border capitalize ${getCategoryBadgeClass(
-              expense.category
-            )}`}
-          >
-            {expense.category}
-          </span>
-        </div>
-
-        {/* Details Grid */}
-        <div className="space-y-3 text-xs">
-          <div className="flex items-center justify-between py-1.5 border-b border-border/60">
-            <span className="text-muted-foreground font-semibold flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5" /> Date
-            </span>
-            <span className="font-bold text-foreground">{expense.expense_date}</span>
-          </div>
-
-          <div className="flex items-center justify-between py-1.5 border-b border-border/60">
-            <span className="text-muted-foreground font-semibold flex items-center gap-1.5">
-              <CreditCard className="w-3.5 h-3.5" /> Payment Method
-            </span>
-            <span className="font-bold text-foreground uppercase">{expense.payment_method}</span>
-          </div>
-
-          <div className="flex items-center justify-between py-1.5 border-b border-border/60">
-            <span className="text-muted-foreground font-semibold flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5" /> Branch
-            </span>
-            <span className="font-bold text-foreground">
-              {expense.branch_name || expense.branches?.name || "Main Branch"}
-            </span>
-          </div>
-
-          <div className="py-2">
-            <span className="text-muted-foreground font-semibold block mb-1 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5" /> Description / Notes
-            </span>
-            <div className="p-3 bg-muted/30 rounded-xl border border-border/60 text-foreground font-medium text-xs leading-relaxed">
-              {expense.description || "No description provided."}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-          {onEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onEdit(expense);
-              }}
-              className="h-10 px-4 rounded-xl text-xs font-bold bg-muted hover:bg-muted/80 text-foreground transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Edit2 className="w-3.5 h-3.5" />
-              <span>Edit Voucher</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-10 px-4 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-all cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 3. EDIT EXPENSE MODAL
-// ==========================================
+// ============================================================================
+// 2. EDIT EXPENSE MODAL (05-C Backward-Compatible Wrapper)
+// ============================================================================
 interface EditExpenseModalProps {
   gymId: string;
   expense: ExpenseItem | null;
@@ -485,223 +722,168 @@ export function EditExpenseModal({
   onClose,
   onSuccess,
 }: EditExpenseModalProps) {
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [branchId, setBranchId] = useState(expense?.branch_id || branches[0]?.id || "");
-  const [category, setCategory] = useState<string>(expense?.category || "rent");
-  const [amount, setAmount] = useState<string>(expense?.amount ? String(expense.amount) : "");
-  const [expenseDate, setExpenseDate] = useState<string>(expense?.expense_date || getTodayIST());
-  const [paymentMethod, setPaymentMethod] = useState<string>(expense?.payment_method || "cash");
-  const [description, setDescription] = useState<string>(expense?.description || "");
-
-  // Update fields when target expense changes
-  if (expense && amount === "" && expense.amount) {
-    setAmount(String(expense.amount));
-    setCategory(expense.category);
-    setBranchId(expense.branch_id);
-    setExpenseDate(expense.expense_date);
-    setPaymentMethod(expense.payment_method);
-    setDescription(expense.description || "");
-  }
-
   if (!isOpen || !expense) return null;
-
-  async function handleUpdate(e: React.FormEvent) {
-    e.preventDefault();
-    if (!expense) return;
-
-    setError(null);
-    const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
-      setError("Please enter a valid expense amount greater than 0");
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const res = await updateExpenseAction({
-        gymId,
-        expenseId: expense.id,
-        branchId: branchId || expense.branch_id,
-        category: category as UpdateExpenseInput["category"],
-        amount: numAmount,
-        expenseDate,
-        paymentMethod: paymentMethod as UpdateExpenseInput["paymentMethod"],
-        description: description || null,
-      });
-
-      if (!res.success) {
-        setError(res.error || "Failed to update expense");
-        setLoading(false);
-        return;
-      }
-
-      setLoading(false);
-      onClose();
-      if (onSuccess) onSuccess();
-      router.refresh();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to update expense");
-      setLoading(false);
-    }
-  }
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-      <div className="bg-card text-card-foreground rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-border animate-in zoom-in-95 duration-150">
-        <div className="flex items-center justify-between pb-4 border-b border-border">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
-              <Edit2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-card-foreground">Edit Expense Record</h3>
-              <p className="text-xs font-mono text-muted-foreground">{formatVoucherId(expense.id)}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {error && (
-          <div className="mt-4 p-3 bg-rose-500/10 border border-rose-500/20 text-rose-600 rounded-xl text-xs font-medium">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleUpdate} className="mt-5 space-y-4">
-          {branches.length > 1 && (
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                Branch Location
-              </label>
-              <select
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
-                className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                Category
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer capitalize"
-              >
-                {EXPENSE_CATEGORIES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                Amount (₹)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                inputMode="decimal"
-                required
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-base text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-black tracking-tight transition-all"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                Payment Method
-              </label>
-              <select
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer"
-              >
-                {PAYMENT_METHODS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                Expense Date
-              </label>
-              <input
-                type="date"
-                required
-                value={expenseDate}
-                onChange={(e) => setExpenseDate(e.target.value)}
-                className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium cursor-pointer"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1.5">
-              Description / Payee Note (Optional)
-            </label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full p-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 transition-all font-medium"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-10 px-4 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="h-10 flex items-center gap-2 px-5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 active:scale-[0.98] cursor-pointer"
-            >
-              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Update Voucher
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <ExpenseFormDialog
+      gymId={gymId}
+      mode="edit"
+      branches={branches}
+      expense={expense}
+      isOpen={isOpen}
+      onClose={onClose}
+      onSuccess={onSuccess}
+    />
   );
 }
 
-// ==========================================
-// 4. DELETE EXPENSE CONFIRMATION MODAL
-// ==========================================
+// ============================================================================
+// 3. VIEW EXPENSE VOUCHER MODAL (05-E)
+// ============================================================================
+interface ViewExpenseModalProps {
+  expense: ExpenseItem | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onEdit?: (expense: ExpenseItem) => void;
+}
+
+export function ViewExpenseModal({
+  expense,
+  isOpen,
+  onClose,
+  onEdit,
+}: ViewExpenseModalProps) {
+  if (!isOpen || !expense) return null;
+
+  const voucherId = formatVoucherId(expense.id);
+  const branchName =
+    expense.branch_name || expense.branches?.name || "Main Branch";
+
+  return (
+    <ResponsiveMemberDialog
+      isOpen={isOpen}
+      onRequestClose={onClose}
+      title="Expense Voucher"
+      subtitle={voucherId}
+      icon={<Receipt className="w-5 h-5" />}
+      maxWidthClass="md:max-w-[480px]"
+      footer={
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer"
+          >
+            Close
+          </button>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = expense;
+                onClose();
+                onEdit(target);
+              }}
+              className="h-11 w-full sm:w-auto px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <Edit2 className="w-4 h-4" />
+              <span>Edit Voucher</span>
+            </button>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {/* Prominent Amount Hero Card */}
+        <div className="rounded-2xl bg-primary/8 border border-primary/20 p-5 text-center space-y-2">
+          <div className="text-3xl font-black tracking-tight text-foreground tabular-nums">
+            ₹
+            {Number(expense.amount).toLocaleString("en-IN", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
+          </div>
+          <div>
+            <span
+              className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${getCategoryBadgeClass(
+                expense.category
+              )}`}
+            >
+              {getCategoryLabel(expense.category)}
+            </span>
+          </div>
+        </div>
+
+        {/* Structured Detail Rows */}
+        <div className="rounded-2xl border border-border bg-card divide-y divide-border text-xs sm:text-sm">
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+              <Hash className="w-4 h-4 shrink-0" />
+              Voucher ID
+            </span>
+            <span className="font-mono font-bold text-foreground">
+              {voucherId}
+            </span>
+          </div>
+
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+              <Tag className="w-4 h-4 shrink-0" />
+              Category
+            </span>
+            <span className="font-semibold text-foreground">
+              {getCategoryLabel(expense.category)}
+            </span>
+          </div>
+
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+              <Calendar className="w-4 h-4 shrink-0" />
+              Expense Date
+            </span>
+            <span className="font-semibold text-foreground">
+              {formatDate(expense.expense_date)}
+            </span>
+          </div>
+
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+              <CreditCard className="w-4 h-4 shrink-0" />
+              Payment Method
+            </span>
+            <span className="font-semibold text-foreground">
+              {getPaymentMethodLabel(expense.payment_method)}
+            </span>
+          </div>
+
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+              <Building2 className="w-4 h-4 shrink-0" />
+              Branch
+            </span>
+            <span className="font-semibold text-foreground text-right truncate">
+              {branchName}
+            </span>
+          </div>
+        </div>
+
+        {/* Description / Notes */}
+        <div className="p-4 rounded-2xl border border-border bg-muted/30 space-y-1.5">
+          <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
+            <FileText className="w-3.5 h-3.5 text-muted-foreground" />
+            <span>Description / Notes</span>
+          </div>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed break-words">
+            {expense.description || "No description provided."}
+          </p>
+        </div>
+      </div>
+    </ResponsiveMemberDialog>
+  );
+}
+
+// ============================================================================
+// 4. DELETE EXPENSE CONFIRMATION MODAL (05-D)
+// ============================================================================
 interface DeleteExpenseModalProps {
   gymId: string;
   expense: ExpenseItem | null;
@@ -723,10 +905,32 @@ export function DeleteExpenseModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen || !expense) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, loading, onClose]);
+
+  if (!isOpen || !expense || typeof document === "undefined") return null;
+
+  const voucherId = formatVoucherId(expense.id);
+  const branchName =
+    expense.branch_name || expense.branches?.name || "Main Branch";
 
   async function handleDelete() {
-    if (!expense) return;
+    if (!expense || loading || !canDelete) return;
 
     setLoading(true);
     setError(null);
@@ -739,79 +943,203 @@ export function DeleteExpenseModal({
       });
 
       if (!res.success) {
-        setError(res.error || "Failed to delete expense record");
+        setError(res.error || "Failed to delete expense record.");
         setLoading(false);
         return;
       }
 
       setLoading(false);
       onClose();
-      if (onSuccess) onSuccess();
-      router.refresh();
+      onSuccess?.();
+      startTransition(() => router.refresh());
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to delete expense");
+      setError(
+        err instanceof Error ? err.message : "Failed to delete expense."
+      );
       setLoading(false);
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-      <div className="bg-card text-card-foreground rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-border animate-in zoom-in-95 duration-150 flex flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-600 flex items-center justify-center shrink-0">
-            <Trash2 className="w-5 h-5" />
+  return createPortal(
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="delete-expense-title"
+      aria-describedby="delete-expense-warning"
+      className="fixed inset-0 z-[85] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 animate-in fade-in duration-150"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) {
+          onClose();
+        }
+      }}
+    >
+      <div className="w-full sm:max-w-[440px] bg-card text-card-foreground rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-in zoom-in-95 duration-150">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-destructive/12 text-destructive border border-destructive/20 flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3
+                id="delete-expense-title"
+                className="text-base font-bold text-foreground truncate"
+              >
+                Delete Expense
+              </h3>
+              <p className="text-xs text-muted-foreground font-mono truncate">
+                Voucher {voucherId}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-base font-bold text-foreground">Delete Expense Voucher</h3>
-            <p className="text-xs font-mono text-muted-foreground">{formatVoucherId(expense.id)}</p>
-          </div>
-        </div>
-
-        {error && (
-          <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-600 rounded-xl text-xs font-medium">
-            {error}
-          </div>
-        )}
-
-        <div className="bg-muted/40 p-3.5 rounded-2xl border border-border text-xs space-y-1">
-          <div className="flex items-center justify-between font-bold text-foreground text-sm">
-            <span className="capitalize">{expense.category}</span>
-            <span className="text-rose-600">₹{Number(expense.amount).toFixed(2)}</span>
-          </div>
-          <div className="text-muted-foreground flex items-center gap-2">
-            <span>{expense.expense_date}</span>
-            <span>•</span>
-            <span className="uppercase">{expense.payment_method}</span>
-          </div>
-        </div>
-
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          {canDelete
-            ? "Are you sure you want to permanently delete this expense voucher? This will remove the transaction from the financial ledger and update all expense reports."
-            : "Only Gym Owners, Partners, and Managers have permission to delete recorded expense vouchers."}
-        </p>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
           <button
             type="button"
+            disabled={loading}
             onClick={onClose}
-            className="h-9 px-4 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
+            aria-label="Close delete confirmation"
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {error && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs font-medium flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Destructive Warning */}
+          <div
+            id="delete-expense-warning"
+            className="space-y-2"
+          >
+            <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                {canDelete
+                  ? "Are you sure you want to delete this expense?"
+                  : "Permission required to delete expenses"}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {canDelete
+                ? "This expense record will be permanently removed from your workspace and will update your expense totals. This action cannot be undone."
+                : "Only Gym Owners, Partners, and Managers have permission to delete recorded expense vouchers."}
+            </p>
+          </div>
+
+          {/* Expense Summary Rows */}
+          <div className="rounded-2xl border border-border bg-muted/30 divide-y divide-border text-xs">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="text-muted-foreground font-medium flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+                Category
+              </span>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-[11px] border ${getCategoryBadgeClass(
+                  expense.category
+                )}`}
+              >
+                {getCategoryLabel(expense.category)}
+              </span>
+            </div>
+
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="text-muted-foreground font-medium flex items-center gap-1.5">
+                <Receipt className="w-3.5 h-3.5 shrink-0" />
+                Amount
+              </span>
+              <span className="font-black text-foreground tabular-nums">
+                ₹
+                {Number(expense.amount).toLocaleString("en-IN", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </span>
+            </div>
+
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="text-muted-foreground font-medium flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                Payment Method
+              </span>
+              <span className="font-semibold text-foreground">
+                {getPaymentMethodLabel(expense.payment_method)}
+              </span>
+            </div>
+
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="text-muted-foreground font-medium flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                Expense Date
+              </span>
+              <span className="font-semibold text-foreground">
+                {formatDate(expense.expense_date)}
+              </span>
+            </div>
+
+            {(expense.branch_name || expense.branches?.name) && (
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-muted-foreground font-medium flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 shrink-0" />
+                  Branch
+                </span>
+                <span className="font-semibold text-foreground truncate">
+                  {branchName}
+                </span>
+              </div>
+            )}
+
+            {expense.description && (
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <span className="text-muted-foreground font-medium flex items-center gap-1.5 shrink-0">
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  Description
+                </span>
+                <span className="font-semibold text-foreground text-right truncate">
+                  {expense.description}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Sticky Safe-Area Footer (Cancel focused by default) */}
+        <div className="px-5 py-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-border bg-card flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            autoFocus
+            disabled={loading}
+            onClick={onClose}
+            className="sm:flex-1 h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
           {canDelete && (
             <button
               type="button"
-              onClick={handleDelete}
               disabled={loading}
-              className="h-9 px-4 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              onClick={handleDelete}
+              className="sm:flex-1 h-11 px-4 rounded-xl bg-destructive hover:bg-destructive/90 text-white text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
-              {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Trash2 className="w-4 h-4" />
+              )}
               <span>Confirm Delete</span>
             </button>
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

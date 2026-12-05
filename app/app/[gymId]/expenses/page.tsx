@@ -4,7 +4,7 @@ import { getCachedGymAuthContext } from "@/lib/auth/guard";
 import { hasCapability } from "@/lib/auth/capabilities";
 import { cookies } from "next/headers";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
-import { getTodayIST } from "@/lib/utils";
+import { getTodayIST, getISTDateString } from "@/lib/utils";
 import { ExpenseOverviewClient } from "@/components/expenses/expense-overview-client";
 import { type ExpenseItem } from "@/components/expenses/expense-modals";
 
@@ -38,10 +38,12 @@ export default async function ExpensesPage({ params, searchParams }: ExpensesPag
     requestedBranchId,
   });
 
-  // Fetch expenses filtered by branch context
+  // Fetch expenses filtered by branch context + gym created_at for historical coverage boundaries
   let expensesQuery = supabase
     .from("expenses")
-    .select("id, branch_id, category, amount, expense_date, payment_method, description, created_at, branches(name)")
+    .select(
+      "id, branch_id, category, amount, expense_date, payment_method, description, created_at, branches(name)"
+    )
     .eq("gym_id", gymId)
     .order("expense_date", { ascending: false })
     .order("created_at", { ascending: false });
@@ -52,9 +54,15 @@ export default async function ExpensesPage({ params, searchParams }: ExpensesPag
     expensesQuery = expensesQuery.in("branch_id", branchContext.effectiveBranchIds);
   }
 
-  const { data: expenses } = await expensesQuery;
+  const [{ data: expenses, error: expensesError }, { data: gymMeta }] = await Promise.all([
+    expensesQuery,
+    supabase.from("gyms").select("created_at").eq("id", gymId).maybeSingle(),
+  ]);
 
-  const branches = authContext.branches || [];
+  const branches =
+    authContext.accessibleBranches.length > 0
+      ? authContext.accessibleBranches
+      : authContext.branches || [];
   const rawExpenses = expenses || [];
 
   const formattedExpenses: ExpenseItem[] = rawExpenses.map((e) => {
@@ -76,16 +84,20 @@ export default async function ExpensesPage({ params, searchParams }: ExpensesPag
   const canManage = hasCapability(authContext.role, "expenses:manage");
   const canDelete = ["owner", "partner", "manager"].includes(authContext.role);
   const todayStr = getTodayIST();
+  const gymCreatedDate = gymMeta?.created_at ? getISTDateString(gymMeta.created_at) : null;
 
   return (
     <div className="max-w-7xl mx-auto">
       <ExpenseOverviewClient
         gymId={gymId}
         branches={branches.map((b) => ({ id: b.id, name: b.name }))}
+        selectedBranchId={branchContext.selectedBranchId}
         initialExpenses={formattedExpenses}
         canManage={canManage}
         canDelete={canDelete}
         todayStr={todayStr}
+        gymCreatedDate={gymCreatedDate}
+        queryError={expensesError?.message || null}
       />
     </div>
   );

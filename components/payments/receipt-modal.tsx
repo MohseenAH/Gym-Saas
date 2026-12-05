@@ -1,8 +1,31 @@
 "use client";
 
-import { useState } from "react";
-import { Receipt, X, Printer, Check, Dumbbell } from "lucide-react";
+import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
+import {
+  Receipt,
+  X,
+  ArrowLeft,
+  Printer,
+  Copy,
+  Check,
+  Dumbbell,
+  MapPin,
+  Phone,
+  Mail,
+  User,
+  Calendar,
+  CreditCard,
+  Hash,
+  Crown,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  RotateCcw,
+  FileText,
+} from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
+import { GymApraLogo } from "@/components/ui/gymapra-logo";
 import { formatDate, getISTDateString } from "@/lib/utils";
 
 export interface ReceiptData {
@@ -10,16 +33,32 @@ export interface ReceiptData {
   gymName: string;
   branchName: string;
   gymPhone?: string;
+  gymEmail?: string;
+  gymAddress?: string;
+  gymSlogan?: string;
+  gymLogoUrl?: string;
+  memberId?: string;
   memberName: string;
   memberPhone: string;
   memberEmail?: string;
+  memberAvatarUrl?: string;
   planName?: string;
+  membershipStartDate?: string;
+  membershipEndDate?: string;
   amount: number;
   paymentMethod: string;
   paymentStatus: string;
   paymentDate: string;
+  createdAt?: string;
+  utr?: string;
   notes?: string;
   outstandingDues?: number;
+  recordedByName?: string;
+  recordedByRole?: string;
+  recordedAt?: string;
+  verifiedByName?: string;
+  verifiedByRole?: string;
+  verifiedAt?: string;
 }
 
 interface ReceiptModalProps {
@@ -28,34 +67,208 @@ interface ReceiptModalProps {
   onClose: () => void;
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function formatMethodLabel(method: string): string {
+  switch (method) {
+    case "upi":
+      return "UPI";
+    case "cash":
+      return "Cash";
+    case "bank_transfer":
+      return "Bank Transfer";
+    case "card":
+      return "Card";
+    case "cheque":
+      return "Cheque";
+    default:
+      return "Other";
+  }
+}
+
+function formatRoleLabel(role?: string): string {
+  if (!role) return "Staff";
+  return role.charAt(0).toUpperCase() + role.slice(1).toLowerCase();
+}
+
+function formatISTDateTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  const datePart = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(d);
+  const timePart = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+  return `${datePart}, ${timePart}`;
+}
+
+function formatISTTimeOnly(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+}
+
+/**
+ * Strip internal rejection tags, storage/proof URLs, and raw UTR prefixes
+ * so internal staff/system metadata is never exposed on a member-facing receipt.
+ */
+function sanitizeReceiptRemarks(notes?: string | null): string | null {
+  if (!notes) return null;
+  let cleaned = notes
+    .replace(/\[REJECTED:[^\]]*\]/gi, "")
+    .replace(/https?:\/\/[^\s"',)]+/gi, "")
+    .trim();
+  // Remove trailing punctuation left after URL removal
+  cleaned = cleaned.replace(/^[-–—•:\s]+|[-–—•:\s]+$/g, "").trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
   const [copied, setCopied] = useState(false);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || typeof document === "undefined") return null;
+
+  const receiptNo = `#${receipt.id.slice(0, 8).toUpperCase()}`;
   const istDateStr = getISTDateString(receipt.paymentDate);
   const formattedDate = formatDate(receipt.paymentDate);
+  const paymentTimeStr = formatISTTimeOnly(receipt.createdAt);
+  const methodLabel = formatMethodLabel(receipt.paymentMethod);
+
+  const hasMembershipDates =
+    Boolean(receipt.membershipStartDate) && Boolean(receipt.membershipEndDate);
+  const membershipPeriodText = hasMembershipDates
+    ? `${formatDate(receipt.membershipStartDate)} – ${formatDate(
+        receipt.membershipEndDate
+      )}`
+    : null;
+
+  const sanitizedRemarks = sanitizeReceiptRemarks(receipt.notes);
+
+  const status = receipt.paymentStatus.toLowerCase();
+  const isConfirmed = status === "paid" || status === "partial";
+  const hasVerifierMetadata = Boolean(receipt.verifiedByName);
+  const hasRecorderMetadata = Boolean(receipt.recordedByName);
+
+  const statusBadge = (() => {
+    if (status === "paid") {
+      return {
+        label: hasVerifierMetadata ? "Paid & Verified" : "Paid",
+        className:
+          "bg-emerald-50 text-emerald-700 border-emerald-200",
+        icon: CheckCircle2,
+      };
+    }
+    if (status === "partial") {
+      return {
+        label: "Partial Payment",
+        className: "bg-amber-50 text-amber-700 border-amber-200",
+        icon: Clock,
+      };
+    }
+    if (status === "pending") {
+      return {
+        label: "Pending Verification",
+        className: "bg-amber-50 text-amber-700 border-amber-200",
+        icon: Clock,
+      };
+    }
+    if (status === "rejected") {
+      return {
+        label: "Rejected",
+        className: "bg-rose-50 text-rose-700 border-rose-200",
+        icon: XCircle,
+      };
+    }
+    if (status === "refunded") {
+      return {
+        label: "Refunded",
+        className: "bg-slate-100 text-slate-700 border-slate-200",
+        icon: RotateCcw,
+      };
+    }
+    return {
+      label: receipt.paymentStatus,
+      className: "bg-slate-100 text-slate-700 border-slate-200",
+      icon: Clock,
+    };
+  })();
+
+  const StatusIcon = statusBadge.icon;
+
+  const amountHeading =
+    status === "pending"
+      ? "Submitted Amount"
+      : status === "rejected"
+      ? "Declined Amount"
+      : status === "refunded"
+      ? "Refunded Amount"
+      : "Total Amount Paid";
 
   const cleanPhone = receipt.memberPhone.replace(/\D/g, "");
   const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-  const duesText =
-    receipt.outstandingDues !== undefined && receipt.outstandingDues > 0
-      ? `Remaining Dues: ₹${receipt.outstandingDues.toLocaleString("en-IN", { minimumFractionDigits: 2 })}\n`
-      : "Remaining Dues: ₹0.00 (Cleared)\n";
+  const duesWaLine =
+    receipt.outstandingDues !== undefined && receipt.outstandingDues !== null
+      ? receipt.outstandingDues > 0
+        ? `Remaining Balance: ₹${receipt.outstandingDues.toLocaleString("en-IN", {
+            minimumFractionDigits: 2,
+          })}\n`
+        : "Remaining Balance: ₹0.00 (Cleared)\n"
+      : "";
 
   const waShareUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
     `🧾 *${receipt.gymName} — Official Payment Receipt*\n\n` +
-      `Receipt No: #${receipt.id.slice(0, 8).toUpperCase()}\n` +
-      `Date: ${formattedDate} (${istDateStr})\n` +
+      `Receipt No: ${receiptNo}\n` +
+      `Date: ${formattedDate}${paymentTimeStr ? `, ${paymentTimeStr}` : ""} (${istDateStr})\n` +
       `Member: ${receipt.memberName}\n` +
       `Phone: ${receipt.memberPhone}\n` +
       `Branch: ${receipt.branchName}\n` +
       `Item: ${receipt.planName || "Membership Fee"}\n` +
-      `Amount Paid: ₹${receipt.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}\n` +
-      `Payment Mode: ${receipt.paymentMethod.toUpperCase()}\n` +
-      `Status: ${receipt.paymentStatus.toUpperCase()}\n` +
-      duesText +
-      `\nThank you for choosing ${receipt.gymName}! 💪`
+      (membershipPeriodText ? `Period: ${membershipPeriodText}\n` : "") +
+      `${amountHeading}: ₹${receipt.amount.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+      })}\n` +
+      `Payment Mode: ${methodLabel}\n` +
+      (receipt.utr ? `UTR / Ref: ${receipt.utr}\n` : "") +
+      `Status: ${statusBadge.label}\n` +
+      duesWaLine +
+      `\nThank you for choosing ${receipt.gymName}!`
   )}`;
 
   function handlePrint() {
@@ -64,152 +277,480 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
 
   function handleCopyDetails() {
     const text =
-      `Receipt #${receipt.id.slice(0, 8).toUpperCase()}\n` +
+      `Receipt ${receiptNo}\n` +
       `Gym: ${receipt.gymName} (${receipt.branchName})\n` +
       `Member: ${receipt.memberName} (${receipt.memberPhone})\n` +
-      `Amount: ₹${receipt.amount} (${receipt.paymentMethod.toUpperCase()})\n` +
-      `Date: ${formattedDate} (${istDateStr})\n` +
-      `Status: ${receipt.paymentStatus.toUpperCase()}` +
-      (receipt.outstandingDues !== undefined ? `\nRemaining Dues: ₹${receipt.outstandingDues}` : "");
+      `Item: ${receipt.planName || "Gym Membership Subscription"}\n` +
+      (membershipPeriodText ? `Period: ${membershipPeriodText}\n` : "") +
+      `${amountHeading}: ₹${receipt.amount.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+      })} (${methodLabel})\n` +
+      (receipt.utr ? `UTR / Ref: ${receipt.utr}\n` : "") +
+      `Date: ${formattedDate}${paymentTimeStr ? `, ${paymentTimeStr}` : ""} (${istDateStr})\n` +
+      `Status: ${statusBadge.label}` +
+      (receipt.outstandingDues !== undefined && receipt.outstandingDues !== null
+        ? `\nRemaining Balance: ₹${receipt.outstandingDues.toLocaleString(
+            "en-IN",
+            { minimumFractionDigits: 2 }
+          )}`
+        : "");
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-card text-card-foreground rounded-3xl max-w-md w-full shadow-2xl border border-border overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        {/* Modal Controls (Hidden in Print) */}
-        <div className="flex items-center justify-between p-4 bg-muted/30 border-b border-border print:hidden">
-          <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-            <Receipt className="w-4 h-4 text-primary" />
-            Official Payment Receipt
+  const verifiedAtText = formatISTDateTime(receipt.verifiedAt);
+  const recordedAtText = formatISTDateTime(receipt.recordedAt);
+
+  return createPortal(
+    <div
+      data-receipt-portal="true"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="payment-receipt-modal-title"
+      className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4 animate-in fade-in duration-150 print:static print:bg-white print:p-0 print:block"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[94vh] sm:max-w-[620px] bg-background sm:bg-card text-foreground sm:border sm:border-border sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden print:h-auto print:max-h-none print:max-w-none print:border-0 print:shadow-none print:rounded-none print:bg-white">
+        {/* Mobile Sticky Application Header */}
+        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card/95 backdrop-blur-sm shrink-0 print:hidden">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back"
+            className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="text-center min-w-0">
+            <h2 className="text-base font-bold text-foreground truncate">
+              Payment Receipt
+            </h2>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-bold shadow-xs transition-colors"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Print
-            </button>
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <div className="w-10" aria-hidden="true" />
         </div>
 
-        {/* Printable Receipt Paper */}
-        <div id="printable-receipt" className="p-6 text-card-foreground bg-card print:bg-white print:text-black space-y-5">
-          {/* Gym Header */}
-          <div className="text-center pb-4 border-b border-dashed border-border print:border-slate-300">
-            <div className="w-11 h-11 mx-auto rounded-2xl bg-primary text-primary-foreground flex items-center justify-center mb-2 shadow-xs">
-              <Dumbbell className="w-5 h-5" />
+        {/* Desktop Application Header */}
+        <div className="hidden sm:flex items-center justify-between px-6 py-4 border-b border-border bg-card shrink-0 print:hidden">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-primary/12 text-primary border border-primary/20 flex items-center justify-center shrink-0">
+              <Receipt className="w-5 h-5" />
             </div>
-            <h2 className="text-lg font-black text-foreground print:text-black tracking-tight">
-              {receipt.gymName}
-            </h2>
-            <p className="text-xs text-muted-foreground print:text-slate-600 font-medium">
-              {receipt.branchName} {receipt.gymPhone ? `• Ph: ${receipt.gymPhone}` : ""}
-            </p>
-            <div className="mt-2 inline-block px-3 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-bold uppercase tracking-wider">
-              {receipt.paymentStatus === "paid" ? "Payment Received" : `${receipt.paymentStatus} Payment`}
+            <div className="min-w-0">
+              <h2
+                id="payment-receipt-modal-title"
+                className="text-base font-bold text-foreground truncate"
+              >
+                Payment Receipt
+              </h2>
+              <p className="text-xs text-muted-foreground truncate">
+                Receipt for the recorded payment.
+              </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Payment Receipt"
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
-          {/* Receipt Metadata */}
-          <div className="grid grid-cols-2 text-xs gap-3">
-            <div>
-              <div className="text-[10px] font-semibold text-muted-foreground uppercase">Receipt No.</div>
-              <div className="font-mono font-bold text-foreground print:text-black">
-                #{receipt.id.slice(0, 8).toUpperCase()}
+        {/* Scrollable Document Viewport */}
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 bg-muted/35 print:bg-white print:p-0 print:overflow-visible">
+          {/* Professional White Business Document Surface */}
+          <div
+            id="printable-receipt"
+            className="bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4 sm:space-y-5 print:border-0 print:shadow-none print:rounded-none print:p-2"
+          >
+            {/* A & B: Gym Branding + Receipt Identification */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-slate-200">
+              {/* Gym Branding */}
+              <div className="flex flex-col items-center sm:items-start text-center sm:text-left min-w-0 flex-1">
+                <div className="flex items-center gap-3 max-w-full">
+                  {receipt.gymLogoUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={receipt.gymLogoUrl}
+                      alt={receipt.gymName}
+                      className="h-11 w-auto max-w-[140px] object-contain shrink-0"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black text-sm shrink-0">
+                      {receipt.gymName ? (
+                        getInitials(receipt.gymName)
+                      ) : (
+                        <Dumbbell className="w-5 h-5" />
+                      )}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight break-words">
+                      {receipt.gymName}
+                    </h3>
+                    {receipt.gymSlogan && (
+                      <p className="text-[11px] italic text-slate-500 mt-0.5 break-words">
+                        {receipt.gymSlogan}
+                      </p>
+                    )}
+                    <p className="text-xs font-semibold text-slate-600">
+                      {receipt.branchName}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Business Contact Details (only if available) */}
+                {(receipt.gymAddress || receipt.gymPhone || receipt.gymEmail) && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                    {receipt.gymAddress && (
+                      <span className="inline-flex items-center gap-1 break-words">
+                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{receipt.gymAddress}</span>
+                      </span>
+                    )}
+                    {receipt.gymPhone && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{receipt.gymPhone}</span>
+                      </span>
+                    )}
+                    {receipt.gymEmail && (
+                      <span className="inline-flex items-center gap-1 break-all">
+                        <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{receipt.gymEmail}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Receipt Identification */}
+              <div className="flex flex-col items-center sm:items-end text-center sm:text-right shrink-0">
+                <span className="inline-block px-3 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-black tracking-wider text-slate-800 uppercase">
+                  PAYMENT RECEIPT
+                </span>
+                <div className="mt-1.5 text-xs text-slate-600 font-medium">
+                  Receipt No.{" "}
+                  <span className="font-mono font-bold text-slate-900">
+                    {receiptNo}
+                  </span>
+                </div>
+                <div
+                  className={`mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${statusBadge.className}`}
+                >
+                  <StatusIcon className="w-3 h-3 shrink-0" />
+                  <span>{statusBadge.label}</span>
+                </div>
               </div>
             </div>
-            <div className="text-right">
-              <div className="text-[10px] font-semibold text-muted-foreground uppercase">Payment Date (IST)</div>
-              <div className="font-bold text-foreground print:text-black">{formattedDate}</div>
-              <div className="text-[10px] text-muted-foreground font-mono">{istDateStr}</div>
-            </div>
-          </div>
 
-          {/* Member Details */}
-          <div className="p-3.5 bg-muted/40 print:bg-slate-50 rounded-2xl border border-border print:border-slate-200 text-xs">
-            <div className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">Billed To</div>
-            <div className="font-bold text-foreground print:text-black">{receipt.memberName}</div>
-            <div className="text-muted-foreground print:text-slate-700 font-medium">{receipt.memberPhone}</div>
-            <div className="text-muted-foreground text-[11px] mt-0.5">Branch: {receipt.branchName}</div>
-            {receipt.memberEmail && <div className="text-muted-foreground">{receipt.memberEmail}</div>}
-          </div>
+            {/* C & E: Member Info + Transaction Metadata */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* C. Received From */}
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 min-w-0">
+                {receipt.memberAvatarUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={receipt.memberAvatarUrl}
+                    alt={receipt.memberName}
+                    className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-slate-200/80 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
+                    {receipt.memberName ? (
+                      getInitials(receipt.memberName)
+                    ) : (
+                      <User className="w-4 h-4" />
+                    )}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Received From
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 break-words">
+                    {receipt.memberName}
+                  </div>
+                  {receipt.memberId && (
+                    <div className="text-[11px] font-mono text-slate-600">
+                      Member ID: #{receipt.memberId.slice(0, 8).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="text-xs text-slate-600 flex items-center gap-1">
+                    <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span>{receipt.memberPhone}</span>
+                  </div>
+                  {receipt.memberEmail && (
+                    <div className="text-[11px] text-slate-500 break-all">
+                      {receipt.memberEmail}
+                    </div>
+                  )}
+                </div>
+              </div>
 
-          {/* Itemized Line */}
-          <div className="border-t border-b border-border print:border-slate-200 py-3 text-xs space-y-2">
-            <div className="flex items-center justify-between font-bold text-foreground print:text-black">
-              <span>{receipt.planName || "Gym Membership Subscription"}</span>
-              <span>₹{receipt.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
-            </div>
-            {receipt.notes && (
-              <p className="text-[11px] text-muted-foreground print:text-slate-600 italic">{receipt.notes}</p>
-            )}
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border print:border-slate-100">
-              <span>Payment Mode</span>
-              <span className="uppercase font-semibold text-foreground print:text-black">
-                {receipt.paymentMethod}
-              </span>
-            </div>
-          </div>
+              {/* E. Transaction Metadata */}
+              <div className="space-y-2 text-xs justify-center flex flex-col">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium shrink-0">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    {paymentTimeStr ? "Payment Date & Time" : "Payment Date"}
+                  </span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {formattedDate}
+                    {paymentTimeStr ? `, ${paymentTimeStr}` : ""}
+                  </span>
+                </div>
 
-          {/* Total & Outstanding Box */}
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-base font-black text-foreground print:text-black">
-              <span>Amount Paid</span>
-              <span className="text-emerald-500 font-black">
-                ₹{receipt.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-              </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium shrink-0">
+                    <CreditCard className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    Payment Method
+                  </span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {methodLabel}
+                  </span>
+                </div>
+
+                {receipt.utr && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium shrink-0">
+                      <Hash className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      Transaction Ref (UTR)
+                    </span>
+                    <span className="font-mono font-bold text-slate-900 text-right break-all">
+                      {receipt.utr}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
-            {receipt.outstandingDues !== undefined && (
-              <div
-                className={`flex items-center justify-between text-xs font-bold ${
-                  receipt.outstandingDues > 0 ? "text-amber-500" : "text-emerald-500"
-                }`}
-              >
-                <span>Remaining Dues</span>
-                <span>
-                  {receipt.outstandingDues > 0
-                    ? `₹${receipt.outstandingDues.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
-                    : "₹0.00 (Cleared)"}
+
+            {/* D. Membership Details */}
+            <div className="rounded-xl border border-slate-200 overflow-hidden">
+              <div className="px-3.5 py-2 bg-slate-100/90 border-b border-slate-200 flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Crown className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <span>Membership Details</span>
+              </div>
+
+              <div className="p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Plan / Membership
+                  </div>
+                  <div className="font-bold text-slate-900 mt-0.5 break-words">
+                    {receipt.planName || "Gym Membership Subscription"}
+                  </div>
+                </div>
+
+                {membershipPeriodText && (
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      Membership Period
+                    </div>
+                    <div className="font-semibold text-slate-800 mt-0.5 inline-flex items-center gap-1">
+                      <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>{membershipPeriodText}</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="sm:text-right min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Amount
+                  </div>
+                  <div className="font-bold text-slate-900 mt-0.5 tabular-nums">
+                    ₹
+                    {receipt.amount.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* E. Total & Remaining Balance */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm sm:text-base font-black text-slate-900">
+                  {amountHeading}
+                </span>
+                <span
+                  className={`text-lg sm:text-xl font-black tabular-nums ${
+                    isConfirmed
+                      ? "text-emerald-700"
+                      : status === "rejected"
+                      ? "text-rose-700"
+                      : status === "pending"
+                      ? "text-amber-700"
+                      : "text-slate-900"
+                  }`}
+                >
+                  ₹
+                  {receipt.amount.toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                  })}
                 </span>
               </div>
-            )}
-          </div>
 
-          {/* Footer Note */}
-          <div className="text-center pt-3 border-t border-dashed border-border print:border-slate-300 text-[10px] text-muted-foreground">
-            Computer-generated gym receipt &bull; Thank you for training at {receipt.gymName}!
+              {receipt.outstandingDues !== undefined &&
+                receipt.outstandingDues !== null && (
+                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-600">Remaining Balance</span>
+                    <span
+                      className={
+                        receipt.outstandingDues > 0
+                          ? "text-amber-700 tabular-nums"
+                          : "text-emerald-700 tabular-nums"
+                      }
+                    >
+                      ₹
+                      {receipt.outstandingDues.toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                )}
+            </div>
+
+            {/* Remarks (Sanitized) */}
+            {sanitizedRemarks && (
+              <div className="p-3 rounded-xl border border-slate-200 bg-white flex items-start gap-2.5 text-xs">
+                <FileText className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Remarks
+                  </div>
+                  <p className="text-slate-700 mt-0.5 break-words">
+                    {sanitizedRemarks}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* F. Payment Recording / Verification Attribution (only when real metadata exists) */}
+            {hasVerifierMetadata ? (
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="font-semibold text-slate-700">
+                    Verified by
+                  </span>
+                  <span className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-[10px] shrink-0">
+                    {getInitials(receipt.verifiedByName!)}
+                  </span>
+                  <span className="font-bold text-slate-900 truncate">
+                    {receipt.verifiedByName}
+                  </span>
+                  {receipt.verifiedByRole && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-700 shrink-0">
+                      {formatRoleLabel(receipt.verifiedByRole)}
+                    </span>
+                  )}
+                </div>
+                {verifiedAtText && (
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 shrink-0">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>Verified on {verifiedAtText}</span>
+                  </div>
+                )}
+              </div>
+            ) : hasRecorderMetadata ? (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 text-slate-600 shrink-0" />
+                  <span className="font-semibold text-slate-700">
+                    Recorded by
+                  </span>
+                  <span className="w-6 h-6 rounded-full bg-slate-200 text-slate-800 flex items-center justify-center font-bold text-[10px] shrink-0">
+                    {getInitials(receipt.recordedByName!)}
+                  </span>
+                  <span className="font-bold text-slate-900 truncate">
+                    {receipt.recordedByName}
+                  </span>
+                  {receipt.recordedByRole && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-700 shrink-0">
+                      {formatRoleLabel(receipt.recordedByRole)}
+                    </span>
+                  )}
+                </div>
+                {recordedAtText && (
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 shrink-0">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>Recorded on {recordedAtText}</span>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {/* G. Thank-You & Permanent Official GymApra Co-Branding */}
+            <div className="pt-3 border-t border-dashed border-slate-300 text-center space-y-2.5">
+              <div>
+                <p className="text-xs font-bold italic text-slate-800">
+                  Thank you for being a part of our fitness community.
+                </p>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  This is a computer-generated payment receipt.
+                </p>
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-500">
+                <span>Powered by</span>
+                <GymApraLogo variant="dark" size="xs" />
+                <span className="hidden sm:inline text-slate-300">|</span>
+                <span className="text-[10px] sm:text-[11px] font-medium text-slate-500">
+                  Gym Management Platform
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Modal Sharing Actions (Hidden in Print) */}
-        <div className="p-4 bg-muted/30 border-t border-border flex items-center gap-2 print:hidden">
+        {/* H. Safe-Area-Aware Sticky Action Footer (Outside Printable Area) */}
+        <div className="shrink-0 border-t border-border bg-card/95 backdrop-blur-sm px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 grid grid-cols-3 gap-2 sm:gap-3 print:hidden">
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="h-11 px-2.5 sm:px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Printer className="w-4 h-4 shrink-0" />
+            <span className="truncate">Print</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyDetails}
+            className="h-11 px-2.5 sm:px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            {copied ? (
+              <Check className="w-4 h-4 text-emerald-500 shrink-0" />
+            ) : (
+              <Copy className="w-4 h-4 shrink-0" />
+            )}
+            <span className="hidden sm:inline">
+              {copied ? "Copied" : "Copy Details"}
+            </span>
+            <span className="sm:hidden">{copied ? "Copied" : "Copy"}</span>
+          </button>
+
           <a
             href={waShareUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="h-11 flex-1 inline-flex items-center justify-center gap-2 px-3 bg-[#25D366] hover:bg-[#20bd5a] text-white rounded-xl text-xs font-bold transition-colors shadow-xs"
+            className="h-11 px-2.5 sm:px-4 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            <WhatsAppIcon className="w-4 h-4 shrink-0" />
-            Send on WhatsApp
+            <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
+            <span className="hidden sm:inline truncate">Share via WhatsApp</span>
+            <span className="sm:hidden">Share</span>
           </a>
-          <button
-            onClick={handleCopyDetails}
-            className="h-11 px-4 bg-card border border-border hover:bg-muted text-foreground rounded-xl text-xs font-semibold transition-colors"
-          >
-            {copied ? <Check className="w-4 h-4 text-emerald-500" /> : "Copy"}
-          </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

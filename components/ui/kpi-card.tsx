@@ -14,6 +14,7 @@ interface KpiCardProps {
   href?: string;
   title?: string;
   compact?: boolean;
+  expenseCompact?: boolean;
   horizontal?: boolean;
   horizontalMobile?: boolean;
   hideChevron?: boolean;
@@ -92,6 +93,7 @@ export function KpiCard({
   href,
   title,
   compact = false,
+  expenseCompact = false,
   horizontal = false,
   horizontalMobile = false,
   hideChevron = false,
@@ -101,6 +103,66 @@ export function KpiCard({
   const styles = VARIANT_STYLES[variant];
   const isInteractive = Boolean(href || onClick);
   const showChevron = isInteractive && !hideChevron;
+
+  if (expenseCompact) {
+    const neutralCard = `group rounded-2xl border border-border bg-card px-3 py-2.5 sm:px-4 sm:py-3 min-h-[68px] sm:min-h-[76px] shadow-2xs transition-colors flex items-center gap-2.5 sm:gap-3 min-w-0 text-left ${
+      isInteractive ? "hover:border-primary/40 cursor-pointer" : ""
+    } ${active ? "ring-2 ring-primary/35 border-primary/60" : ""}`;
+
+    const compactBody = (
+      <>
+        <div
+          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center shrink-0 ${styles.icon}`}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-muted-foreground leading-tight truncate">
+              {label}
+            </span>
+            {trend}
+          </div>
+          <div className="mt-0.5 flex items-baseline justify-between gap-2 min-w-0">
+            <span className="text-base sm:text-xl font-extrabold text-foreground tabular-nums tracking-tight leading-tight truncate">
+              {value}
+            </span>
+            {subtext && (
+              <span className="text-[11px] text-muted-foreground leading-tight truncate shrink-0 max-w-[50%]">
+                {subtext}
+              </span>
+            )}
+          </div>
+        </div>
+      </>
+    );
+
+    if (href) {
+      return (
+        <Link href={href} title={title} className={`${neutralCard} ${styles.focus}`}>
+          {compactBody}
+        </Link>
+      );
+    }
+    if (onClick) {
+      return (
+        <button
+          type="button"
+          onClick={onClick}
+          title={title}
+          aria-pressed={active}
+          className={`w-full ${neutralCard} ${styles.focus}`}
+        >
+          {compactBody}
+        </button>
+      );
+    }
+    return (
+      <div title={title} className={neutralCard}>
+        {compactBody}
+      </div>
+    );
+  }
 
   const content = horizontal ? (
     <>

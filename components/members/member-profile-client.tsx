@@ -3,13 +3,28 @@
 import { useState, startTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
+  BarChart3,
   Calendar,
+  Dumbbell,
   FileText,
   IndianRupee,
   Clock,
+  MapPin,
+  Moon,
+  Sun,
+  Sunrise,
   X,
   Loader2,
 } from "lucide-react";
+import {
+  computeRecentWorkoutCounts,
+  computeUsualVisitPeriod,
+  formatAttendanceTimeIST,
+  formatCheckInMethod,
+  formatRelativeVisitDateIST,
+  getVisitPeriodIST,
+  type VisitPeriod,
+} from "@/lib/attendance-utils";
 import { EditMemberModal } from "@/components/members/edit-member-modal";
 import {
   RenewMembershipModal,
@@ -215,6 +230,7 @@ export function MemberProfileClient({
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [copiedDetails, setCopiedDetails] = useState(false);
+  const [attendancePeriodFilter, setAttendancePeriodFilter] = useState<"all" | VisitPeriod>("all");
 
   // Check-in quick action state
   const [checkInLoading, setCheckInLoading] = useState(false);
@@ -253,6 +269,24 @@ export function MemberProfileClient({
   const confirmedPayments = payments.filter(
     (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
   );
+
+  // Attendance insights derived strictly from loaded recent visits (max 50 rows)
+  const usualVisitSummary = computeUsualVisitPeriod(
+    attendance.map((att) => att.checkInTime)
+  );
+  const recentWorkoutCounts = computeRecentWorkoutCounts(
+    attendance.map((att) => att.checkInDate),
+    todayStr
+  );
+  const lastVisitLabel = attendance[0]?.checkInDate
+    ? formatRelativeVisitDateIST(attendance[0].checkInDate, todayStr)
+    : "No visits yet";
+  const filteredAttendance =
+    attendancePeriodFilter === "all"
+      ? attendance
+      : attendance.filter(
+          (att) => getVisitPeriodIST(att.checkInTime) === attendancePeriodFilter
+        );
 
   // Real chronological activity events
   const activityEvents: ActivityEvent[] = [
@@ -855,97 +889,225 @@ export function MemberProfileClient({
         </div>
       )}
 
-      {/* TAB: ATTENDANCE */}
+      {/* TAB: ATTENDANCE (04-E) */}
       {activeTab === "attendance" && (
-        <div className="bg-card rounded-3xl border border-border shadow-xs overflow-hidden text-card-foreground">
-          <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between">
-            <div className="text-sm font-bold text-foreground">
-              Workout & Visit History
-            </div>
-            <div className="text-xs text-muted-foreground font-medium">
-              {attendance.length} check-ins
-            </div>
-          </div>
-          <div className="md:hidden divide-y divide-border">
-            {attendance.length === 0 ? (
-              <div className="p-6 text-center text-xs text-muted-foreground">
-                No check-ins recorded yet for this member.
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Left Insights Column */}
+          <div className="lg:col-span-4 space-y-4">
+            {/* Usual Visit Period */}
+            <section className="bg-card rounded-2xl border border-border shadow-xs p-4 sm:p-5 text-card-foreground space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                <BarChart3 className="w-4 h-4 text-primary" />
+                <span>Usual visit period</span>
               </div>
-            ) : (
-              attendance.map((att) => (
-                <div key={att.id} className="p-3.5 space-y-1 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-foreground">
-                      {formatDate(att.checkInDate)}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-semibold text-[11px] border border-border">
-                      {att.checkInMethod.replace("_", " ")}
-                    </span>
+
+              {usualVisitSummary.status === "dominant" && usualVisitSummary.period ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-xl font-extrabold text-primary">
+                      {usualVisitSummary.period}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {usualVisitSummary.timeWindow}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground/85">
+                      Based on {usualVisitSummary.dominantCount} of{" "}
+                      {usualVisitSummary.totalCount} recent visits
+                    </p>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                    <span>
-                      {new Date(att.checkInTime).toLocaleTimeString("en-IN", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                    <span className="truncate">
-                      {att.branchName || member.branchName}
-                    </span>
+                  <div className="w-12 h-12 rounded-2xl bg-primary/12 border border-primary/25 text-primary flex items-center justify-center shrink-0">
+                    {usualVisitSummary.period === "Morning" ? (
+                      <Sunrise className="w-6 h-6" />
+                    ) : usualVisitSummary.period === "Afternoon" ? (
+                      <Sun className="w-6 h-6" />
+                    ) : (
+                      <Moon className="w-6 h-6" />
+                    )}
                   </div>
                 </div>
-              ))
-            )}
+              ) : (
+                <div className="space-y-1">
+                  <p className="text-base font-bold text-foreground">
+                    {usualVisitSummary.status === "tied"
+                      ? "Varied Schedule"
+                      : usualVisitSummary.status === "insufficient"
+                      ? "Collecting Pattern"
+                      : "No Visits Yet"}
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {usualVisitSummary.status === "tied"
+                      ? `Equal visits across multiple periods (based on ${usualVisitSummary.totalCount} recent visits).`
+                      : usualVisitSummary.status === "insufficient"
+                      ? "Based on 1 recent visit — pattern appears after 2+ visits."
+                      : "Usual visit period will appear once workouts are recorded."}
+                  </p>
+                </div>
+              )}
+            </section>
+
+            {/* Recent Workouts & Attendance Summary */}
+            <section className="bg-card rounded-2xl border border-border shadow-xs p-4 sm:p-5 text-card-foreground space-y-3.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                <Dumbbell className="w-4 h-4 text-primary" />
+                <span>Recent workouts</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 pb-3 border-b border-border/80">
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">This Month</p>
+                  <p className="text-sm font-extrabold text-foreground mt-0.5 tabular-nums">
+                    {currentMonthAttendance}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">Total Recorded</p>
+                  <p className="text-sm font-extrabold text-foreground mt-0.5 tabular-nums">
+                    {totalWorkouts}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">Last Visit</p>
+                  <p className="text-xs sm:text-sm font-bold text-foreground mt-0.5 truncate">
+                    {lastVisitLabel}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <Calendar className="w-3.5 h-3.5" />
+                    This week
+                  </span>
+                  <span className="font-bold text-primary tabular-nums">
+                    {recentWorkoutCounts.thisWeek}{" "}
+                    {recentWorkoutCounts.thisWeek === 1 ? "visit" : "visits"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <Calendar className="w-3.5 h-3.5" />
+                    Last 7 days
+                  </span>
+                  <span className="font-bold text-primary tabular-nums">
+                    {recentWorkoutCounts.last7Days}{" "}
+                    {recentWorkoutCounts.last7Days === 1 ? "visit" : "visits"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <Calendar className="w-3.5 h-3.5" />
+                    Last 30 days
+                  </span>
+                  <span className="font-bold text-primary tabular-nums">
+                    {recentWorkoutCounts.last30Days}{" "}
+                    {recentWorkoutCounts.last30Days === 1 ? "visit" : "visits"}
+                  </span>
+                </div>
+              </div>
+            </section>
           </div>
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/40 text-muted-foreground font-bold border-b border-border uppercase tracking-wider text-[10px]">
-                <tr>
-                  <th className="p-4 pl-5">Visit Date</th>
-                  <th className="p-4">Check-in Time</th>
-                  <th className="p-4">Check-in Method</th>
-                  <th className="p-4 pr-5">Branch</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border text-foreground">
-                {attendance.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="p-8 text-center text-muted-foreground"
-                    >
-                      No check-ins recorded yet for this member.
-                    </td>
-                  </tr>
-                ) : (
-                  attendance.map((att) => (
-                    <tr
+
+          {/* Right History Column */}
+          <section className="lg:col-span-8 bg-card rounded-2xl border border-border shadow-xs overflow-hidden text-card-foreground">
+            <div className="p-4 sm:p-5 border-b border-border flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Calendar className="w-4 h-4 text-primary shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">
+                    Attendance History
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    {filteredAttendance.length} of {attendance.length}
+                    {attendance.length >= 50 ? " recent" : ""} recorded visits
+                  </p>
+                </div>
+              </div>
+
+              <select
+                value={attendancePeriodFilter}
+                onChange={(e) =>
+                  setAttendancePeriodFilter(e.target.value as "all" | VisitPeriod)
+                }
+                aria-label="Filter visits by time of day"
+                className="h-9 px-3 rounded-xl border border-border bg-muted/40 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                <option value="all">All Time</option>
+                <option value="Morning">Morning</option>
+                <option value="Afternoon">Afternoon</option>
+                <option value="Evening">Evening</option>
+              </select>
+            </div>
+
+            {filteredAttendance.length === 0 ? (
+              <div className="p-8 text-center text-xs text-muted-foreground">
+                {attendance.length === 0
+                  ? "No check-ins recorded yet for this member."
+                  : "No visits match the selected time-of-day filter."}
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {filteredAttendance.map((att) => {
+                  const period = getVisitPeriodIST(att.checkInTime);
+                  const methodLabel = formatCheckInMethod(att.checkInMethod);
+
+                  return (
+                    <div
                       key={att.id}
-                      className="hover:bg-muted/30 transition-colors"
+                      className="p-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-3 hover:bg-muted/25 transition-colors"
                     >
-                      <td className="p-4 pl-5 font-bold text-foreground">
-                        {formatDate(att.checkInDate)}
-                      </td>
-                      <td className="p-4 font-medium text-muted-foreground">
-                        {new Date(att.checkInTime).toLocaleTimeString("en-IN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </td>
-                      <td className="p-4">
-                        <span className="px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground font-semibold text-[11px] border border-border">
-                          {att.checkInMethod.replace("_", " ")}
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-xl bg-muted/60 border border-border text-primary flex items-center justify-center shrink-0">
+                          {period === "Morning" ? (
+                            <Sunrise className="w-4 h-4" />
+                          ) : period === "Afternoon" ? (
+                            <Sun className="w-4 h-4" />
+                          ) : (
+                            <Moon className="w-4 h-4" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="text-sm font-bold text-foreground truncate">
+                            {formatRelativeVisitDateIST(att.checkInDate, todayStr)}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                            <span className="font-medium tabular-nums text-foreground/85">
+                              {formatAttendanceTimeIST(att.checkInTime)}
+                            </span>
+                            <span aria-hidden="true">•</span>
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              {att.branchName || member.branchName}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
+                        {period && (
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              period === "Morning"
+                                ? "bg-amber-500/12 text-amber-700 [.dark_&]:text-amber-300 border-amber-500/25"
+                                : period === "Afternoon"
+                                ? "bg-orange-500/12 text-orange-700 [.dark_&]:text-orange-300 border-orange-500/25"
+                                : "bg-indigo-500/12 text-indigo-700 [.dark_&]:text-indigo-300 border-indigo-500/25"
+                            }`}
+                          >
+                            {period}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-semibold text-[11px] border border-border">
+                          {methodLabel}
                         </span>
-                      </td>
-                      <td className="p-4 pr-5 text-muted-foreground font-medium">
-                        {att.branchName || member.branchName}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       )}
 

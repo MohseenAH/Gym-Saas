@@ -10,23 +10,41 @@ interface PortalPaymentItem {
   paymentMethod: string;
   paymentStatus: string;
   paymentDate: string;
+  createdAt?: string;
+  utr?: string;
+  planName?: string;
+  membershipStartDate?: string;
+  membershipEndDate?: string;
+  outstandingDues?: number;
   notes?: string | null;
 }
 
 interface PortalPaymentsClientProps {
   gymName: string;
+  gymPhone?: string;
+  gymEmail?: string;
+  gymAddress?: string;
   branchName: string;
+  memberId?: string;
   memberName: string;
   memberPhone: string;
+  memberEmail?: string;
+  memberAvatarUrl?: string;
   planName?: string;
   payments: PortalPaymentItem[];
 }
 
 export function PortalPaymentsClient({
   gymName,
+  gymPhone,
+  gymEmail,
+  gymAddress,
   branchName,
+  memberId,
   memberName,
   memberPhone,
+  memberEmail,
+  memberAvatarUrl,
   planName,
   payments,
 }: PortalPaymentsClientProps) {
@@ -36,14 +54,25 @@ export function PortalPaymentsClient({
     setSelectedReceipt({
       id: p.id,
       gymName,
+      gymPhone,
+      gymEmail,
+      gymAddress,
       branchName,
+      memberId,
       memberName,
       memberPhone,
-      planName: p.notes || planName || "Gym Membership Subscription",
+      memberEmail,
+      memberAvatarUrl,
+      planName: p.planName || planName || "Gym Membership Subscription",
+      membershipStartDate: p.membershipStartDate,
+      membershipEndDate: p.membershipEndDate,
+      outstandingDues: p.outstandingDues,
       amount: p.amount,
       paymentMethod: p.paymentMethod,
       paymentStatus: p.paymentStatus,
       paymentDate: p.paymentDate,
+      createdAt: p.createdAt,
+      utr: p.utr,
       notes: p.notes || undefined,
     });
   }
