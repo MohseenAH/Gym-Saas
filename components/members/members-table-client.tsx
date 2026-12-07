@@ -1,8 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useState, useMemo, useRef } from "react";
 import {
   Search,
   Clock,
@@ -12,19 +10,16 @@ import {
   Users,
   CheckCircle2,
   SlidersHorizontal,
-  MoreVertical,
   Layers,
   Sparkles,
-  Calendar,
-  IndianRupee,
-  ArrowRight,
-  Edit3,
-  UserCheck,
   X,
 } from "lucide-react";
-import { WhatsAppIcon } from "@/components/ui/brand-icons";
-import { KpiCard } from "@/components/ui/kpi-card";
-import { EditMemberModal } from "@/components/members/edit-member-modal";
+import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
+import {
+  ExpandableMemberCard,
+  MemberCardGrid,
+  type MemberStatusTone,
+} from "@/components/ui/expandable-member-card";
 import { QuickEnrollModal } from "@/components/members/quick-enroll-modal";
 import { BulkImportModal } from "@/components/members/bulk-import-modal";
 
@@ -48,6 +43,7 @@ export interface MemberListItem {
     isTrial?: boolean;
   } | null;
   outstandingDues?: number;
+  lastVisit?: string | null;
   hasPendingInvite: boolean;
 }
 
@@ -62,110 +58,97 @@ interface MembersTableClientProps {
     price: number;
     durationDays: number;
   }>;
+  permissions?: {
+    canManageMembers?: boolean;
+    canViewFinancials?: boolean;
+  };
 }
 
 type FilterType = "all" | "active" | "expiring" | "expired" | "trial" | "unassigned";
+type SortType = "default" | "name" | "due";
 
-type StatusMeta = {
-  label: string;
-  pillClass: string;
-  dotClass: string;
-  accentClass: string;
+const FILTER_TITLES: Record<FilterType, string> = {
+  all: "All members",
+  active: "Active members",
+  expiring: "Expiring soon",
+  expired: "Expired",
+  trial: "Trial",
+  unassigned: "Unassigned",
 };
 
-function getMemberStatusMeta(m: MemberListItem): StatusMeta {
+function normalizeDigits(val: string): string {
+  return val.replace(/\D/g, "");
+}
+
+function formatEndDateLabel(dateStr: string): string {
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+    ? new Date(`${dateStr}T00:00:00Z`)
+    : new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function getMemberCardPresentation(m: MemberListItem): {
+  status: MemberStatusTone;
+  expiryLabel?: string;
+  expiryValue?: string;
+  expiryTone: "default" | "warning" | "danger" | "success";
+  pendingBalance?: number;
+} {
   if (!m.activePlan) {
     return {
-      label: "Unassigned",
-      pillClass: "bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/20",
-      dotClass: "bg-slate-400",
-      accentClass: "bg-slate-400/70",
+      status: "unassigned",
+      expiryTone: "default",
+      pendingBalance: undefined,
     };
   }
+
+  const formattedEnd = formatEndDateLabel(m.activePlan.endDate);
+  const pendingBalance =
+    typeof m.outstandingDues === "number" ? m.outstandingDues : undefined;
+
   if (m.activePlan.isExpired) {
     return {
-      label: "Expired",
-      pillClass: "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20",
-      dotClass: "bg-rose-500",
-      accentClass: "bg-rose-500",
+      status: "expired",
+      expiryLabel: "Expired on",
+      expiryValue: formattedEnd,
+      expiryTone: "danger",
+      pendingBalance,
     };
   }
+
   if (m.activePlan.isTrial) {
     return {
-      label: "Trial",
-      pillClass: "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20",
-      dotClass: "bg-purple-500",
-      accentClass: "bg-purple-500",
+      status: "trial",
+      expiryLabel: "Trial ends",
+      expiryValue: m.activePlan.daysLeft === 0 ? "Today" : formattedEnd,
+      expiryTone: "default",
+      pendingBalance,
     };
   }
+
   if (m.activePlan.isExpiringSoon) {
     return {
-      label: "Expiring",
-      pillClass: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
-      dotClass: "bg-amber-500",
-      accentClass: "bg-amber-500",
+      status: "expiring",
+      expiryLabel: "Expires",
+      expiryValue: m.activePlan.daysLeft === 0 ? "Today" : formattedEnd,
+      expiryTone: "warning",
+      pendingBalance,
     };
   }
-  return {
-    label: "Active",
-    pillClass: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
-    dotClass: "bg-emerald-500",
-    accentClass: "bg-emerald-500",
-  };
-}
 
-function getExpiryDisplay(activePlan: MemberListItem["activePlan"]): {
-  label: string;
-  value: string;
-  colorClass: string;
-} {
-  if (!activePlan) {
-    return {
-      label: "No Plan",
-      value: "Assigned",
-      colorClass: "text-muted-foreground",
-    };
-  }
-  if (activePlan.isExpired) {
-    const formatted = new Date(activePlan.endDate).toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-    return {
-      label: "Expired On",
-      value: formatted,
-      colorClass: "text-rose-600 dark:text-rose-400 font-semibold",
-    };
-  }
-  if (activePlan.isTrial) {
-    return {
-      label: "Trial Ends In",
-      value: activePlan.daysLeft === 0 ? "Today" : `${activePlan.daysLeft} days`,
-      colorClass: "text-purple-600 dark:text-purple-400 font-semibold",
-    };
-  }
-  if (activePlan.isExpiringSoon) {
-    return {
-      label: "Expires In",
-      value: activePlan.daysLeft === 0 ? "Today" : `${activePlan.daysLeft} days`,
-      colorClass: "text-amber-600 dark:text-amber-400 font-semibold",
-    };
-  }
   return {
-    label: "Expires In",
-    value: `${activePlan.daysLeft} days`,
-    colorClass: "text-emerald-600 dark:text-emerald-400 font-semibold",
+    status: "active",
+    expiryLabel: "Expires",
+    expiryValue: formattedEnd,
+    expiryTone: "default",
+    pendingBalance,
   };
-}
-
-function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? "")
-    .join("");
 }
 
 export function MembersTableClient({
@@ -174,18 +157,34 @@ export function MembersTableClient({
   members,
   branches,
   plans = [],
+  permissions,
 }: MembersTableClientProps) {
-  const router = useRouter();
+  const canManageMembers = permissions?.canManageMembers ?? true;
+  const canViewFinancials = permissions?.canViewFinancials ?? true;
+
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [selectedBranch, setSelectedBranch] = useState<string>("all");
+  const [selectedPlan, setSelectedPlan] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<SortType>("default");
   const [showFilters, setShowFilters] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [editingMember, setEditingMember] = useState<MemberListItem | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const resultsHeadingRef = useRef<HTMLDivElement>(null);
 
-  // Calculate 6 interactive summary stats across complete authorized member scope
+  const planFilterOptions = useMemo(() => {
+    const names = new Set<string>();
+    plans.forEach((p) => {
+      if (p.name?.trim()) names.add(p.name.trim());
+    });
+    members.forEach((m) => {
+      if (m.activePlan?.name?.trim()) names.add(m.activePlan.name.trim());
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [plans, members]);
+
+  // Calculate 6 interactive summary stats across complete authorized member/branch scope
   const stats = useMemo(() => {
     let active = 0;
     let expiring = 0;
@@ -215,40 +214,69 @@ export function MembersTableClient({
     };
   }, [members]);
 
-  // Filtered roster
+  const activeFilterType: FilterType =
+    (filterType === "trial" && stats.trial === 0) ||
+    (filterType === "unassigned" && stats.unassigned === 0)
+      ? "all"
+      : filterType;
+
+  // Filtered and sorted roster
   const filteredMembers = useMemo(() => {
-    return members.filter((m) => {
+    const queryLower = search.trim().toLowerCase();
+    const queryDigits = normalizeDigits(queryLower);
+
+    const list = members.filter((m) => {
       if (selectedBranch !== "all" && m.branchName !== selectedBranch) {
         return false;
       }
 
-      if (filterType === "active") {
+      if (selectedPlan === "__unassigned__") {
+        if (m.activePlan) return false;
+      } else if (selectedPlan !== "all") {
+        if (m.activePlan?.name !== selectedPlan) return false;
+      }
+
+      if (activeFilterType === "active") {
         if (!m.activePlan || m.activePlan.isExpired) return false;
-      } else if (filterType === "expiring") {
+      } else if (activeFilterType === "expiring") {
         if (!m.activePlan || m.activePlan.isExpired || !m.activePlan.isExpiringSoon) {
           return false;
         }
-      } else if (filterType === "expired") {
+      } else if (activeFilterType === "expired") {
         if (!m.activePlan || !m.activePlan.isExpired) return false;
-      } else if (filterType === "trial") {
+      } else if (activeFilterType === "trial") {
         if (!m.activePlan || m.activePlan.isExpired || !m.activePlan.isTrial) {
           return false;
         }
-      } else if (filterType === "unassigned") {
+      } else if (activeFilterType === "unassigned") {
         if (m.activePlan) return false;
       }
 
-      if (!search.trim()) return true;
-      const q = search.toLowerCase();
-      const shortId = m.id.slice(0, 6).toLowerCase();
-      return (
-        m.fullName.toLowerCase().includes(q) ||
-        m.phone.includes(q) ||
-        (m.email && m.email.toLowerCase().includes(q)) ||
-        shortId.includes(q)
-      );
+      if (!queryLower) return true;
+      const matchesName = m.fullName.toLowerCase().includes(queryLower);
+      const matchesPhone =
+        queryDigits.length > 0 && normalizeDigits(m.phone).includes(queryDigits);
+      return matchesName || matchesPhone;
     });
-  }, [members, search, filterType, selectedBranch]);
+
+    if (sortBy === "name") {
+      return [...list].sort((a, b) => a.fullName.localeCompare(b.fullName));
+    }
+    if (sortBy === "due" && canViewFinancials) {
+      return [...list].sort(
+        (a, b) => (b.outstandingDues ?? 0) - (a.outstandingDues ?? 0)
+      );
+    }
+    return list;
+  }, [
+    members,
+    search,
+    activeFilterType,
+    selectedBranch,
+    selectedPlan,
+    sortBy,
+    canViewFinancials,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -260,95 +288,152 @@ export function MembersTableClient({
   const startIndex = filteredMembers.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const endIndex = Math.min(safePage * pageSize, filteredMembers.length);
 
+  const hasActiveFilters =
+    activeFilterType !== "all" ||
+    selectedBranch !== "all" ||
+    selectedPlan !== "all" ||
+    sortBy !== "default" ||
+    Boolean(search.trim());
+
   function handleFilterSelect(next: FilterType) {
     setFilterType((prev) => (prev === next && next !== "all" ? "all" : next));
+    setExpandedMemberId(null);
     setCurrentPage(1);
+    const el = resultsHeadingRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      const reduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "nearest",
+      });
+    }
   }
 
   function resetAllFilters() {
     setSearch("");
     setFilterType("all");
     setSelectedBranch("all");
+    setSelectedPlan("all");
+    setSortBy("default");
+    setExpandedMemberId(null);
     setCurrentPage(1);
   }
 
   const effectiveBranchId = branchId || branches[0]?.id || "";
+  const isMultiBranch = branches.length > 1;
 
   return (
-    <div className="space-y-4 text-foreground">
-      {/* 1. Six Compact Interactive KPI Cards */}
-      <section
-        aria-label="Member summary"
-        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3"
-      >
+    <div className="space-y-3.5 sm:space-y-4 text-foreground">
+      {/* 0. Members V4 Page Header: Heading left + separate Add Member & Bulk Import right */}
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-foreground min-w-0 truncate">
+          Members
+        </h1>
+
+        {canManageMembers && (
+          <div className="flex items-center gap-2 shrink-0">
+            <QuickEnrollModal
+              gymId={gymId}
+              branchId={effectiveBranchId}
+              branches={branches}
+              plans={plans}
+              compactIconOnMobile
+              triggerLabel="Add member"
+              triggerAriaLabel="Add member"
+              triggerClassName="min-h-[44px] min-w-[44px] w-11 md:w-auto px-0 md:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground border border-primary text-xs sm:text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <BulkImportModal
+              gymId={gymId}
+              branchId={effectiveBranchId}
+              branches={branches}
+              compactIconOnMobile
+              triggerLabel="Bulk import"
+              triggerAriaLabel="Bulk import members"
+              triggerClassName="min-h-[44px] min-w-[44px] w-11 md:w-auto px-0 md:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-card hover:bg-hover text-foreground border border-border-strong text-xs sm:text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* 1. Responsive KPI Grid: Mobile B-Inline, Desktop Compact Stacked */}
+      <KpiGrid ariaLabel="Member summary">
         <KpiCard
-          compact
-          horizontalMobile
-          label="Total"
+          solid
+          density="responsive"
+          label="Total members"
           value={stats.total.toLocaleString("en-IN")}
-          variant="purple"
-          icon={<Users className="w-4 h-4" />}
-          active={filterType === "all"}
+          variant="slate"
+          icon={<Users />}
+          active={activeFilterType === "all"}
           onClick={() => handleFilterSelect("all")}
         />
         <KpiCard
-          compact
-          horizontalMobile
-          label="Active"
+          solid
+          density="responsive"
+          label="Active members"
           value={stats.active.toLocaleString("en-IN")}
           variant="green"
-          icon={<CheckCircle2 className="w-4 h-4" />}
-          active={filterType === "active"}
+          icon={<CheckCircle2 />}
+          active={activeFilterType === "active"}
           onClick={() => handleFilterSelect("active")}
         />
         <KpiCard
-          compact
-          horizontalMobile
-          label="Expiring"
+          solid
+          density="responsive"
+          label="Expiring soon"
           value={stats.expiring.toLocaleString("en-IN")}
           variant="amber"
-          icon={<Clock className="w-4 h-4" />}
-          active={filterType === "expiring"}
+          icon={<Clock />}
+          active={activeFilterType === "expiring"}
           onClick={() => handleFilterSelect("expiring")}
         />
         <KpiCard
-          compact
-          horizontalMobile
+          solid
+          density="responsive"
           label="Expired"
           value={stats.expired.toLocaleString("en-IN")}
           variant="red"
-          icon={<AlertCircle className="w-4 h-4" />}
-          active={filterType === "expired"}
+          icon={<AlertCircle />}
+          active={activeFilterType === "expired"}
           onClick={() => handleFilterSelect("expired")}
         />
-        <KpiCard
-          compact
-          horizontalMobile
-          label="Trial"
-          value={stats.trial.toLocaleString("en-IN")}
-          variant="purple"
-          icon={<Sparkles className="w-4 h-4" />}
-          active={filterType === "trial"}
-          onClick={() => handleFilterSelect("trial")}
-        />
-        <KpiCard
-          compact
-          horizontalMobile
-          label="Unassigned"
-          value={stats.unassigned.toLocaleString("en-IN")}
-          variant="slate"
-          icon={<Layers className="w-4 h-4" />}
-          active={filterType === "unassigned"}
-          onClick={() => handleFilterSelect("unassigned")}
-        />
-      </section>
+        {stats.trial > 0 && (
+          <KpiCard
+            solid
+            density="responsive"
+            label="Trial"
+            value={stats.trial.toLocaleString("en-IN")}
+            variant="blue"
+            icon={<Sparkles />}
+            active={activeFilterType === "trial"}
+            onClick={() => handleFilterSelect("trial")}
+          />
+        )}
+        {stats.unassigned > 0 && (
+          <KpiCard
+            solid
+            density="responsive"
+            label="Unassigned"
+            value={stats.unassigned.toLocaleString("en-IN")}
+            variant="slate"
+            icon={<Layers />}
+            active={activeFilterType === "unassigned"}
+            onClick={() => handleFilterSelect("unassigned")}
+          />
+        )}
+      </KpiGrid>
 
-      {/* 2. Search & Actions Toolbar */}
+      {/* 2. Search Input + Compact Filter Button on Same Row */}
       <div className="space-y-2.5">
-        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="flex flex-nowrap items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
               type="text"
               value={search}
@@ -356,9 +441,9 @@ export function MembersTableClient({
                 setSearch(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Search member by name or ID..."
+              placeholder="Search by name or phone"
               aria-label="Search members"
-              className="w-full h-10 pl-10 pr-9 rounded-xl bg-card border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+              className="w-full h-11 pl-9 pr-9 rounded-lg bg-input-bg border border-border-strong text-[13px] sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring transition-colors"
             />
             {search && (
               <button
@@ -368,400 +453,194 @@ export function MembersTableClient({
                   setCurrentPage(1);
                 }}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-hover cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          {/* Action Buttons Row */}
-          <div className="flex items-center gap-2 shrink-0">
-            <BulkImportModal
-              gymId={gymId}
-              branchId={effectiveBranchId}
-              branches={branches}
-              triggerLabel="Import CSV"
-              triggerClassName="h-10 px-3.5 inline-flex items-center justify-center gap-2 rounded-xl bg-card hover:bg-muted text-foreground text-xs sm:text-sm font-semibold border border-border shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial"
-            />
-            <QuickEnrollModal
-              gymId={gymId}
-              branchId={effectiveBranchId}
-              branches={branches}
-              plans={plans}
-              triggerLabel="Add Member"
-              triggerClassName="h-10 px-4 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary hover:opacity-95 active:scale-[0.99] text-primary-foreground text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial"
-            />
-            <button
-              type="button"
-              onClick={() => setShowFilters((v) => !v)}
-              aria-expanded={showFilters}
-              aria-label="Toggle filters"
-              className={`h-10 w-10 inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
-                showFilters || selectedBranch !== "all" || filterType !== "all"
-                  ? "bg-primary/10 text-primary border-primary/30"
-                  : "bg-card text-muted-foreground hover:text-foreground border-border hover:bg-muted"
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
+            aria-controls="members-filter-panel"
+            aria-label="Filters"
+            title="Filters"
+            className={`h-11 w-11 inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              showFilters ||
+              selectedBranch !== "all" ||
+              selectedPlan !== "all" ||
+              sortBy !== "default" ||
+              activeFilterType !== "all"
+                ? "bg-accent text-accent-foreground border-primary"
+                : "bg-card text-foreground hover:bg-hover border-border-strong"
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+          </button>
         </div>
 
-        {/* Expandable Filter Strip */}
+        {/* Expandable Filter Panel */}
         {showFilters && (
-          <div className="p-3 rounded-xl bg-card border border-border flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div
+            id="members-filter-panel"
+            className="p-3 rounded-[10px] bg-card border border-border flex flex-wrap items-center justify-between gap-2.5 shadow-[var(--shadow-card)]"
+          >
             <div className="flex flex-wrap items-center gap-2">
-              {(["all", "active", "expiring", "expired", "trial", "unassigned"] as FilterType[]).map(
-                (t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => {
-                      setFilterType(t);
-                      setCurrentPage(1);
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize transition-colors cursor-pointer ${
-                      filterType === t
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted/60 text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t}
-                  </button>
-                )
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              {branches.length > 1 && (
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+                <span>Plan</span>
                 <select
-                  value={selectedBranch}
+                  value={selectedPlan}
                   onChange={(e) => {
-                    setSelectedBranch(e.target.value);
+                    setSelectedPlan(e.target.value);
                     setCurrentPage(1);
                   }}
-                  aria-label="Filter by branch"
-                  className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs font-medium text-foreground"
+                  aria-label="Filter by plan"
+                  className="h-9 px-2.5 rounded-md bg-input-bg border border-border-strong text-xs font-medium text-foreground max-w-[160px]"
                 >
-                  <option value="all">All Branches</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.name}>
-                      {b.name}
+                  <option value="all">All plans</option>
+                  {planFilterOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
                     </option>
                   ))}
+                  {stats.unassigned > 0 && (
+                    <option value="__unassigned__">No plan assigned</option>
+                  )}
                 </select>
+              </label>
+
+              {isMultiBranch && (
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+                  <span>Branch</span>
+                  <select
+                    value={selectedBranch}
+                    onChange={(e) => {
+                      setSelectedBranch(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Filter by branch"
+                    className="h-9 px-2.5 rounded-md bg-input-bg border border-border-strong text-xs font-medium text-foreground max-w-[150px]"
+                  >
+                    <option value="all">All branches</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.name}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
-              {(filterType !== "all" || selectedBranch !== "all" || search) && (
-                <button
-                  type="button"
-                  onClick={resetAllFilters}
-                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+                <span>Sort</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => {
+                    setSortBy(e.target.value as SortType);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Sort members"
+                  className="h-9 px-2.5 rounded-md bg-input-bg border border-border-strong text-xs font-medium text-foreground"
                 >
-                  Reset
-                </button>
-              )}
+                  <option value="default">Default</option>
+                  <option value="name">Name A–Z</option>
+                  {canViewFinancials && <option value="due">Highest dues</option>}
+                </select>
+              </label>
             </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Reset filters
+              </button>
+            )}
           </div>
+        )}
+      </div>
+
+      {/* Results Header */}
+      <div
+        id="members-results-heading"
+        ref={resultsHeadingRef}
+        className="flex items-center justify-between gap-2 min-h-[28px]"
+      >
+        <strong className="text-[14px] sm:text-[15px] font-bold text-foreground">
+          {FILTER_TITLES[activeFilterType]} · {filteredMembers.length}
+        </strong>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={resetAllFilters}
+            className="text-xs font-semibold text-primary hover:underline cursor-pointer px-1 py-1"
+          >
+            Reset filters
+          </button>
         )}
       </div>
 
       {/* 3. Empty State */}
       {filteredMembers.length === 0 ? (
-        <div className="bg-card border border-border rounded-2xl p-8 sm:p-12 text-center shadow-xs">
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-3">
-            <Users className="w-6 h-6" />
+        <div className="bg-card border border-dashed border-border-strong rounded-[10px] p-8 sm:p-10 text-center">
+          <div className="w-11 h-11 rounded-xl bg-accent text-accent-foreground flex items-center justify-center mx-auto mb-3">
+            <Users className="w-5 h-5" aria-hidden="true" />
           </div>
           <h3 className="text-base font-bold text-foreground">
-            {members.length === 0 ? "No members yet" : "No matching members found"}
+            {members.length === 0 ? "No members yet" : "No matching members"}
           </h3>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
             {members.length === 0
-              ? "Add your first member or import a CSV roster to get started."
+              ? "Add your first member or import existing records."
               : "Try adjusting your search query or clearing active filters."}
           </p>
-          {members.length > 0 && (
+          {members.length > 0 && hasActiveFilters && (
             <button
               type="button"
               onClick={resetAllFilters}
-              className="mt-4 h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
+              className="mt-4 min-h-[40px] px-4 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary-hover transition-colors cursor-pointer"
             >
-              Clear Filters
+              Reset filters
             </button>
           )}
         </div>
       ) : (
         <>
-          {/* 4. Desktop Horizontal Member Rows */}
-          <div className="hidden md:flex flex-col gap-2.5">
+          {/* 4. Universal Expandable Member Cards Grid */}
+          <MemberCardGrid ariaLabel="Member directory">
             {paginatedMembers.map((m) => {
-              const statusMeta = getMemberStatusMeta(m);
-              const expiry = getExpiryDisplay(m.activePlan);
-              const dues = m.outstandingDues ?? 0;
-              const shortId = `#MBR-${m.id.slice(0, 4).toUpperCase()}`;
-
+              const cardProps = getMemberCardPresentation(m);
+              const isExpanded = expandedMemberId === m.id;
               return (
-                <div
+                <ExpandableMemberCard
                   key={m.id}
-                  className="relative bg-card border border-border hover:border-primary/40 rounded-2xl px-4 py-3 shadow-xs transition-all flex items-center justify-between gap-4 overflow-visible"
-                >
-                  {/* Subtle status-colored left accent */}
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full ${statusMeta.accentClass}`}
-                  />
-
-                  {/* Member Identity */}
-                  <div className="flex items-center gap-3 min-w-[200px] flex-1 pl-1">
-                    <div className="w-10 h-10 rounded-full bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/20">
-                      {getInitials(m.fullName)}
-                    </div>
-                    <div className="min-w-0">
-                      <Link
-                        href={`/app/${gymId}/members/${m.id}`}
-                        className="text-sm font-bold text-foreground hover:text-primary transition-colors truncate block"
-                      >
-                        {m.fullName}
-                      </Link>
-                      <div className="text-xs text-muted-foreground tabular-nums truncate">
-                        {shortId} · {m.phone}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Plan */}
-                  <div className="min-w-[120px]">
-                    <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                      <Layers className="w-3 h-3" />
-                      <span>Plan</span>
-                    </div>
-                    <div className="text-xs font-bold text-foreground truncate">
-                      {m.activePlan ? m.activePlan.name : "—"}
-                    </div>
-                  </div>
-
-                  {/* Expiry */}
-                  <div className="min-w-[120px]">
-                    <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      <span>{expiry.label}</span>
-                    </div>
-                    <div className={`text-xs ${expiry.colorClass}`}>{expiry.value}</div>
-                  </div>
-
-                  {/* Dues */}
-                  <div className="min-w-[85px]">
-                    <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-                      <IndianRupee className="w-3 h-3" />
-                      <span>Dues</span>
-                    </div>
-                    <div
-                      className={`text-xs font-bold tabular-nums ${
-                        dues > 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-emerald-600 dark:text-emerald-400"
-                      }`}
-                    >
-                      ₹{dues.toLocaleString("en-IN")}
-                    </div>
-                  </div>
-
-                  {/* Status Badge */}
-                  <div className="min-w-[110px] flex justify-start">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${statusMeta.pillClass}`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
-                      {statusMeta.label}
-                    </span>
-                  </div>
-
-                  {/* Primary Action + Overflow Menu */}
-                  <div className="flex items-center gap-2 shrink-0 relative">
-                    {!m.activePlan ? (
-                      <Link
-                        href={`/app/${gymId}/memberships?tab=unassigned`}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-xs font-bold transition-colors"
-                      >
-                        <span>Assign Plan</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
-                    ) : (
-                      <Link
-                        href={`/app/${gymId}/members/${m.id}`}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-primary/10 hover:bg-primary/15 text-primary border border-primary/20 text-xs font-bold transition-colors"
-                      >
-                        <span>View Profile</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setOpenMenuId(openMenuId === m.id ? null : m.id)}
-                      aria-label={`More actions for ${m.fullName}`}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                    >
-                      <MoreVertical className="w-4 h-4" />
-                    </button>
-
-                    {openMenuId === m.id && (
-                      <div className="absolute right-0 top-10 z-30 w-44 rounded-xl bg-popover border border-border shadow-lg py-1 text-xs">
-                        <Link
-                          href={`/app/${gymId}/members/${m.id}`}
-                          onClick={() => setOpenMenuId(null)}
-                          className="flex items-center gap-2 px-3 py-2 text-foreground hover:bg-muted transition-colors"
-                        >
-                          <UserCheck className="w-3.5 h-3.5 text-primary" />
-                          <span>View Profile</span>
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setEditingMember(m);
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-foreground hover:bg-muted transition-colors cursor-pointer text-left"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-muted-foreground" />
-                          <span>Edit Member</span>
-                        </button>
-                        <a
-                          href={`https://wa.me/${m.phone.replace(/\D/g, "")}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => setOpenMenuId(null)}
-                          className="flex items-center gap-2 px-3 py-2 text-foreground hover:bg-muted transition-colors"
-                        >
-                          <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
-                          <span>WhatsApp</span>
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  fullName={m.fullName}
+                  status={cardProps.status}
+                  planName={m.activePlan?.name ?? null}
+                  branchName={m.branchName}
+                  showBranch={isMultiBranch}
+                  phone={m.phone}
+                  expiryLabel={cardProps.expiryLabel}
+                  expiryValue={cardProps.expiryValue}
+                  expiryTone={cardProps.expiryTone}
+                  lastVisit={m.lastVisit}
+                  pendingBalance={cardProps.pendingBalance}
+                  showFinancials={canViewFinancials}
+                  profileHref={`/app/${gymId}/members/${m.id}`}
+                  expanded={isExpanded}
+                  onToggleExpand={(next) =>
+                    setExpandedMemberId(next ? m.id : null)
+                  }
+                />
               );
             })}
-          </div>
+          </MemberCardGrid>
 
-          {/* 5. Mobile Compact Member Cards */}
-          <div className="md:hidden flex flex-col gap-2.5">
-            {paginatedMembers.map((m) => {
-              const statusMeta = getMemberStatusMeta(m);
-              const expiry = getExpiryDisplay(m.activePlan);
-              const dues = m.outstandingDues ?? 0;
-              const shortId = `#MBR-${m.id.slice(0, 4).toUpperCase()}`;
-
-              return (
-                <div
-                  key={m.id}
-                  onClick={() => router.push(`/app/${gymId}/members/${m.id}`)}
-                  className="relative bg-card border border-border rounded-2xl p-3.5 shadow-xs space-y-2.5 cursor-pointer active:scale-[0.99] transition-all"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-0 top-3 bottom-3 w-1 rounded-r-full ${statusMeta.accentClass}`}
-                  />
-
-                  {/* Upper Section */}
-                  <div className="flex items-center justify-between gap-2 pl-1">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/20">
-                        {getInitials(m.fullName)}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-foreground truncate">
-                          {m.fullName}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground tabular-nums">
-                          {shortId}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      className="flex items-center gap-1 shrink-0 relative"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusMeta.pillClass}`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
-                        {statusMeta.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setOpenMenuId(openMenuId === m.id ? null : m.id)}
-                        aria-label={`More actions for ${m.fullName}`}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                      >
-                        <MoreVertical className="w-4 h-4" />
-                      </button>
-
-                      {openMenuId === m.id && (
-                        <div className="absolute right-0 top-8 z-30 w-40 rounded-xl bg-popover border border-border shadow-lg py-1 text-xs">
-                          <Link
-                            href={`/app/${gymId}/members/${m.id}`}
-                            onClick={() => setOpenMenuId(null)}
-                            className="flex items-center gap-2 px-3 py-2 text-foreground hover:bg-muted"
-                          >
-                            <UserCheck className="w-3.5 h-3.5 text-primary" />
-                            <span>View Profile</span>
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              setEditingMember(m);
-                            }}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-foreground hover:bg-muted text-left cursor-pointer"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-muted-foreground" />
-                            <span>Edit Member</span>
-                          </button>
-                          {!m.activePlan && (
-                            <Link
-                              href={`/app/${gymId}/memberships?tab=unassigned`}
-                              onClick={() => setOpenMenuId(null)}
-                              className="flex items-center gap-2 px-3 py-2 text-primary font-semibold hover:bg-muted"
-                            >
-                              <ArrowRight className="w-3.5 h-3.5" />
-                              <span>Assign Plan</span>
-                            </Link>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Lower Section */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60 text-xs pl-1">
-                    <div className="flex items-center gap-1 text-foreground font-semibold truncate">
-                      <Layers className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                      <span className="truncate">
-                        {m.activePlan ? m.activePlan.name : "No Plan"}
-                      </span>
-                    </div>
-                    <div className={`flex items-center gap-1 shrink-0 ${expiry.colorClass}`}>
-                      <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span>{expiry.value}</span>
-                    </div>
-                    <div
-                      className={`font-bold tabular-nums shrink-0 ${
-                        dues > 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-emerald-600 dark:text-emerald-400"
-                      }`}
-                    >
-                      ₹{dues.toLocaleString("en-IN")}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* 6. Pagination Footer */}
+          {/* 5. Pagination Footer */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-xs text-muted-foreground">
             <div>
               Showing <span className="font-bold text-foreground">{startIndex}–{endIndex}</span> of{" "}
@@ -813,26 +692,6 @@ export function MembersTableClient({
             </div>
           </div>
         </>
-      )}
-
-      {/* Edit Member Modal */}
-      {editingMember && (
-        <EditMemberModal
-          isOpen={true}
-          onClose={() => setEditingMember(null)}
-          gymId={gymId}
-          member={{
-            id: editingMember.id,
-            fullName: editingMember.fullName,
-            phone: editingMember.phone,
-            email: editingMember.email,
-            status: editingMember.status,
-            notes: editingMember.notes,
-            createdAt: editingMember.createdAt,
-            branchId: editingMember.branchId || effectiveBranchId,
-          }}
-          branches={branches}
-        />
       )}
     </div>
   );

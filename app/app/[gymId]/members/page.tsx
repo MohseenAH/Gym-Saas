@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 import { cookies } from "next/headers";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
-import { Users } from "lucide-react";
+import { hasCapability } from "@/lib/auth/capabilities";
 import { MembersTableClient, MemberListItem } from "@/components/members/members-table-client";
 
 interface MembersPageProps {
@@ -127,10 +127,13 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
     if (inv.member_id) inviteMap.set(inv.member_id, inv);
   });
 
+  const canManageMembers = hasCapability(authContext.role, "members:manage");
+  const canViewFinancials =
+    hasCapability(authContext.role, "financial:view") ||
+    hasCapability(authContext.role, "payments:record");
+
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-
-  let expiringSoonCount = 0;
 
   const tableMembers: MemberListItem[] = allMembers.map((m) => {
     const activeContract = membershipMap.get(m.id);
@@ -146,10 +149,6 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
       const durationDays = Number(activeContract.membership_plans?.duration_days || 30);
       const isTrial =
         durationDays <= 14 || planName.toLowerCase().includes("trial");
-
-      if (isExpiringSoon) {
-        expiringSoonCount++;
-      }
 
       activePlan = {
         name: planName,
@@ -179,24 +178,13 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
       branchId: (m as unknown as { branch_id?: string }).branch_id || branchId,
       branchName: branch?.name || "Main Branch",
       activePlan,
-      outstandingDues,
+      outstandingDues: canViewFinancials ? outstandingDues : undefined,
       hasPendingInvite: inviteMap.has(m.id),
     };
   });
 
   return (
-    <div className="space-y-4 sm:space-y-5 max-w-7xl mx-auto text-foreground">
-      {/* 1. Simple Page Header */}
-      <div className="flex items-center gap-2.5">
-        <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-          <Users className="w-4 h-4" />
-        </div>
-        <h1 className="text-xl sm:text-2xl font-extrabold text-foreground tracking-tight">
-          Members
-        </h1>
-      </div>
-
-      {/* 2. Interactive Filterable Members View */}
+    <div className="max-w-7xl mx-auto text-foreground">
       <MembersTableClient
         gymId={gymId}
         branchId={branchId}
@@ -208,6 +196,10 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
           price: Number(p.price),
           durationDays: p.duration_days,
         }))}
+        permissions={{
+          canManageMembers,
+          canViewFinancials,
+        }}
       />
     </div>
   );

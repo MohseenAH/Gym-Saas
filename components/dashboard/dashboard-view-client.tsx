@@ -5,36 +5,38 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Users,
+  Calendar,
   CalendarCheck,
   Wallet,
   AlertTriangle,
   CreditCard,
   QrCode,
   Layers,
-  Bell,
   Clock,
-  TrendingUp,
-  TrendingDown,
   ChevronRight,
-  ChevronDown,
   Zap,
-  Sparkles,
   CheckCircle2,
   UserPlus,
   RefreshCw,
   PhoneCall,
-  FileCheck2,
-  PieChart,
+  Upload,
+  X,
   ArrowRight,
+  MessageCircle,
+  BadgeAlert,
 } from "lucide-react";
 import { QuickEnrollModal } from "@/components/members/quick-enroll-modal";
+import { BulkImportModal } from "@/components/members/bulk-import-modal";
 import { CreatePlanModal } from "@/components/memberships/create-plan-modal";
-import { KpiCard } from "@/components/ui/kpi-card";
+import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import {
-  SetupOnboardingModal,
   DashboardHelpSupportBar,
+  dismissSetupForSession,
   useSetupCompletionState,
 } from "@/components/dashboard/setup-onboarding-modal";
+import { CheckInTimeBadge } from "@/components/dashboard/dashboard-live-timestamp";
+import { COMPANY_CONTACT } from "@/lib/config/company";
+import { formatCurrency } from "@/lib/utils";
 
 export interface AttendanceTrendPoint {
   date: string;
@@ -42,21 +44,26 @@ export interface AttendanceTrendPoint {
   count: number;
 }
 
-export interface MembershipBreakdownSegment {
+export interface FinancialChartPoint {
+  key: string;
+  label: string;
+  collected: number;
+}
+
+export interface MembersOverviewSegment {
   key: string;
   label: string;
   count: number;
-  pct: number;
-  color: string;
+  tone: "success" | "warning" | "danger";
+  href: string;
 }
 
 export interface NeedsAttentionSummary {
   expiringCount: number;
-  expiringRenewalValue: number;
-  unpaidBalancesCount: number;
-  pendingDuesTotal: number;
-  inactive15PlusCount: number;
-  pendingPaymentApprovalsCount: number;
+  expiringRenewalValue: number | null;
+  unpaidBalancesCount: number | null;
+  pendingDuesTotal: number | null;
+  pendingPaymentApprovalsCount: number | null;
   unassignedCount: number;
 }
 
@@ -89,22 +96,27 @@ export interface DashboardViewProps {
   };
   kpis: {
     activeMembersCount: number;
-    activeMembersDeltaPct: number;
     presentTodayCount: number;
-    presentDeltaPct: number;
-    moneyCollectedThisMonth: number;
-    moneyCollectedDeltaPct: number;
-    todayCollection: number;
-    pendingDuesTotal: number;
-    unpaidBalancesCount: number;
+    moneyCollectedThisMonth: number | null;
+    todayCollection: number | null;
+    pendingDuesTotal: number | null;
+    unpaidBalancesCount: number | null;
   };
+  financialOverview: {
+    collectedThisMonth: number;
+    collectedToday: number;
+    weekPoints: FinancialChartPoint[];
+    monthBuckets: FinancialChartPoint[];
+  } | null;
   attendanceTrend: {
     points7D: AttendanceTrendPoint[];
     points30D: AttendanceTrendPoint[];
+    uniqueMembers7D: number;
   };
-  membershipBreakdown: {
-    totalMembers: number;
-    segments: MembershipBreakdownSegment[];
+  membersOverview: {
+    totalWithKnownStatus: number;
+    segments: MembersOverviewSegment[];
+    hasOtherMembers: boolean;
   };
   needsAttention: NeedsAttentionSummary;
   recentActivities: RecentActivityItem[];
@@ -127,7 +139,8 @@ export interface DashboardViewProps {
   };
 }
 
-type TrendRange = "7d" | "30d";
+type FinancialRange = "week" | "month";
+type AttendanceRange = "7d" | "30d";
 
 function formatRelativeTime(timestampIso: string, referenceIso: string): string {
   const refMs = new Date(referenceIso).getTime();
@@ -136,9 +149,9 @@ function formatRelativeTime(timestampIso: string, referenceIso: string): string 
 
   const diffMin = Math.max(0, Math.floor((refMs - targetMs) / 60000));
   if (diffMin < 1) return "Just now";
-  if (diffMin < 60) return `${diffMin} min ago`;
+  if (diffMin < 60) return `${diffMin}m ago`;
   const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `${diffHours} hr ago`;
+  if (diffHours < 24) return `${diffHours}h ago`;
   const diffDays = Math.floor(diffHours / 24);
   if (diffDays === 1) return "Yesterday";
   if (diffDays < 7) return `${diffDays}d ago`;
@@ -149,946 +162,1202 @@ function formatRelativeTime(timestampIso: string, referenceIso: string): string 
   });
 }
 
-function DeltaPill({ pct, invertPolarity = false }: { pct: number; invertPolarity?: boolean }) {
-  const isPositive = pct >= 0;
-  const isGood = invertPolarity ? !isPositive : isPositive;
-
-  return (
-    <span
-      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums border ${
-        isGood
-          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
-          : "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20"
-      }`}
-    >
-      {isPositive ? (
-        <TrendingUp className="w-3 h-3 shrink-0" />
-      ) : (
-        <TrendingDown className="w-3 h-3 shrink-0" />
-      )}
-      <span>
-        {isPositive ? "+" : ""}
-        {pct}%
-      </span>
-    </span>
-  );
+function getActivityMeta(type: RecentActivityItem["type"]) {
+  switch (type) {
+    case "check_in":
+      return {
+        icon: CalendarCheck,
+        badgeClass: "bg-success-bg text-success-foreground border border-success/20",
+      };
+    case "payment":
+      return {
+        icon: CreditCard,
+        badgeClass: "bg-info-bg text-info-foreground border border-info/20",
+      };
+    case "membership":
+      return {
+        icon: Layers,
+        badgeClass: "bg-warning-bg text-warning-foreground border border-warning/20",
+      };
+    case "plan":
+      return {
+        icon: Zap,
+        badgeClass: "bg-accent-subtle text-accent border border-accent/20",
+      };
+    case "member":
+    default:
+      return {
+        icon: UserPlus,
+        badgeClass: "bg-accent-subtle text-accent border border-accent/20",
+      };
+  }
 }
 
-// ============================================================================
-// INLINE SVG CHARTS (Theme-token compatible, zero external chart bundle)
-// ============================================================================
+interface BarDatum {
+  key: string;
+  label: string;
+  shortLabel: string;
+  value: number;
+  formattedValue: string;
+}
 
-function AttendanceTrendChart({
-  points,
-  range,
-  gymId,
+function InteractiveBarChart({
+  data,
+  ariaLabel,
+  emptyLabel,
+  barColorVar = "--chart-1",
+  showEveryNthLabel = 1,
 }: {
-  points: AttendanceTrendPoint[];
-  range: TrendRange;
-  gymId: string;
+  data: BarDatum[];
+  ariaLabel: string;
+  emptyLabel: string;
+  barColorVar?: "--chart-1" | "--chart-2";
+  showEveryNthLabel?: number;
 }) {
-  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
-  const hasAnyCheckIns = useMemo(() => points.some((p) => p.count > 0), [points]);
-
-  const { maxY, yTicks } = useMemo(() => {
-    const peak = Math.max(0, ...points.map((p) => p.count));
-    if (peak <= 4) {
-      return { maxY: 4, yTicks: [0, 1, 2, 3, 4] };
-    }
-    const divisor = 5;
-    const rawMax = Math.ceil(peak * 1.15);
-    const roughStep = rawMax / divisor;
-    const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
-    const norm = roughStep / mag;
-    const niceNorm = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
-    const step = Math.max(1, niceNorm * mag);
-    const computedMax = step * divisor;
-    return {
-      maxY: computedMax,
-      yTicks: [0, 1, 2, 3, 4, 5].map((i) => Math.round(i * step)),
-    };
-  }, [points]);
-
-  const plotLeft = 36;
-  const plotRight = 484;
-  const plotTop = 32;
-  const plotBottom = 160;
-  const plotWidth = plotRight - plotLeft;
-  const plotHeight = plotBottom - plotTop;
-
-  const coords = useMemo(() => {
-    if (points.length === 0) return [];
-    const denom = Math.max(1, points.length - 1);
-    return points.map((p, i) => {
-      const x = plotLeft + (i / denom) * plotWidth;
-      const y = plotBottom - (p.count / maxY) * plotHeight;
-      return { x, y, ...p };
-    });
-  }, [points, maxY, plotWidth, plotHeight]);
-
-  const linePath = useMemo(() => {
-    if (coords.length === 0) return "";
-    return coords.reduce((acc, curr, idx, arr) => {
-      if (idx === 0) return `M ${curr.x} ${curr.y}`;
-      const prev = arr[idx - 1];
-      const cx = (prev.x + curr.x) / 2;
-      return `${acc} C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
-    }, "");
-  }, [coords]);
-
-  const areaPath = useMemo(() => {
-    if (coords.length === 0) return "";
-    const first = coords[0];
-    const last = coords[coords.length - 1];
-    return `${linePath} L ${last.x} ${plotBottom} L ${first.x} ${plotBottom} Z`;
-  }, [coords, linePath]);
-
-  const visibleTickIndices = useMemo(() => {
-    if (points.length <= 7) return points.map((_, i) => i);
-    return [0, 6, 12, 18, 24, points.length - 1];
-  }, [points]);
-
-  const activeIdx =
-    selectedIdx !== null && coords[selectedIdx]
-      ? selectedIdx
-      : coords.length > 0
-      ? coords.length - 1
+  const safeSelectedIdx =
+    selectedIndex !== null && selectedIndex >= 0 && selectedIndex < data.length
+      ? selectedIndex
       : null;
-  const activePoint = activeIdx !== null ? coords[activeIdx] : null;
+  const activeDatum = safeSelectedIdx !== null ? data[safeSelectedIdx] : null;
 
-  if (!hasAnyCheckIns) {
+  const totalValue = useMemo(
+    () => data.reduce((sum, item) => sum + item.value, 0),
+    [data]
+  );
+  const maxValue = useMemo(
+    () => Math.max(1, ...data.map((item) => item.value)),
+    [data]
+  );
+
+  if (data.length === 0) {
     return (
-      <div className="h-52 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-muted/30 border border-dashed border-border">
-        <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-2">
-          <CalendarCheck className="w-5 h-5" />
-        </div>
-        <p className="text-sm font-semibold text-foreground">No check-ins recorded yet</p>
-        <p className="text-xs text-muted-foreground mt-0.5 max-w-xs">
-          Member check-ins for the last {range === "7d" ? "7 days" : "30 days"} will appear here.
-        </p>
-        <Link
-          href={`/app/${gymId}/attendance`}
-          className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 transition-opacity"
-        >
-          <span>Record Check-In</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
+      <div className="h-44 rounded-lg border border-dashed border-border bg-card-elevated/60 flex items-center justify-center text-xs text-muted-foreground">
+        {emptyLabel}
       </div>
     );
   }
 
   return (
-    <div className="w-full relative">
-      <svg
-        viewBox="0 0 500 186"
-        className="w-full h-auto overflow-visible select-none"
-        role="img"
-        aria-label={`Attendance trend for the last ${range === "7d" ? "7" : "30"} days`}
-      >
-        <defs>
-          <linearGradient id="dashAttTrendFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.28" />
-            <stop offset="85%" stopColor="var(--primary)" stopOpacity="0.04" />
-            <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
+    <div className="space-y-2">
+      <div className="min-h-[24px] flex items-center justify-between gap-2 text-xs">
+        {activeDatum ? (
+          <div
+            className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs font-medium shadow-sm"
+            style={{
+              backgroundColor: "var(--chart-tooltip-bg)",
+              color: "var(--chart-tooltip-text)",
+              borderColor: "var(--chart-tooltip-border)",
+            }}
+          >
+            <span>{activeDatum.label}:</span>
+            <span className="font-bold tabular-nums">{activeDatum.formattedValue}</span>
+          </div>
+        ) : (
+          <span className="text-muted-foreground">
+            {totalValue === 0 ? emptyLabel : "Hover or tap a bar to inspect details"}
+          </span>
+        )}
+      </div>
 
-        {/* Horizontal gridlines + Y-axis labels */}
-        {yTicks.map((tick) => {
-          const y = plotBottom - (tick / maxY) * plotHeight;
-          return (
-            <g key={tick}>
-              <line
-                x1={plotLeft}
-                y1={y}
-                x2={plotRight}
-                y2={y}
-                stroke="var(--border)"
-                strokeDasharray={tick === 0 ? undefined : "3 3"}
-                opacity={tick === 0 ? 0.9 : 0.6}
-              />
-              <text
-                x={plotLeft - 8}
-                y={y + 4}
-                textAnchor="end"
-                fontSize="11"
-                className="fill-muted-foreground font-medium tabular-nums"
+      <div
+        role="region"
+        aria-label={ariaLabel}
+        className="relative h-40 pt-3 pb-6 px-2 rounded-lg border border-border bg-card-elevated"
+      >
+        {/* Horizontal semantic gridlines */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-2 top-3 bottom-6 flex flex-col justify-between"
+        >
+          {[0, 1, 2, 3].map((row) => (
+            <div
+              key={row}
+              className="w-full border-t"
+              style={{ borderColor: "var(--chart-grid)" }}
+            />
+          ))}
+        </div>
+
+        {/* Bars */}
+        <div
+          className="relative z-10 h-full grid gap-1.5 items-end"
+          style={{
+            gridTemplateColumns: `repeat(${data.length}, minmax(0, 1fr))`,
+          }}
+        >
+          {data.map((item, idx) => {
+            const pct = item.value > 0 ? Math.max(8, Math.round((item.value / maxValue) * 100)) : 4;
+            const isSelected = safeSelectedIdx === idx;
+            const showLabel =
+              idx % showEveryNthLabel === 0 || idx === data.length - 1;
+
+            return (
+              <div
+                key={item.key}
+                className="h-full flex flex-col items-center justify-end relative group"
               >
-                {tick}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Area Fill & Smooth Line */}
-        <path d={areaPath} fill="url(#dashAttTrendFill)" />
-        <path
-          d={linePath}
-          fill="none"
-          stroke="var(--primary)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Vertical guide + Active Callout Pill */}
-        {activePoint && (
-          <g>
-            <line
-              x1={activePoint.x}
-              y1={plotTop - 4}
-              x2={activePoint.x}
-              y2={plotBottom}
-              stroke="var(--primary)"
-              strokeDasharray="3 3"
-              opacity="0.45"
-            />
-            {(() => {
-              const boxW = 72;
-              const boxH = 38;
-              const clampedX = Math.min(
-                Math.max(activePoint.x - boxW / 2, plotLeft),
-                plotRight - boxW
-              );
-              const boxY = Math.max(0, activePoint.y - boxH - 10);
-              return (
-                <g transform={`translate(${clampedX}, ${boxY})`}>
-                  <rect
-                    width={boxW}
-                    height={boxH}
-                    rx="8"
-                    fill="var(--chart-tooltip-bg)"
-                    stroke="var(--chart-tooltip-border)"
-                    strokeWidth="1"
+                <button
+                  type="button"
+                  onMouseEnter={() => setSelectedIndex(idx)}
+                  onFocus={() => setSelectedIndex(idx)}
+                  onClick={() =>
+                    setSelectedIndex((prev) => (prev === idx ? null : idx))
+                  }
+                  aria-label={`${item.label}: ${item.formattedValue}`}
+                  aria-pressed={isSelected}
+                  className="w-full h-full flex items-end justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm cursor-pointer"
+                >
+                  <span
+                    className={`w-full max-w-[28px] rounded-t-sm transition-all duration-150 motion-reduce:transition-none ${
+                      isSelected ? "opacity-100 ring-2 ring-ring" : "opacity-85 group-hover:opacity-100"
+                    }`}
+                    style={{
+                      height: `${pct}%`,
+                      backgroundColor:
+                        item.value > 0 ? `var(${barColorVar})` : "var(--chart-grid)",
+                    }}
                   />
-                  <text
-                    x={boxW / 2}
-                    y="16"
-                    textAnchor="middle"
-                    fontSize="12"
-                    className="fill-foreground font-bold tabular-nums"
+                </button>
+
+                {showLabel && (
+                  <span
+                    className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-medium tabular-nums"
+                    style={{ color: "var(--chart-axis)" }}
                   >
-                    {activePoint.count}
-                  </text>
-                  <text
-                    x={boxW / 2}
-                    y="30"
-                    textAnchor="middle"
-                    fontSize="10"
-                    className="fill-muted-foreground font-medium"
-                  >
-                    {activePoint.dayLabel}
-                  </text>
-                </g>
-              );
-            })()}
-          </g>
-        )}
-
-        {/* Interactive Point Dots (all points in 7D, active/sampled in 30D) */}
-        {coords.map((c, idx) => {
-          const isActive = idx === activeIdx;
-          const showDot = range === "7d" || isActive;
-          return (
-            <g
-              key={c.date}
-              onMouseEnter={() => setSelectedIdx(idx)}
-              onClick={() => setSelectedIdx(idx)}
-              className="cursor-pointer"
-            >
-              <circle cx={c.x} cy={c.y} r="14" fill="transparent" />
-              {showDot && (
-                <circle
-                  cx={c.x}
-                  cy={c.y}
-                  r={isActive ? 4.5 : 3.2}
-                  fill="var(--primary)"
-                  stroke="var(--card)"
-                  strokeWidth="2"
-                />
-              )}
-            </g>
-          );
-        })}
-
-        {/* X-Axis Date Labels */}
-        {coords.map((c, idx) => {
-          if (!visibleTickIndices.includes(idx)) return null;
-          return (
-            <text
-              key={`lbl-${c.date}`}
-              x={c.x}
-              y={plotBottom + 18}
-              textAnchor="middle"
-              fontSize="11"
-              className="fill-muted-foreground font-medium"
-            >
-              {c.dayLabel}
-            </text>
-          );
-        })}
-      </svg>
-    </div>
-  );
-}
-
-function MembershipBreakdownDonut({
-  totalMembers,
-  segments,
-}: {
-  totalMembers: number;
-  segments: MembershipBreakdownSegment[];
-}) {
-  const radius = 40;
-  const circumference = 2 * Math.PI * radius;
-
-  const arcItems = useMemo(() => {
-    const gap = segments.length > 1 ? 2.5 : 0;
-    return segments.reduce<
-      Array<MembershipBreakdownSegment & { dash: number; offset: number }>
-    >((acc, seg) => {
-      const priorPct = acc.reduce((sum, item) => sum + item.pct, 0);
-      const rawLength = (seg.pct / 100) * circumference;
-      const dash = Math.max(0, rawLength - gap);
-      const offset = -((priorPct / 100) * circumference);
-      acc.push({ ...seg, dash, offset });
-      return acc;
-    }, []);
-  }, [segments, circumference]);
-
-  return (
-    <div className="relative w-32 h-32 sm:w-36 sm:h-36 shrink-0 flex items-center justify-center">
-      <svg
-        viewBox="0 0 100 100"
-        className="w-full h-full -rotate-90 transform"
-        role="img"
-        aria-label={`Membership breakdown across ${totalMembers} active members`}
-      >
-        <circle
-          cx="50"
-          cy="50"
-          r={radius}
-          stroke="var(--muted)"
-          strokeWidth="12"
-          fill="none"
-        />
-        {arcItems.map((seg) =>
-          seg.dash > 0 ? (
-            <circle
-              key={seg.key}
-              cx="50"
-              cy="50"
-              r={radius}
-              stroke={seg.color}
-              strokeWidth="12"
-              strokeDasharray={`${seg.dash} ${circumference}`}
-              strokeDashoffset={seg.offset}
-              fill="none"
-              strokeLinecap="butt"
-            />
-          ) : null
-        )}
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none select-none">
-        <span className="text-xl sm:text-2xl font-extrabold text-foreground tabular-nums tracking-tight leading-none">
-          {totalMembers.toLocaleString("en-IN")}
-        </span>
-        <span className="text-[11px] font-medium text-muted-foreground mt-1 leading-none">
-          Members
-        </span>
+                    {item.shortLabel}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 }
 
-// ============================================================================
-// MAIN DASHBOARD VIEW
-// ============================================================================
-
-export function DashboardViewClient(props: DashboardViewProps) {
-  const {
-    gymId,
-    selectedBranchId,
-    branches,
-    generatedAtIso,
-    capabilities,
-    kpis,
-    attendanceTrend,
-    membershipBreakdown,
-    needsAttention,
-    recentActivities,
-    modalPlans,
-    loadError,
-    setupProgress,
-  } = props;
-
+export function DashboardViewClient({
+  gymId,
+  selectedBranchId,
+  branches,
+  formattedDateIST,
+  generatedAtIso,
+  capabilities,
+  kpis,
+  financialOverview,
+  attendanceTrend,
+  membersOverview,
+  needsAttention,
+  recentActivities,
+  modalPlans,
+  pilotStatus,
+  loadError,
+  setupProgress,
+}: DashboardViewProps) {
   const router = useRouter();
-  const [trendRange, setTrendRange] = useState<TrendRange>("7d");
-  const [createPlanOpen, setCreatePlanOpen] = useState(false);
   const [quickEnrollOpen, setQuickEnrollOpen] = useState(false);
-  const [setupModalManualOpen, setSetupModalManualOpen] = useState(false);
-  const [showAllMobileActions, setShowAllMobileActions] = useState(false);
+  const [createPlanOpen, setCreatePlanOpen] = useState(false);
+  const [financialRange, setFinancialRange] = useState<FinancialRange>("week");
+  const [attendanceRange, setAttendanceRange] = useState<AttendanceRange>("7d");
+
+  const showFinancials =
+    capabilities.canRecordPayments || capabilities.canViewFinancials;
 
   const canSeeSetup = capabilities.canManagePlans || capabilities.canManageMembers;
-  const { isSetupCompleted } = useSetupCompletionState(
+  const setupState = useSetupCompletionState(
     gymId,
     selectedBranchId,
     setupProgress.plansCount,
     setupProgress.membersCount
   );
-  const isSetupIncomplete = canSeeSetup && !isSetupCompleted;
 
-  const activeTrendPoints =
-    trendRange === "7d" ? attendanceTrend.points7D : attendanceTrend.points30D;
+  const showOnboardingCard =
+    canSeeSetup && !setupState.isSetupCompleted && !setupState.dismissedInSession;
+  const completedStepsCount =
+    (setupState.hasPlans ? 1 : 0) + (setupState.hasMembers ? 1 : 0);
 
-  const showFinancials = capabilities.canRecordPayments || capabilities.canViewFinancials;
+  const quickActions = useMemo(() => {
+    const actions: Array<{
+      id: string;
+      label: string;
+      icon: typeof UserPlus;
+      href?: string;
+      onClick?: () => void;
+      emphasis?: boolean;
+    }> = [];
 
-  // Build Needs Attention items from live metrics
+    if (capabilities.canManageMembers) {
+      actions.push({
+        id: "add-member",
+        label: "Add member",
+        icon: UserPlus,
+        onClick: () => setQuickEnrollOpen(true),
+        emphasis: true,
+      });
+    }
+    if (capabilities.canRecordPayments) {
+      actions.push({
+        id: "record-payment",
+        label: "Record payment",
+        icon: CreditCard,
+        href: `/app/${gymId}/payments`,
+      });
+    }
+    if (capabilities.canRecordAttendance) {
+      actions.push({
+        id: "check-in",
+        label: "Check-in",
+        icon: QrCode,
+        href: `/app/${gymId}/attendance`,
+      });
+    }
+    if (capabilities.canManagePlans) {
+      actions.push({
+        id: "create-plan",
+        label: "Create plan",
+        icon: Layers,
+        onClick: () => setCreatePlanOpen(true),
+      });
+    }
+
+    return actions;
+  }, [capabilities, gymId]);
+
+  const financialChartData = useMemo<BarDatum[]>(() => {
+    if (!financialOverview) return [];
+    const source =
+      financialRange === "week"
+        ? financialOverview.weekPoints
+        : financialOverview.monthBuckets;
+
+    return source.map((point) => ({
+      key: point.key,
+      label: point.label,
+      shortLabel: point.label,
+      value: point.collected,
+      formattedValue: formatCurrency(point.collected),
+    }));
+  }, [financialOverview, financialRange]);
+
+  const attendanceChartData = useMemo<BarDatum[]>(() => {
+    const points =
+      attendanceRange === "7d"
+        ? attendanceTrend.points7D
+        : attendanceTrend.points30D;
+
+    return points.map((point) => ({
+      key: point.date,
+      label: point.dayLabel,
+      shortLabel:
+        attendanceRange === "7d" ? point.dayLabel : point.date.slice(8, 10),
+      value: point.count,
+      formattedValue: `${point.count} ${point.count === 1 ? "check-in" : "check-ins"}`,
+    }));
+  }, [attendanceRange, attendanceTrend]);
+
+  const totalAttendanceInRange = useMemo(
+    () => attendanceChartData.reduce((sum, item) => sum + item.value, 0),
+    [attendanceChartData]
+  );
+
   const attentionItems = useMemo(() => {
     const items: Array<{
       id: string;
       title: string;
       subtitle: string;
+      count: number;
       href: string;
-      tone: "rose" | "amber" | "blue" | "primary";
-      icon: "clock" | "alert" | "phone" | "file";
+      badgeClass: string;
+      icon: typeof AlertTriangle;
     }> = [];
 
     if (needsAttention.expiringCount > 0) {
+      const renewalNote =
+        showFinancials &&
+        needsAttention.expiringRenewalValue !== null &&
+        needsAttention.expiringRenewalValue > 0
+          ? ` · ${formatCurrency(needsAttention.expiringRenewalValue)} potential renewal`
+          : "";
       items.push({
-        id: "expiring",
-        title: `${needsAttention.expiringCount} membership${
-          needsAttention.expiringCount === 1 ? "" : "s"
-        } expiring soon`,
-        subtitle:
-          showFinancials && needsAttention.expiringRenewalValue > 0
-            ? `Renewal value: ₹${needsAttention.expiringRenewalValue.toLocaleString("en-IN")}`
-            : "Expiring in the next 7 days",
+        id: "expiring-soon",
+        title: "Memberships expiring soon",
+        subtitle: `${needsAttention.expiringCount} within 7 days${renewalNote}`,
+        count: needsAttention.expiringCount,
         href: `/app/${gymId}/follow-ups`,
-        tone: "rose",
-        icon: "clock",
+        badgeClass: "bg-warning-bg text-warning-foreground border border-warning/25",
+        icon: Clock,
       });
     }
 
-    if (showFinancials && needsAttention.unpaidBalancesCount > 0) {
+    if (
+      showFinancials &&
+      needsAttention.unpaidBalancesCount !== null &&
+      needsAttention.unpaidBalancesCount > 0
+    ) {
       items.push({
-        id: "dues",
-        title: `${needsAttention.unpaidBalancesCount} pending due${
-          needsAttention.unpaidBalancesCount === 1 ? "" : "s"
-        } (₹${needsAttention.pendingDuesTotal.toLocaleString("en-IN")})`,
-        subtitle: "Follow up with members",
+        id: "pending-dues",
+        title: "Pending payments",
+        subtitle: `${needsAttention.unpaidBalancesCount} ${
+          needsAttention.unpaidBalancesCount === 1 ? "member" : "members"
+        } · ${formatCurrency(needsAttention.pendingDuesTotal ?? 0)}`,
+        count: needsAttention.unpaidBalancesCount,
         href: `/app/${gymId}/follow-ups`,
-        tone: "amber",
-        icon: "alert",
+        badgeClass:
+          "bg-destructive-bg text-destructive-foreground border border-destructive/25",
+        icon: Wallet,
       });
     }
 
-    if (needsAttention.inactive15PlusCount > 0) {
+    if (
+      showFinancials &&
+      needsAttention.pendingPaymentApprovalsCount !== null &&
+      needsAttention.pendingPaymentApprovalsCount > 0
+    ) {
       items.push({
-        id: "inactive",
-        title: `${needsAttention.inactive15PlusCount} inactive member${
-          needsAttention.inactive15PlusCount === 1 ? "" : "s"
-        } (15+ days)`,
-        subtitle: "Check in and re-engage",
-        href: capabilities.canViewReports ? `/app/${gymId}/reports` : `/app/${gymId}/members`,
-        tone: "blue",
-        icon: "phone",
-      });
-    }
-
-    if (showFinancials && needsAttention.pendingPaymentApprovalsCount > 0) {
-      items.push({
-        id: "approvals",
-        title: `${needsAttention.pendingPaymentApprovalsCount} pending payment approval${
-          needsAttention.pendingPaymentApprovalsCount === 1 ? "" : "s"
-        }`,
-        subtitle: "Review and verify UPI payments",
+        id: "payment-approvals",
+        title: "Pending payment approvals",
+        subtitle: `${needsAttention.pendingPaymentApprovalsCount} awaiting verification`,
+        count: needsAttention.pendingPaymentApprovalsCount,
         href: `/app/${gymId}/payments`,
-        tone: "primary",
-        icon: "file",
-      });
-    } else if (capabilities.canManageMembers && needsAttention.unassignedCount > 0) {
-      items.push({
-        id: "unassigned",
-        title: `${needsAttention.unassignedCount} member${
-          needsAttention.unassignedCount === 1 ? "" : "s"
-        } awaiting a plan`,
-        subtitle: "Assign a membership plan",
-        href: `/app/${gymId}/memberships?tab=unassigned`,
-        tone: "primary",
-        icon: "file",
+        badgeClass: "bg-info-bg text-info-foreground border border-info/25",
+        icon: BadgeAlert,
       });
     }
 
-    return items.slice(0, 4);
-  }, [
-    needsAttention,
-    showFinancials,
-    capabilities.canViewReports,
-    capabilities.canManageMembers,
-    gymId,
-  ]);
+    if (capabilities.canManageMembers && needsAttention.unassignedCount > 0) {
+      items.push({
+        id: "unassigned-members",
+        title: "Members awaiting a plan",
+        subtitle: `${needsAttention.unassignedCount} without an active membership`,
+        count: needsAttention.unassignedCount,
+        href: `/app/${gymId}/memberships?tab=unassigned`,
+        badgeClass: "bg-accent-subtle text-accent border border-accent/25",
+        icon: UserPlus,
+      });
+    }
 
-  const toneClasses: Record<"rose" | "amber" | "blue" | "primary", { row: string; icon: string }> = {
-    rose: {
-      row: "bg-rose-500/10 hover:bg-rose-500/15 border-rose-500/20",
-      icon: "bg-rose-500/15 text-rose-600 dark:text-rose-400",
-    },
-    amber: {
-      row: "bg-amber-500/10 hover:bg-amber-500/15 border-amber-500/20",
-      icon: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-    },
-    blue: {
-      row: "bg-sky-500/10 hover:bg-sky-500/15 border-sky-500/20",
-      icon: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
-    },
-    primary: {
-      row: "bg-primary/10 hover:bg-primary/15 border-primary/20",
-      icon: "bg-primary/15 text-primary",
-    },
-  };
+    return items;
+  }, [needsAttention, showFinancials, capabilities.canManageMembers, gymId]);
+
+  const kpiColumns =
+    showFinancials &&
+    kpis.moneyCollectedThisMonth !== null &&
+    kpis.pendingDuesTotal !== null
+      ? "4"
+      : "2";
+
+  const quickActionsGridClass =
+    quickActions.length >= 4
+      ? "grid-cols-4"
+      : quickActions.length === 3
+        ? "grid-cols-3"
+        : quickActions.length === 2
+          ? "grid-cols-2"
+          : "grid-cols-1";
+
+  const hasFinancialOverview = showFinancials && financialOverview !== null;
 
   return (
-    <div className="space-y-4">
-      {/* Non-blocking Query Error Banner */}
+    <div className="space-y-4 sm:space-y-5">
+      {/* Top Heading + Current Date (Zero duplicate branch selector) */}
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+            Dashboard
+          </h1>
+          {pilotStatus?.isPilot && pilotStatus?.isActive && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-accent-subtle text-accent border border-border">
+              {pilotStatus.badgeText}
+            </span>
+          )}
+        </div>
+
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-card border border-border text-xs sm:text-sm font-medium text-foreground shadow-[var(--shadow-card)]">
+          <Calendar className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+          <time dateTime={generatedAtIso.slice(0, 10)}>{formattedDateIST}</time>
+        </div>
+      </header>
+
+      {/* Non-blocking data fetch alert */}
       {loadError && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs sm:text-sm text-rose-700 dark:text-rose-300">
-          <div className="flex items-center gap-2 font-medium">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{loadError}</span>
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive-bg px-4 py-3 flex items-center justify-between gap-3 text-destructive-foreground"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <p className="text-xs sm:text-sm font-medium truncate">{loadError}</p>
           </div>
           <button
             type="button"
             onClick={() => router.refresh()}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-card border border-border text-foreground text-xs font-bold hover:bg-muted transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card text-foreground border border-border text-xs font-semibold hover:bg-hover transition-colors shrink-0 cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry</span>
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            Retry
           </button>
         </div>
       )}
 
-      {/* Setup Onboarding Popup (auto-opens after 3s delay or immediately from Quick Actions) */}
-      <SetupOnboardingModal
-        gymId={gymId}
-        branchId={selectedBranchId}
-        plansCount={setupProgress.plansCount}
-        membersCount={setupProgress.membersCount}
-        canManagePlans={capabilities.canManagePlans}
-        canManageMembers={capabilities.canManageMembers}
-        onOpenCreatePlan={() => setCreatePlanOpen(true)}
-        onOpenAddMember={() => setQuickEnrollOpen(true)}
-        manualOpen={setupModalManualOpen}
-        onManualOpenChange={setSetupModalManualOpen}
-      />
-
-      {/* ====================================================================
-          2. KPI CARDS ROW (4-col desktop, 2x2 mobile)
-          ==================================================================== */}
-      <section
-        aria-label="Key metrics"
-        className={`grid gap-2.5 sm:gap-3.5 ${
-          showFinancials ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-2"
-        }`}
-      >
-        <KpiCard
-          label="Active Members"
-          value={kpis.activeMembersCount.toLocaleString("en-IN")}
-          variant="green"
-          icon={<Users className="w-4 h-4 sm:w-5 sm:h-5" />}
-          trend={<DeltaPill pct={kpis.activeMembersDeltaPct} />}
-          subtext="vs. last month"
-          href={`/app/${gymId}/members`}
-        />
-
-        <KpiCard
-          label="Present Today"
-          value={kpis.presentTodayCount.toLocaleString("en-IN")}
-          variant="blue"
-          icon={<CalendarCheck className="w-4 h-4 sm:w-5 sm:h-5" />}
-          trend={<DeltaPill pct={kpis.presentDeltaPct} />}
-          subtext="vs. yesterday"
-          href={`/app/${gymId}/attendance`}
-        />
-
-        {showFinancials && (
-          <KpiCard
-            label="Money Collected"
-            value={`₹${kpis.moneyCollectedThisMonth.toLocaleString("en-IN")}`}
-            variant="purple"
-            icon={<Wallet className="w-4 h-4 sm:w-5 sm:h-5" />}
-            trend={<DeltaPill pct={kpis.moneyCollectedDeltaPct} />}
-            subtext="This Month"
-            href={`/app/${gymId}/payments`}
-            title={`Collected today: ₹${kpis.todayCollection.toLocaleString("en-IN")}`}
-          />
-        )}
-
-        {showFinancials && (
-          <KpiCard
-            label="Pending Dues"
-            value={`₹${kpis.pendingDuesTotal.toLocaleString("en-IN")}`}
-            variant="amber"
-            icon={<AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5" />}
-            subtext={
-              kpis.unpaidBalancesCount > 0
-                ? `${kpis.unpaidBalancesCount} unpaid balance${
-                    kpis.unpaidBalancesCount === 1 ? "" : "s"
-                  }`
-                : "All balances settled"
-            }
-            href={`/app/${gymId}/follow-ups`}
-          />
-        )}
-      </section>
-
-      {/* ====================================================================
-          3. QUICK ACTIONS BAR
-          ==================================================================== */}
-      <section className="bg-card border border-border rounded-2xl p-3.5 sm:p-4 shadow-xs">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Zap className="w-4 h-4 text-primary shrink-0" />
-            <span>Quick Actions</span>
-          </h2>
-          {capabilities.canViewMembers && (
-            <button
-              type="button"
-              onClick={() => setShowAllMobileActions((prev) => !prev)}
-              className="lg:hidden inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
-            >
-              <span>{showAllMobileActions ? "Show Less" : "View All"}</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 min-[360px]:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-2.5">
-          {/* 1. Complete Setup (Positioned first while setup is incomplete, replacing Record Payment) */}
-          {isSetupIncomplete && (
-            <button
-              type="button"
-              onClick={() => setSetupModalManualOpen(true)}
-              className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-primary/10 hover:bg-primary/15 active:bg-primary/20 border border-primary/35 hover:border-primary/60 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <Sparkles className="w-4 h-4 text-primary shrink-0" />
-              <span className="leading-tight">Complete Setup</span>
-            </button>
-          )}
-
-          {/* Add Member */}
-          {capabilities.canManageMembers ? (
-            <QuickEnrollModal
-              gymId={gymId}
-              branchId={selectedBranchId}
-              branches={branches}
-              plans={modalPlans}
-              triggerLabel="Add Member"
-              triggerClassName="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-orange-50/90 hover:bg-orange-100/90 active:bg-orange-100 [.dark_&]:bg-orange-500/[0.14] [.dark_&]:hover:bg-orange-500/[0.22] [.dark_&]:active:bg-orange-500/[0.26] border border-orange-200/90 hover:border-orange-300 [.dark_&]:border-orange-500/30 [.dark_&]:hover:border-orange-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all cursor-pointer [&_svg]:text-orange-600 [.dark_&]:[&_svg]:text-orange-400 [&_svg]:shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            />
-          ) : (
-            <Link
-              href={`/app/${gymId}/members`}
-              className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-orange-50/90 hover:bg-orange-100/90 active:bg-orange-100 [.dark_&]:bg-orange-500/[0.14] [.dark_&]:hover:bg-orange-500/[0.22] [.dark_&]:active:bg-orange-500/[0.26] border border-orange-200/90 hover:border-orange-300 [.dark_&]:border-orange-500/30 [.dark_&]:hover:border-orange-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <Users className="w-4 h-4 text-orange-600 [.dark_&]:text-orange-400 shrink-0" />
-              <span className="leading-tight">Members</span>
-            </Link>
-          )}
-
-          {/* Record Payment (Restored once setup is completed) */}
-          {!isSetupIncomplete && capabilities.canRecordPayments && (
-            <Link
+      {/* 4 Primary KPIs (B — Inline on mobile, compact stacked on desktop) */}
+      <section aria-label="Key metrics">
+        <KpiGrid columns={kpiColumns} ariaLabel="Dashboard key metrics">
+          {showFinancials && kpis.moneyCollectedThisMonth !== null && (
+            <KpiCard
+              solid
+              density="responsive"
+              variant="green"
+              label="Revenue collected"
+              value={formatCurrency(kpis.moneyCollectedThisMonth)}
+              subtext="This month"
+              icon={<Wallet className="w-4 h-4" />}
               href={`/app/${gymId}/payments`}
-              className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-emerald-50/90 hover:bg-emerald-100/90 active:bg-emerald-100 [.dark_&]:bg-emerald-500/[0.14] [.dark_&]:hover:bg-emerald-500/[0.22] [.dark_&]:active:bg-emerald-500/[0.26] border border-emerald-200/90 hover:border-emerald-300 [.dark_&]:border-emerald-500/30 [.dark_&]:hover:border-emerald-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <CreditCard className="w-4 h-4 text-emerald-600 [.dark_&]:text-emerald-400 shrink-0" />
-              <span className="leading-tight">Record Payment</span>
-            </Link>
+            />
           )}
 
-          {/* 3. Check-In / Manual Check-In */}
-          {capabilities.canRecordAttendance && (
-            <Link
-              href={`/app/${gymId}/attendance`}
-              className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-amber-50/90 hover:bg-amber-100/90 active:bg-amber-100 [.dark_&]:bg-amber-500/[0.14] [.dark_&]:hover:bg-amber-500/[0.22] [.dark_&]:active:bg-amber-500/[0.26] border border-amber-200/90 hover:border-amber-300 [.dark_&]:border-amber-500/30 [.dark_&]:hover:border-amber-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <QrCode className="w-4 h-4 text-amber-600 [.dark_&]:text-amber-400 shrink-0" />
-              <span className="leading-tight lg:hidden">Check-In</span>
-              <span className="leading-tight hidden lg:inline">Manual Check-In</span>
-            </Link>
-          )}
+          <KpiCard
+            solid
+            density="responsive"
+            variant="blue"
+            label="Active members"
+            value={kpis.activeMembersCount.toLocaleString("en-IN")}
+            subtext="Valid plans"
+            icon={<Users className="w-4 h-4" />}
+            href={`/app/${gymId}/members`}
+            title="Includes memberships expiring soon"
+          />
 
-          {/* 4. Create Plan (or Memberships for roles without plans:manage) */}
-          {capabilities.canManagePlans ? (
-            <button
-              type="button"
-              onClick={() => setCreatePlanOpen(true)}
-              className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-sky-50/90 hover:bg-sky-100/90 active:bg-sky-100 [.dark_&]:bg-sky-500/[0.14] [.dark_&]:hover:bg-sky-500/[0.22] [.dark_&]:active:bg-sky-500/[0.26] border border-sky-200/90 hover:border-sky-300 [.dark_&]:border-sky-500/30 [.dark_&]:hover:border-sky-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <Layers className="w-4 h-4 text-sky-600 [.dark_&]:text-sky-400 shrink-0" />
-              <span className="leading-tight">Create Plan</span>
-            </button>
-          ) : (
-            <Link
-              href={`/app/${gymId}/memberships`}
-              className="w-full min-h-[68px] lg:min-h-[44px] px-2 py-2.5 lg:px-3.5 lg:py-2.5 rounded-xl bg-sky-50/90 hover:bg-sky-100/90 active:bg-sky-100 [.dark_&]:bg-sky-500/[0.14] [.dark_&]:hover:bg-sky-500/[0.22] [.dark_&]:active:bg-sky-500/[0.26] border border-sky-200/90 hover:border-sky-300 [.dark_&]:border-sky-500/30 [.dark_&]:hover:border-sky-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex flex-col lg:flex-row items-center justify-center gap-1.5 lg:gap-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <Layers className="w-4 h-4 text-sky-600 [.dark_&]:text-sky-400 shrink-0" />
-              <span className="leading-tight">Memberships</span>
-            </Link>
-          )}
-
-          {/* 5. Follow-ups & Dues (Always visible on lg, toggleable via View All on mobile) */}
-          {capabilities.canViewMembers && (
-            <Link
+          {showFinancials && kpis.pendingDuesTotal !== null && (
+            <KpiCard
+              solid
+              density="responsive"
+              variant="amber"
+              label="Pending dues"
+              value={formatCurrency(kpis.pendingDuesTotal)}
+              subtext={
+                kpis.unpaidBalancesCount && kpis.unpaidBalancesCount > 0
+                  ? `${kpis.unpaidBalancesCount} ${
+                      kpis.unpaidBalancesCount === 1 ? "member" : "members"
+                    }`
+                  : "All balances settled"
+              }
+              icon={<AlertTriangle className="w-4 h-4" />}
               href={`/app/${gymId}/follow-ups`}
-              className={`${
-                showAllMobileActions
-                  ? "col-span-2 min-[360px]:col-span-4 lg:col-span-1 flex"
-                  : "hidden lg:flex"
-              } w-full min-h-[48px] lg:min-h-[44px] px-3 py-2.5 rounded-xl bg-yellow-50/90 hover:bg-yellow-100/90 active:bg-yellow-100 [.dark_&]:bg-yellow-500/[0.14] [.dark_&]:hover:bg-yellow-500/[0.22] [.dark_&]:active:bg-yellow-500/[0.26] border border-yellow-200/90 hover:border-yellow-300 [.dark_&]:border-yellow-500/30 [.dark_&]:hover:border-yellow-400/50 text-foreground font-semibold text-[12px] lg:text-xs flex-row items-center justify-center gap-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background`}
-            >
-              <Bell className="w-4 h-4 text-amber-600 [.dark_&]:text-amber-400 shrink-0" />
-              <span className="leading-tight">Follow-ups &amp; Dues</span>
-            </Link>
+            />
           )}
-        </div>
+
+          <KpiCard
+            solid
+            density="responsive"
+            variant="purple"
+            label="Today's attendance"
+            value={kpis.presentTodayCount.toLocaleString("en-IN")}
+            subtext="Checked in today"
+            icon={<CalendarCheck className="w-4 h-4" />}
+            href={`/app/${gymId}/attendance`}
+          />
+        </KpiGrid>
       </section>
 
-      {/* ====================================================================
-          4. ANALYTICS ROW: ATTENDANCE TREND + MEMBERSHIP BREAKDOWN
-          ==================================================================== */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Attendance Trend (Left on Desktop, Full-width on Mobile) */}
-        <div className="lg:col-span-7 bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-primary shrink-0" />
-              <span>Attendance Trend</span>
+      {/* Single compact Quick Actions bar */}
+      {quickActions.length > 0 && (
+        <section
+          aria-label="Quick actions"
+          className="rounded-xl bg-card border border-border p-3 sm:p-4 shadow-[var(--shadow-card)]"
+        >
+          <div className="flex items-center justify-between mb-2.5">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Quick actions
             </h2>
-
-            <div className="relative">
-              <select
-                aria-label="Select attendance trend period"
-                value={trendRange}
-                onChange={(e) => setTrendRange(e.target.value as TrendRange)}
-                className="h-8 pl-2.5 pr-7 rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/25 appearance-none cursor-pointer"
-              >
-                <option value="7d">Last 7 Days</option>
-                <option value="30d">Last 30 Days</option>
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground absolute right-2 top-2.5 pointer-events-none" />
-            </div>
           </div>
 
-          <AttendanceTrendChart points={activeTrendPoints} range={trendRange} gymId={gymId} />
-        </div>
+          <div className={`grid ${quickActionsGridClass} gap-2 sm:gap-3`}>
+            {quickActions.map((action) => {
+              const Icon = action.icon;
+              const sharedClass = `flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1.5 sm:gap-2.5 rounded-lg border px-1.5 py-2.5 sm:px-3.5 sm:py-2.5 text-center sm:text-left transition-colors min-w-0 cursor-pointer ${
+                action.emphasis
+                  ? "bg-primary text-primary-foreground border-primary hover:bg-primary-hover"
+                  : "bg-card-elevated text-foreground border-border hover:bg-hover"
+              }`;
 
-        {/* Membership Breakdown (Right on Desktop, Full-width on Mobile) */}
-        <div className="lg:col-span-5 bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-primary shrink-0" />
-              <span>Membership Breakdown</span>
-            </h2>
-            <Link
-              href={`/app/${gymId}/memberships`}
-              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
-            >
-              <span>View</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
+              const inner = (
+                <>
+                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] sm:text-sm font-semibold leading-tight break-words sm:truncate max-w-full">
+                    {action.label}
+                  </span>
+                </>
+              );
+
+              if (action.href) {
+                return (
+                  <Link key={action.id} href={action.href} className={sharedClass}>
+                    {inner}
+                  </Link>
+                );
+              }
+
+              return (
+                <button
+                  key={action.id}
+                  type="button"
+                  onClick={action.onClick}
+                  className={sharedClass}
+                >
+                  {inner}
+                </button>
+              );
+            })}
           </div>
+        </section>
+      )}
 
-          {membershipBreakdown.totalMembers === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-4 text-center">
-              <MembershipBreakdownDonut totalMembers={0} segments={[]} />
-              <p className="text-xs text-muted-foreground mt-3">
-                No active members yet. Add members to see your breakdown.
+      {/* Inline Assisted Onboarding Checklist ("Get your gym ready") */}
+      {showOnboardingCard && (
+        <section
+          aria-label="Get your gym ready"
+          className="rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-foreground">
+                  Get your gym ready
+                </h2>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-accent-subtle text-accent border border-border tabular-nums">
+                  {completedStepsCount} of 2 done
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                Set up membership plans and bring in your members to start tracking attendance, renewals, and dues.
               </p>
             </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3 sm:gap-5 my-auto py-1">
-              <MembershipBreakdownDonut
-                totalMembers={membershipBreakdown.totalMembers}
-                segments={membershipBreakdown.segments}
-              />
 
-              <div className="flex-1 min-w-0 space-y-2">
-                {membershipBreakdown.segments.map((seg) => (
-                  <div
-                    key={seg.key}
-                    className="flex items-center justify-between gap-2 text-xs sm:text-sm"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: seg.color }}
-                      />
-                      <span className="font-medium text-foreground truncate">{seg.label}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 tabular-nums shrink-0">
-                      <span className="font-bold text-foreground">
-                        {seg.count.toLocaleString("en-IN")}
-                      </span>
-                      <span className="text-xs text-muted-foreground w-10 text-right">
-                        ({seg.pct}%)
-                      </span>
-                    </div>
-                  </div>
-                ))}
+            <button
+              type="button"
+              onClick={() => dismissSetupForSession(setupState.dismissedSessionKey)}
+              aria-label="Dismiss onboarding checklist"
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-hover transition-colors shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div
+            role="progressbar"
+            aria-valuenow={completedStepsCount}
+            aria-valuemin={0}
+            aria-valuemax={2}
+            aria-label="Onboarding setup progress"
+            className="h-1.5 w-full rounded-full bg-surface-inset overflow-hidden"
+          >
+            <div
+              className="h-full bg-accent transition-all duration-200 motion-reduce:transition-none"
+              style={{ width: `${(completedStepsCount / 2) * 100}%` }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Step 1: Create membership plans (routes cleanly to Memberships) */}
+            <div className="rounded-lg border border-border bg-card-elevated p-3.5 sm:p-4 flex flex-col justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span
+                  className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-xs font-bold shrink-0 ${
+                    setupState.hasPlans
+                      ? "bg-success-bg text-success-foreground border border-success/25"
+                      : "bg-accent text-accent-foreground"
+                  }`}
+                >
+                  {setupState.hasPlans ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    "1"
+                  )}
+                </span>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Create membership plans
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {setupState.hasPlans
+                      ? `${setupProgress.plansCount} active ${
+                          setupProgress.plansCount === 1 ? "plan" : "plans"
+                        } configured for billing and duration tracking.`
+                      : "Define pricing and durations in Memberships before assigning plans to members."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pl-9">
+                <Link
+                  href={`/app/${gymId}/memberships`}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    setupState.hasPlans
+                      ? "bg-card text-foreground border border-border hover:bg-hover"
+                      : "bg-primary text-primary-foreground hover:bg-primary-hover"
+                  }`}
+                >
+                  <span>
+                    {setupState.hasPlans ? "Manage plans" : "Create membership plans"}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
               </div>
             </div>
-          )}
-        </div>
-      </section>
 
-      {/* ====================================================================
-          5. LOWER ROW: NEEDS ATTENTION + RECENT ACTIVITY
-          ==================================================================== */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Needs Attention */}
-        <div className="lg:col-span-6 bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
-              <Bell className="w-4 h-4 text-primary shrink-0" />
-              <span>Needs Attention</span>
-            </h2>
-            <Link
-              href={`/app/${gymId}/follow-ups`}
-              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
-            >
-              <span>View All</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </Link>
+            {/* Step 2: Quick data migration */}
+            <div className="rounded-lg border border-border bg-card-elevated p-3.5 sm:p-4 flex flex-col justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span
+                  className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-xs font-bold shrink-0 ${
+                    setupState.hasMembers
+                      ? "bg-success-bg text-success-foreground border border-success/25"
+                      : "bg-accent text-accent-foreground"
+                  }`}
+                >
+                  {setupState.hasMembers ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    "2"
+                  )}
+                </span>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Quick data migration
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {setupState.hasMembers
+                      ? `${setupProgress.membersCount} ${
+                          setupProgress.membersCount === 1 ? "member" : "members"
+                        } already added to this branch.`
+                      : "CSV import creates basic member records (name, phone, email, optional gender & notes). Plans and payments can be assigned afterward."}
+                  </p>
+                </div>
+              </div>
+
+              {capabilities.canManageMembers && (
+                <div className="flex flex-wrap items-center gap-2 pl-9">
+                  <BulkImportModal
+                    gymId={gymId}
+                    branchId={selectedBranchId}
+                    branches={branches}
+                    triggerLabel="Import CSV"
+                    triggerClassName="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-hover transition-colors cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQuickEnrollOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-foreground border border-border hover:bg-hover transition-colors cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Add members individually</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Personal onboarding support */}
+          <div className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <Upload className="w-4 h-4 text-accent shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-semibold text-foreground">
+                  Personal onboarding support
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Have spreadsheets in another format? Our team can help clean and prepare your member import.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href={COMPANY_CONTACT.callUrl}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-foreground border border-border hover:bg-hover transition-colors"
+              >
+                <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Call {COMPANY_CONTACT.phone}</span>
+              </a>
+              <a
+                href={COMPANY_CONTACT.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-foreground border border-success/25 hover:opacity-90 transition-opacity"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>WhatsApp support</span>
+              </a>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Primary Two-Column Analytic & Action Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        {/* Financial Overview (hidden cleanly from unauthorized roles) */}
+        {hasFinancialOverview && financialOverview && (
+          <section
+            aria-label="Financial overview"
+            className="lg:col-span-7 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-foreground">
+                  Financial overview
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Recorded collections & outstanding balances
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Financial chart timeframe"
+                  className="inline-flex rounded-lg bg-surface-inset p-0.5 border border-border"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={financialRange === "week"}
+                    onClick={() => setFinancialRange("week")}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                      financialRange === "week"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    7 days
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={financialRange === "month"}
+                    onClick={() => setFinancialRange("month")}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                      financialRange === "month"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    This month
+                  </button>
+                </div>
+
+                <Link
+                  href={
+                    capabilities.canViewReports
+                      ? `/app/${gymId}/reports`
+                      : `/app/${gymId}/payments`
+                  }
+                  className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+                >
+                  <span>{capabilities.canViewReports ? "Reports" : "Payments"}</span>
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="rounded-lg bg-card-elevated border border-border p-2.5 sm:p-3">
+                <p className="text-[11px] font-medium text-muted-foreground truncate">
+                  Collected (Month)
+                </p>
+                <p className="text-sm sm:text-base font-bold text-foreground tabular-nums mt-0.5">
+                  {formatCurrency(financialOverview.collectedThisMonth)}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-card-elevated border border-border p-2.5 sm:p-3">
+                <p className="text-[11px] font-medium text-muted-foreground truncate">
+                  Collected today
+                </p>
+                <p className="text-sm sm:text-base font-bold text-foreground tabular-nums mt-0.5">
+                  {formatCurrency(financialOverview.collectedToday)}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-card-elevated border border-border p-2.5 sm:p-3">
+                <p className="text-[11px] font-medium text-muted-foreground truncate">
+                  Pending dues
+                </p>
+                <p
+                  className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${
+                    (kpis.pendingDuesTotal ?? 0) > 0
+                      ? "text-warning-foreground"
+                      : "text-foreground"
+                  }`}
+                >
+                  {formatCurrency(kpis.pendingDuesTotal ?? 0)}
+                </p>
+              </div>
+            </div>
+
+            <InteractiveBarChart
+              data={financialChartData}
+              ariaLabel="Collections breakdown bar chart"
+              emptyLabel="No payments recorded in this period"
+              barColorVar="--chart-1"
+            />
+          </section>
+        )}
+
+        {/* Requires Attention */}
+        <section
+          aria-label="Requires attention"
+          className={`${
+            hasFinancialOverview ? "lg:col-span-5" : "lg:col-span-12"
+          } rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] flex flex-col gap-3`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-foreground">
+                Requires attention
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Operational follow-ups needing action
+              </p>
+            </div>
+            {attentionItems.length > 0 && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-warning-bg text-warning-foreground border border-warning/25 tabular-nums">
+                {attentionItems.reduce((sum, item) => sum + item.count, 0)}
+              </span>
+            )}
           </div>
 
           {attentionItems.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-8 text-center rounded-xl bg-muted/30 border border-dashed border-border px-4">
-              <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-2">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-              <p className="text-sm font-semibold text-foreground">All caught up!</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                No expiring plans, pending dues, or inactive alerts right now.
+            <div className="flex-1 rounded-lg border border-dashed border-border bg-card-elevated/60 p-6 flex flex-col items-center justify-center text-center gap-2">
+              <span className="w-9 h-9 rounded-full bg-success-bg text-success-foreground border border-success/25 inline-flex items-center justify-center">
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <p className="text-sm font-semibold text-foreground">All caught up</p>
+              <p className="text-xs text-muted-foreground max-w-xs">
+                No urgent expiring memberships or follow-ups at the moment.
               </p>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <ul className="divide-y divide-divider">
               {attentionItems.map((item) => {
-                const style = toneClasses[item.tone];
+                const Icon = item.icon;
                 return (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-colors ${style.row}`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${style.icon}`}
-                      >
-                        {item.icon === "clock" && <Clock className="w-4 h-4" />}
-                        {item.icon === "alert" && <AlertTriangle className="w-4 h-4" />}
-                        {item.icon === "phone" && <PhoneCall className="w-4 h-4" />}
-                        {item.icon === "file" && <FileCheck2 className="w-4 h-4" />}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-bold text-foreground truncate">
-                          {item.title}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground truncate">
-                          {item.subtitle}
+                  <li key={item.id}>
+                    <Link
+                      href={item.href}
+                      className="flex items-center justify-between gap-3 py-2.5 px-2 -mx-2 rounded-lg hover:bg-hover transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 ${item.badgeClass}`}
+                        >
+                          <Icon className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {item.subtitle}
+                          </p>
                         </div>
                       </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-                  </Link>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-bold text-foreground tabular-nums px-2 py-0.5 rounded-md bg-card-elevated border border-border">
+                          {item.count}
+                        </span>
+                        <ChevronRight
+                          className="w-4 h-4 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </Link>
+                  </li>
                 );
               })}
+            </ul>
+          )}
+        </section>
+
+        {/* Members Overview (Segmented Active vs Expiring Soon bar) */}
+        <section
+          aria-label="Members overview"
+          className="lg:col-span-12 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-foreground">
+                Members overview
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Active-plan breakdown across valid and upcoming renewals
+              </p>
+            </div>
+
+            <Link
+              href={`/app/${gymId}/members`}
+              className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+            >
+              <span>View all members</span>
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+
+          {membersOverview.totalWithKnownStatus === 0 ? (
+            <div className="rounded-lg border border-dashed border-border bg-card-elevated/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                No active memberships in this branch yet.
+              </p>
+              <Link
+                href={`/app/${gymId}/memberships`}
+                className="text-xs font-semibold text-accent hover:underline shrink-0"
+              >
+                Assign or create a plan
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div
+                role="group"
+                aria-label="Active membership distribution"
+                className="h-3.5 w-full rounded-full bg-surface-inset overflow-hidden flex gap-0.5 p-0.5 border border-border"
+              >
+                {membersOverview.segments
+                  .filter((seg) => seg.count > 0)
+                  .map((seg) => {
+                    const widthPct = Math.max(
+                      4,
+                      Math.round(
+                        (seg.count / membersOverview.totalWithKnownStatus) * 100
+                      )
+                    );
+                    const toneColor =
+                      seg.tone === "warning"
+                        ? "var(--warning)"
+                        : seg.tone === "danger"
+                          ? "var(--destructive)"
+                          : "var(--success)";
+
+                    return (
+                      <Link
+                        key={seg.key}
+                        href={seg.href}
+                        aria-label={`${seg.label}: ${seg.count} members`}
+                        title={`${seg.label}: ${seg.count}`}
+                        className="h-full rounded-full transition-opacity hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        style={{
+                          width: `${widthPct}%`,
+                          backgroundColor: toneColor,
+                        }}
+                      />
+                    );
+                  })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  {membersOverview.segments.map((seg) => {
+                    const pct = Math.round(
+                      (seg.count / membersOverview.totalWithKnownStatus) * 100
+                    );
+                    const dotColor =
+                      seg.tone === "warning"
+                        ? "var(--warning)"
+                        : seg.tone === "danger"
+                          ? "var(--destructive)"
+                          : "var(--success)";
+
+                    return (
+                      <Link
+                        key={seg.key}
+                        href={seg.href}
+                        className="inline-flex items-center gap-2 text-xs hover:underline"
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: dotColor }}
+                          aria-hidden="true"
+                        />
+                        <span className="text-muted-foreground font-medium">
+                          {seg.label}
+                        </span>
+                        <span className="font-bold text-foreground tabular-nums">
+                          {seg.count}
+                        </span>
+                        <span className="text-muted-foreground tabular-nums">
+                          ({pct}%)
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {membersOverview.totalWithKnownStatus} active total
+                </span>
+              </div>
+
+              {membersOverview.hasOtherMembers && (
+                <p className="text-xs text-muted-foreground">
+                  Reflects active memberships only; members awaiting plan assignment or with past contracts are tracked in{" "}
+                  <Link href={`/app/${gymId}/members`} className="text-accent hover:underline">
+                    Members
+                  </Link>
+                  .
+                </p>
+              )}
             </div>
           )}
-        </div>
+        </section>
+
+        {/* Attendance Trend */}
+        <section
+          aria-label="Attendance trend"
+          className="lg:col-span-7 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] flex flex-col justify-between gap-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-foreground">
+                Attendance trend
+              </h2>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {attendanceRange === "7d"
+                  ? `${totalAttendanceInRange} total check-ins · ${attendanceTrend.uniqueMembers7D} unique ${
+                      attendanceTrend.uniqueMembers7D === 1 ? "member" : "members"
+                    }`
+                  : `${totalAttendanceInRange} total check-ins in last 30 days`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div
+                role="group"
+                aria-label="Attendance chart timeframe"
+                className="inline-flex rounded-lg bg-surface-inset p-0.5 border border-border"
+              >
+                <button
+                  type="button"
+                  aria-pressed={attendanceRange === "7d"}
+                  onClick={() => setAttendanceRange("7d")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    attendanceRange === "7d"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  7D
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={attendanceRange === "30d"}
+                  onClick={() => setAttendanceRange("30d")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    attendanceRange === "30d"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  30D
+                </button>
+              </div>
+
+              <Link
+                href={`/app/${gymId}/attendance`}
+                className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+              >
+                <span>Attendance</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+
+          <InteractiveBarChart
+            data={attendanceChartData}
+            ariaLabel="Daily member check-ins bar chart"
+            emptyLabel="No check-ins recorded in this window"
+            barColorVar="--chart-2"
+            showEveryNthLabel={attendanceRange === "7d" ? 1 : 5}
+          />
+        </section>
 
         {/* Recent Activity */}
-        <div className="lg:col-span-6 bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
-              <Clock className="w-4 h-4 text-primary shrink-0" />
-              <span>Recent Activity</span>
-            </h2>
+        <section
+          aria-label="Recent activity"
+          className="lg:col-span-5 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] flex flex-col gap-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-foreground">
+                Recent activity
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Latest check-ins, plans, and updates
+              </p>
+            </div>
+
             <Link
               href={
-                capabilities.canViewReports
-                  ? `/app/${gymId}/reports`
-                  : `/app/${gymId}/attendance`
+                capabilities.canRecordAttendance
+                  ? `/app/${gymId}/attendance`
+                  : `/app/${gymId}/members`
               }
-              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
+              className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
             >
-              <span>View All</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <span>View log</span>
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
 
           {recentActivities.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-8 text-center rounded-xl bg-muted/30 border border-dashed border-border px-4">
-              <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-2">
-                <Clock className="w-5 h-5" />
-              </div>
-              <p className="text-sm font-semibold text-foreground">No recent activity yet</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Check-ins, payments, and new enrollments will show up here.
+            <div className="flex-1 rounded-lg border border-dashed border-border bg-card-elevated/60 p-6 flex flex-col items-center justify-center text-center gap-1.5">
+              <Clock className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm font-semibold text-foreground">
+                No recent activity yet
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Member enrollments, payments, and check-ins will appear here.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-border">
-              {recentActivities.map((act, idx) => (
-                <Link
-                  key={act.id}
-                  href={act.href}
-                  className={`py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3 hover:bg-muted/40 -mx-1.5 px-1.5 rounded-lg transition-colors ${
-                    idx >= 3 ? "hidden sm:flex" : "flex"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                        act.type === "check_in"
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                          : act.type === "payment"
-                          ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
-                          : act.type === "membership"
-                          ? "bg-violet-500/15 text-violet-600 dark:text-violet-400"
-                          : act.type === "member"
-                          ? "bg-primary/10 text-primary"
-                          : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                      }`}
+            <ul className="divide-y divide-divider">
+              {recentActivities.slice(0, 6).map((item) => {
+                const { icon: Icon, badgeClass } = getActivityMeta(item.type);
+                return (
+                  <li key={item.id}>
+                    <Link
+                      href={item.href}
+                      className="flex items-center justify-between gap-3 py-2.5 px-2 -mx-2 rounded-lg hover:bg-hover transition-colors"
                     >
-                      {act.type === "check_in" && <CheckCircle2 className="w-4 h-4" />}
-                      {act.type === "payment" && <CreditCard className="w-4 h-4" />}
-                      {act.type === "membership" && <RefreshCw className="w-4 h-4" />}
-                      {act.type === "member" && <UserPlus className="w-4 h-4" />}
-                      {act.type === "plan" && <Layers className="w-4 h-4" />}
-                    </div>
-                    <span className="text-xs sm:text-sm font-medium text-foreground truncate">
-                      {act.title}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-muted-foreground whitespace-nowrap tabular-nums shrink-0">
-                    {formatRelativeTime(act.timestamp, generatedAtIso)}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 ${badgeClass}`}
+                        >
+                          <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-medium text-foreground truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {formatRelativeTime(item.timestamp, generatedAtIso)}
+                          </p>
+                        </div>
+                      </div>
 
-      {/* Help & Support Bar (Remains available after onboarding completion) */}
+                      <CheckInTimeBadge isoTime={item.timestamp} />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* Persistent Help & Support Bar */}
       <DashboardHelpSupportBar gymId={gymId} />
 
-      {/* Controlled Quick Enroll Modal (for Setup Popup Step 2) */}
+      {/* Controlled Action Modals */}
       {capabilities.canManageMembers && (
         <QuickEnrollModal
           gymId={gymId}
@@ -1098,10 +1367,10 @@ export function DashboardViewClient(props: DashboardViewProps) {
           hideTrigger
           controlledOpen={quickEnrollOpen}
           onControlledClose={() => setQuickEnrollOpen(false)}
+          onSuccess={() => router.refresh()}
         />
       )}
 
-      {/* Create Plan Modal (reused from existing memberships component) */}
       {capabilities.canManagePlans && (
         <CreatePlanModal
           gymId={gymId}

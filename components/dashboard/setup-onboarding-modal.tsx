@@ -122,6 +122,16 @@ export function useSetupCompletionState(
   };
 }
 
+export function dismissSetupForSession(dismissedSessionKey: string) {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(dismissedSessionKey, "1");
+    emitOnboardingStorageChange();
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function SetupOnboardingModal({
   gymId,
   branchId,

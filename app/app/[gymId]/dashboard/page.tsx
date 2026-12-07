@@ -6,11 +6,12 @@ import { resolveBranchContext } from "@/lib/auth/branch-context";
 import {
   DashboardViewClient,
   type AttendanceTrendPoint,
-  type MembershipBreakdownSegment,
+  type FinancialChartPoint,
+  type MembersOverviewSegment,
   type NeedsAttentionSummary,
   type RecentActivityItem,
 } from "@/components/dashboard/dashboard-view-client";
-import { getISTDateString, getTodayIST } from "@/lib/utils";
+import { getTodayIST } from "@/lib/utils";
 
 interface PageProps {
   params: Promise<{ gymId: string }>;
@@ -24,11 +25,6 @@ function addDaysIST(baseDateStr: string, days: number): string {
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const date = String(d.getDate()).padStart(2, "0");
   return `${year}-${month}-${date}`;
-}
-
-function calculateDeltaPct(curr: number, prev: number): number {
-  if (prev === 0) return curr > 0 ? 100 : 0;
-  return Math.round(((curr - prev) / prev) * 1000) / 10;
 }
 
 interface RawMembershipItem {
@@ -50,25 +46,6 @@ interface RawMembershipItem {
   } | null;
 }
 
-type PlanBucketKey = "monthly" | "quarterly" | "yearly" | "trial" | "other" | "no_plan";
-
-function classifyPlanBucket(planName: string, price: number, durationDays: number): PlanBucketKey {
-  const lower = planName.toLowerCase();
-  if (price === 0 || lower.includes("trial") || durationDays <= 20) {
-    return "trial";
-  }
-  if (durationDays >= 21 && durationDays <= 45) {
-    return "monthly";
-  }
-  if (durationDays >= 46 && durationDays <= 120) {
-    return "quarterly";
-  }
-  if (durationDays >= 300) {
-    return "yearly";
-  }
-  return "other";
-}
-
 export default async function DashboardPage({ params, searchParams }: PageProps) {
   const [{ gymId }, resolvedSearchParams, cookieStore, authContext] = await Promise.all([
     params,
@@ -76,6 +53,17 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     cookies(),
     params.then(({ gymId: id }) => getAuthorizedActionContext({ gymId: id })),
   ]);
+
+  const capabilities = {
+    canManageMembers: hasCapability(authContext.role, "members:manage"),
+    canRecordPayments: hasCapability(authContext.role, "payments:record"),
+    canRecordAttendance: hasCapability(authContext.role, "attendance:record"),
+    canManagePlans: hasCapability(authContext.role, "plans:manage"),
+    canViewMembers: hasCapability(authContext.role, "members:view"),
+    canViewReports: hasCapability(authContext.role, "reports:view"),
+    canViewFinancials: hasCapability(authContext.role, "financial:view"),
+  };
+  const showFinancials = capabilities.canRecordPayments || capabilities.canViewFinancials;
 
   const cookieBranch = cookieStore.get(`gymapra_branch_${gymId}`)?.value;
   const requestedBranchId =
@@ -99,17 +87,11 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const generatedAtIso = now.toISOString();
   const todayStr = getTodayIST();
   const sixtyDaysAgoStr = addDaysIST(todayStr, -60);
-  const fifteenDaysAgoStr = addDaysIST(todayStr, -15);
-  const yesterdayStr = addDaysIST(todayStr, -1);
 
   const [currYear, currMonth] = todayStr.split("-").map(Number);
   const currentMonthPrefix = `${currYear}-${String(currMonth).padStart(2, "0")}`;
-  const currentMonthStartStr = `${currentMonthPrefix}-01`;
-  const prevMonthDate = new Date(Date.UTC(currYear, currMonth - 2, 1));
-  const prevMonthPrefix = prevMonthDate.toISOString().slice(0, 7);
 
   const formattedDateIST = new Date(todayStr + "T12:00:00+05:30").toLocaleDateString("en-IN", {
-    weekday: "short",
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -169,16 +151,6 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     attendance60DaysQuery = attendance60DaysQuery.in("branch_id", gymBranchIds);
   }
 
-  let paymentsQuery = supabase
-    .from("payments")
-    .select("id, membership_id, amount, payment_method, payment_status, payment_date, created_at")
-    .eq("gym_id", gymId);
-  if (isValidBranchFilter) {
-    paymentsQuery = paymentsQuery.eq("branch_id", selectedBranchId);
-  } else if (gymBranchIds.length > 0) {
-    paymentsQuery = paymentsQuery.in("branch_id", gymBranchIds);
-  }
-
   let membershipsQuery = supabase
     .from("memberships")
     .select(
@@ -205,19 +177,6 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     recentAttendanceQuery = recentAttendanceQuery.in("branch_id", gymBranchIds);
   }
 
-  let recentPaymentsQuery = supabase
-    .from("payments")
-    .select("id, amount, payment_status, created_at, members(id, full_name), branches(name)")
-    .eq("gym_id", gymId)
-    .in("payment_status", ["paid", "partial"])
-    .order("created_at", { ascending: false })
-    .limit(5);
-  if (isValidBranchFilter) {
-    recentPaymentsQuery = recentPaymentsQuery.eq("branch_id", selectedBranchId);
-  } else if (gymBranchIds.length > 0) {
-    recentPaymentsQuery = recentPaymentsQuery.in("branch_id", gymBranchIds);
-  }
-
   let recentMembershipsQuery = supabase
     .from("memberships")
     .select("id, created_at, status, members(id, full_name), membership_plans(name)")
@@ -230,26 +189,57 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     recentMembershipsQuery = recentMembershipsQuery.in("branch_id", gymBranchIds);
   }
 
+  // Only query payments when role is authorized to view financial/payment data
+  const buildPaymentsQueries = () => {
+    let paymentsQuery = supabase
+      .from("payments")
+      .select("id, membership_id, amount, payment_method, payment_status, payment_date, created_at")
+      .eq("gym_id", gymId);
+    if (isValidBranchFilter) {
+      paymentsQuery = paymentsQuery.eq("branch_id", selectedBranchId);
+    } else if (gymBranchIds.length > 0) {
+      paymentsQuery = paymentsQuery.in("branch_id", gymBranchIds);
+    }
+
+    let recentPaymentsQuery = supabase
+      .from("payments")
+      .select("id, amount, payment_status, created_at, members(id, full_name), branches(name)")
+      .eq("gym_id", gymId)
+      .in("payment_status", ["paid", "partial"])
+      .order("created_at", { ascending: false })
+      .limit(5);
+    if (isValidBranchFilter) {
+      recentPaymentsQuery = recentPaymentsQuery.eq("branch_id", selectedBranchId);
+    } else if (gymBranchIds.length > 0) {
+      recentPaymentsQuery = recentPaymentsQuery.in("branch_id", gymBranchIds);
+    }
+
+    return Promise.all([paymentsQuery, recentPaymentsQuery]);
+  };
+
   const [
     allMembersRes,
     attendanceCountRes,
     attendance60DaysRes,
-    paymentsRes,
     membershipsRes,
     recentAttendanceRes,
     plansRes,
-    recentPaymentsRes,
     recentMembershipsRes,
+    [paymentsRes, recentPaymentsRes],
   ] = await Promise.all([
     allMembersQuery,
     attendanceCountQuery,
     attendance60DaysQuery,
-    paymentsQuery,
     membershipsQuery,
     recentAttendanceQuery,
     plansQuery,
-    recentPaymentsQuery,
     recentMembershipsQuery,
+    showFinancials
+      ? buildPaymentsQueries()
+      : Promise.resolve([
+          { data: [], error: null },
+          { data: [], error: null },
+        ]),
   ]);
 
   const queryErrors = [
@@ -270,16 +260,6 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const pilotStatus = authContext.trialStatus;
   const branchList = authContext.branches;
 
-  const capabilities = {
-    canManageMembers: hasCapability(authContext.role, "members:manage"),
-    canRecordPayments: hasCapability(authContext.role, "payments:record"),
-    canRecordAttendance: hasCapability(authContext.role, "attendance:record"),
-    canManagePlans: hasCapability(authContext.role, "plans:manage"),
-    canViewMembers: hasCapability(authContext.role, "members:view"),
-    canViewReports: hasCapability(authContext.role, "reports:view"),
-    canViewFinancials: hasCapability(authContext.role, "financial:view"),
-  };
-
   const metadataName =
     typeof authContext.user.user_metadata?.full_name === "string"
       ? authContext.user.user_metadata.full_name
@@ -299,12 +279,6 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     (m) => !m.memberships || m.memberships.length === 0
   ).length;
 
-  const prevMonthActiveCount = activeMembers.filter((m) => {
-    if (!m.created_at) return false;
-    return getISTDateString(m.created_at) < currentMonthStartStr;
-  }).length;
-  const activeMembersDeltaPct = calculateDeltaPct(activeMembersCount, prevMonthActiveCount);
-
   const plansList = plansRes.data || [];
   const plansCount = plansList.length;
   const modalPlans = plansList.map((p) => ({
@@ -315,55 +289,46 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   }));
 
   const todayCheckIns = attendanceCountRes.count ?? 0;
-  const allPayments = paymentsRes.data || [];
   const rawMemberships = (membershipsRes.data || []) as unknown as RawMembershipItem[];
 
-  // Revenue calculations (only paid / partial payments count as collected)
+  // Authorized payments aggregation
+  const allPayments = showFinancials ? paymentsRes.data || [] : [];
   const validPayments = allPayments.filter(
     (p) => p.payment_status === "paid" || p.payment_status === "partial"
   );
-  const pendingPaymentApprovalsCount = allPayments.filter(
-    (p) => p.payment_status === "pending"
-  ).length;
+  const pendingPaymentApprovalsCount = showFinancials
+    ? allPayments.filter((p) => p.payment_status === "pending").length
+    : null;
 
-  const todayCollection =
-    Math.round(
-      validPayments
-        .filter((p) => p.payment_date === todayStr)
-        .reduce((sum, p) => sum + Number(p.amount), 0) * 100
-    ) / 100;
+  const todayCollection = showFinancials
+    ? Math.round(
+        validPayments
+          .filter((p) => p.payment_date === todayStr)
+          .reduce((sum, p) => sum + Number(p.amount), 0) * 100
+      ) / 100
+    : null;
 
-  const moneyCollectedThisMonth =
-    Math.round(
-      validPayments
-        .filter((p) => p.payment_date?.startsWith(currentMonthPrefix))
-        .reduce((sum, p) => sum + Number(p.amount), 0) * 100
-    ) / 100;
+  const moneyCollectedThisMonth = showFinancials
+    ? Math.round(
+        validPayments
+          .filter((p) => p.payment_date?.startsWith(currentMonthPrefix))
+          .reduce((sum, p) => sum + Number(p.amount), 0) * 100
+      ) / 100
+    : null;
 
-  const moneyCollectedPrevMonth =
-    Math.round(
-      validPayments
-        .filter((p) => p.payment_date?.startsWith(prevMonthPrefix))
-        .reduce((sum, p) => sum + Number(p.amount), 0) * 100
-    ) / 100;
-
-  const moneyCollectedDeltaPct = calculateDeltaPct(
-    moneyCollectedThisMonth,
-    moneyCollectedPrevMonth
-  );
-
-  // Payment totals mapped by membership ID
   const paymentSumByMembership = new Map<string, number>();
-  validPayments.forEach((p) => {
-    if (p.membership_id) {
-      paymentSumByMembership.set(
-        p.membership_id,
-        (paymentSumByMembership.get(p.membership_id) || 0) + Number(p.amount)
-      );
-    }
-  });
+  if (showFinancials) {
+    validPayments.forEach((p) => {
+      if (p.membership_id) {
+        paymentSumByMembership.set(
+          p.membership_id,
+          (paymentSumByMembership.get(p.membership_id) || 0) + Number(p.amount)
+        );
+      }
+    });
+  }
 
-  // Active memberships, Pending Dues, Expiring Soon (7d), and Member -> Active Plan map
+  // Active memberships, Pending Dues (if authorized), and Expiring Soon (7d)
   let totalOutstandingDues = 0;
   let unpaidBalancesCount = 0;
   let expiringCount = 0;
@@ -384,11 +349,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     }
 
     const planPrice = Number(m.membership_plans?.price || 0);
-    const paid = paymentSumByMembership.get(m.id) || 0;
-    const dues = Math.max(0, planPrice - paid);
-    if (dues > 0) {
-      totalOutstandingDues += dues;
-      unpaidBalancesCount += 1;
+    if (showFinancials) {
+      const paid = paymentSumByMembership.get(m.id) || 0;
+      const dues = Math.max(0, planPrice - paid);
+      if (dues > 0) {
+        totalOutstandingDues += dues;
+        unpaidBalancesCount += 1;
+      }
     }
 
     const expDateObj = new Date(m.end_date + "T00:00:00+05:30");
@@ -397,31 +364,90 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     );
     if (daysLeft >= 0 && daysLeft <= 7) {
       expiringCount += 1;
-      expiringRenewalValue += planPrice;
-    }
-  });
-
-  totalOutstandingDues = Math.round(totalOutstandingDues * 100) / 100;
-  expiringRenewalValue = Math.round(expiringRenewalValue * 100) / 100;
-
-  // Attendance series (30D + 7D slice) & Inactive 15+ days calculation
-  const attendanceByDate = new Map<string, number>();
-  const latestCheckInByMember = new Map<string, string>();
-
-  (attendance60DaysRes.data || []).forEach((a) => {
-    if (a.check_in_date) {
-      attendanceByDate.set(a.check_in_date, (attendanceByDate.get(a.check_in_date) || 0) + 1);
-      if (a.member_id) {
-        const prevLatest = latestCheckInByMember.get(a.member_id);
-        if (!prevLatest || a.check_in_date > prevLatest) {
-          latestCheckInByMember.set(a.member_id, a.check_in_date);
-        }
+      if (showFinancials) {
+        expiringRenewalValue += planPrice;
       }
     }
   });
 
-  const yesterdayCheckIns = attendanceByDate.get(yesterdayStr) || 0;
-  const presentDeltaPct = calculateDeltaPct(todayCheckIns, yesterdayCheckIns);
+  const roundedPendingDues = showFinancials
+    ? Math.round(totalOutstandingDues * 100) / 100
+    : null;
+  const roundedExpiringValue = showFinancials
+    ? Math.round(expiringRenewalValue * 100) / 100
+    : null;
+
+  // Supported financial chart series (Collected revenue only; expenses omitted pending dashboard query)
+  let financialOverview: {
+    collectedThisMonth: number;
+    collectedToday: number;
+    weekPoints: FinancialChartPoint[];
+    monthBuckets: FinancialChartPoint[];
+  } | null = null;
+
+  if (showFinancials && moneyCollectedThisMonth !== null && todayCollection !== null) {
+    const collectedByDate = new Map<string, number>();
+    validPayments.forEach((p) => {
+      if (p.payment_date) {
+        collectedByDate.set(
+          p.payment_date,
+          (collectedByDate.get(p.payment_date) || 0) + Number(p.amount || 0)
+        );
+      }
+    });
+
+    const weekPoints: FinancialChartPoint[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const dStr = addDaysIST(todayStr, -i);
+      const dObj = new Date(dStr + "T12:00:00+05:30");
+      weekPoints.push({
+        key: dStr,
+        label: dObj.toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          timeZone: "Asia/Kolkata",
+        }),
+        collected: Math.round((collectedByDate.get(dStr) || 0) * 100) / 100,
+      });
+    }
+
+    const bucketSums = [0, 0, 0, 0];
+    validPayments.forEach((p) => {
+      if (!p.payment_date?.startsWith(currentMonthPrefix)) return;
+      const dayOfMonth = Number(p.payment_date.slice(8, 10));
+      if (dayOfMonth >= 1 && dayOfMonth <= 7) bucketSums[0] += Number(p.amount || 0);
+      else if (dayOfMonth <= 14) bucketSums[1] += Number(p.amount || 0);
+      else if (dayOfMonth <= 21) bucketSums[2] += Number(p.amount || 0);
+      else bucketSums[3] += Number(p.amount || 0);
+    });
+    const monthLabels = ["1–7", "8–14", "15–21", "22+"];
+    const monthBuckets: FinancialChartPoint[] = monthLabels.map((label, idx) => ({
+      key: `w${idx + 1}`,
+      label,
+      collected: Math.round(bucketSums[idx] * 100) / 100,
+    }));
+
+    financialOverview = {
+      collectedThisMonth: moneyCollectedThisMonth,
+      collectedToday: todayCollection,
+      weekPoints,
+      monthBuckets,
+    };
+  }
+
+  // Attendance 7D / 30D series + 7-day unique visitors count
+  const attendanceByDate = new Map<string, number>();
+  const sevenDayStartStr = addDaysIST(todayStr, -6);
+  const uniqueMembers7DSet = new Set<string>();
+
+  (attendance60DaysRes.data || []).forEach((a) => {
+    if (a.check_in_date) {
+      attendanceByDate.set(a.check_in_date, (attendanceByDate.get(a.check_in_date) || 0) + 1);
+      if (a.member_id && a.check_in_date >= sevenDayStartStr && a.check_in_date <= todayStr) {
+        uniqueMembers7DSet.add(a.member_id);
+      }
+    }
+  });
 
   const points30D: AttendanceTrendPoint[] = [];
   for (let i = 29; i >= 0; i--) {
@@ -437,74 +463,47 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   }
   const points7D = points30D.slice(-7);
 
-  // Inactive members (15+ days): active members enrolled > 15 days ago with no check-in in last 15 days
-  const inactive15PlusCount = activeMembers.filter((m) => {
-    const createdIST = m.created_at ? getISTDateString(m.created_at) : todayStr;
-    if (createdIST > fifteenDaysAgoStr) return false;
-    const lastCheckIn = latestCheckInByMember.get(m.id);
-    return !lastCheckIn || lastCheckIn < fifteenDaysAgoStr;
-  }).length;
-
-  // Membership Breakdown by plan bucket across active members
-  const bucketMeta: Array<{ key: PlanBucketKey; label: string; color: string }> = [
-    { key: "monthly", label: "Monthly", color: "var(--primary)" },
-    { key: "quarterly", label: "Quarterly", color: "#0EA5E9" },
-    { key: "yearly", label: "Yearly", color: "#8B5CF6" },
-    { key: "trial", label: "Trial", color: "#10B981" },
-    { key: "other", label: "Other", color: "#F59E0B" },
-    { key: "no_plan", label: "No Plan", color: "#94A3B8" },
-  ];
-
-  const bucketCounts: Record<PlanBucketKey, number> = {
-    monthly: 0,
-    quarterly: 0,
-    yearly: 0,
-    trial: 0,
-    other: 0,
-    no_plan: 0,
-  };
-
+  // Mutually exclusive active-contract status overview (Active non-expiring vs Expiring soon)
+  // Expired status rows are excluded by the current `.eq("status", "active")` query and deferred cleanly.
+  let healthyActiveCount = 0;
+  let expiringSoonMemberCount = 0;
   activeMembers.forEach((m) => {
     const activeMembership = activeMembershipByMember.get(m.id);
-    if (!activeMembership || !activeMembership.membership_plans) {
-      bucketCounts.no_plan += 1;
-      return;
-    }
-    const bucket = classifyPlanBucket(
-      activeMembership.membership_plans.name || "",
-      Number(activeMembership.membership_plans.price || 0),
-      Number(activeMembership.membership_plans.duration_days || 30)
+    if (!activeMembership) return;
+    const expDateObj = new Date(activeMembership.end_date + "T00:00:00+05:30");
+    const daysLeft = Math.round(
+      (expDateObj.getTime() - todayDateObj.getTime()) / (1000 * 60 * 60 * 24)
     );
-    bucketCounts[bucket] += 1;
+    if (daysLeft >= 0 && daysLeft <= 7) {
+      expiringSoonMemberCount += 1;
+    } else if (daysLeft > 7) {
+      healthyActiveCount += 1;
+    }
   });
 
-  const membershipBreakdownSegments: MembershipBreakdownSegment[] = bucketMeta
-    .filter((b) => bucketCounts[b.key] > 0)
-    .map((b) => ({
-      key: b.key,
-      label: b.label,
-      count: bucketCounts[b.key],
-      pct: activeMembersCount > 0 ? Math.round((bucketCounts[b.key] / activeMembersCount) * 100) : 0,
-      color: b.color,
-    }));
-
-  // Normalize rounding drift so percentages sum cleanly to 100 when members exist
-  if (membershipBreakdownSegments.length > 0 && activeMembersCount > 0) {
-    const pctSum = membershipBreakdownSegments.reduce((s, seg) => s + seg.pct, 0);
-    if (pctSum !== 100) {
-      membershipBreakdownSegments[0].pct = Math.max(
-        0,
-        membershipBreakdownSegments[0].pct + (100 - pctSum)
-      );
-    }
-  }
+  const membersOverviewSegments: MembersOverviewSegment[] = [
+    {
+      key: "active",
+      label: "Active",
+      count: healthyActiveCount,
+      tone: "success",
+      href: `/app/${gymId}/members`,
+    },
+    {
+      key: "expiring",
+      label: "Expiring soon",
+      count: expiringSoonMemberCount,
+      tone: "warning",
+      href: `/app/${gymId}/follow-ups`,
+    },
+  ];
+  const membersOverviewTotal = healthyActiveCount + expiringSoonMemberCount;
 
   const needsAttention: NeedsAttentionSummary = {
     expiringCount,
-    expiringRenewalValue,
-    unpaidBalancesCount,
-    pendingDuesTotal: totalOutstandingDues,
-    inactive15PlusCount,
+    expiringRenewalValue: roundedExpiringValue,
+    unpaidBalancesCount: showFinancials ? unpaidBalancesCount : null,
+    pendingDuesTotal: roundedPendingDues,
     pendingPaymentApprovalsCount,
     unassignedCount,
   };
@@ -611,22 +610,22 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         capabilities={capabilities}
         kpis={{
           activeMembersCount,
-          activeMembersDeltaPct,
           presentTodayCount: todayCheckIns,
-          presentDeltaPct,
           moneyCollectedThisMonth,
-          moneyCollectedDeltaPct,
           todayCollection,
-          pendingDuesTotal: totalOutstandingDues,
-          unpaidBalancesCount,
+          pendingDuesTotal: roundedPendingDues,
+          unpaidBalancesCount: showFinancials ? unpaidBalancesCount : null,
         }}
+        financialOverview={financialOverview}
         attendanceTrend={{
           points7D,
           points30D,
+          uniqueMembers7D: uniqueMembers7DSet.size,
         }}
-        membershipBreakdown={{
-          totalMembers: activeMembersCount,
-          segments: membershipBreakdownSegments,
+        membersOverview={{
+          totalWithKnownStatus: membersOverviewTotal,
+          segments: membersOverviewSegments,
+          hasOtherMembers: totalMembersCount > membersOverviewTotal,
         }}
         needsAttention={needsAttention}
         recentActivities={recentActivities}

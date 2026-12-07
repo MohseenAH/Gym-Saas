@@ -5,26 +5,54 @@ import { getCachedGymAuthContext } from "@/lib/auth/guard";
 import { hasCapability } from "@/lib/auth/capabilities";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
 import {
-  ReportsOverviewClient,
-  OverviewMember,
-  OverviewMembership,
-  OverviewAttendance,
-} from "@/components/reports/reports-overview-client";
+  getLocalTodayDateString,
+  isoTimestampToISTDate,
+} from "@/lib/reports/report-utils";
+import { APP_TIMEZONE } from "@/lib/config/timezone";
+import {
+  UnifiedReportsClient,
+  type UnifiedReportAttendance,
+  type UnifiedReportExpense,
+  type UnifiedReportMember,
+  type UnifiedReportMembership,
+  type UnifiedReportPayment,
+  type UnifiedReportTab,
+} from "@/components/reports/unified-reports-client";
 
 interface ReportsPageProps {
   params: Promise<{ gymId: string }>;
-  searchParams?: Promise<{ branchId?: string }>;
+  searchParams?: Promise<{ branchId?: string; tab?: string }>;
 }
 
-export default async function ReportsPage({ params, searchParams }: ReportsPageProps) {
+const VALID_TABS = new Set<UnifiedReportTab>([
+  "overview",
+  "financial",
+  "members",
+  "attendance",
+]);
+
+export default async function ReportsPage({
+  params,
+  searchParams,
+}: ReportsPageProps) {
   const { gymId } = await params;
   const resolvedSearchParams = searchParams ? await searchParams : {};
 
-  // Financial route lockdown: Floor staff cannot view revenue or activity analytics
   const authContext = await getCachedGymAuthContext(gymId);
   if (!hasCapability(authContext.role, "reports:view")) {
     redirect(`/app/${gymId}/attendance`);
   }
+
+  // Strictly enforce separate financial:view capability before any payment/expense query
+  const canViewFinancials = hasCapability(authContext.role, "financial:view");
+
+  const requestedTab = resolvedSearchParams.tab;
+  const initialTab: UnifiedReportTab =
+    requestedTab &&
+    VALID_TABS.has(requestedTab as UnifiedReportTab) &&
+    (canViewFinancials || requestedTab !== "financial")
+      ? (requestedTab as UnifiedReportTab)
+      : "overview";
 
   const cookieStore = await cookies();
   const cookieBranch = cookieStore.get(`gymapra_branch_${gymId}`)?.value;
@@ -33,18 +61,18 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
       ? resolvedSearchParams.branchId
       : cookieBranch;
 
-  const supabase = await createClient();
-
   const branchContext = resolveBranchContext({
     role: authContext.role,
     authorizedBranchIds: authContext.branchIds,
     requestedBranchId,
   });
 
-  // 1. Members Query (filtered by branch)
+  const supabase = await createClient();
+
+  // 1. Members Query (branch scoped)
   let membersQuery = supabase
     .from("members")
-    .select("id, full_name, phone, status, branch_id, created_at")
+    .select("id, full_name, status, branch_id, created_at")
     .eq("gym_id", gymId)
     .order("created_at", { ascending: false });
 
@@ -55,10 +83,10 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
   }
 
   // 2. Memberships Query
-  let membershipsQuery = supabase
+  const membershipsQuery = supabase
     .from("memberships")
     .select(
-      "id, member_id, plan_id, start_date, end_date, status, created_at, membership_plans(name, price), members(branch_id)"
+      "id, member_id, plan_id, start_date, end_date, status, branch_id, membership_plans(name), members(branch_id)"
     )
     .eq("gym_id", gymId)
     .order("end_date", { ascending: false });
@@ -66,7 +94,7 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
   // 3. Attendance Query
   let attendanceQuery = supabase
     .from("attendance")
-    .select("id, member_id, branch_id, check_in_date, check_in_time, check_in_method")
+    .select("id, member_id, branch_id, check_in_date, check_in_method")
     .eq("gym_id", gymId)
     .order("check_in_date", { ascending: false })
     .limit(5000);
@@ -77,20 +105,60 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
     attendanceQuery = attendanceQuery.in("branch_id", branchContext.effectiveBranchIds);
   }
 
-  const [membersRes, membershipsRes, attendanceRes] = await Promise.all([
-    membersQuery,
-    membershipsQuery,
-    attendanceQuery,
-  ]);
+  // 4 & 5. Financial Queries ONLY when authorized via financial:view
+  const financialPromise = canViewFinancials
+    ? (() => {
+        let paymentsQuery = supabase
+          .from("payments")
+          .select(
+            "id, amount, payment_method, payment_status, payment_date, membership_id, branch_id"
+          )
+          .eq("gym_id", gymId)
+          .order("payment_date", { ascending: false });
 
-  const rawMembers = membersRes.data || [];
-  const rawMemberships = membershipsRes.data || [];
-  const rawAttendance = attendanceRes.data || [];
+        let expensesQuery = supabase
+          .from("expenses")
+          .select("id, amount, category, expense_date, payment_method, branch_id")
+          .eq("gym_id", gymId)
+          .order("expense_date", { ascending: false });
+
+        if (branchContext.selectedBranchId) {
+          paymentsQuery = paymentsQuery.eq("branch_id", branchContext.selectedBranchId);
+          expensesQuery = expensesQuery.eq("branch_id", branchContext.selectedBranchId);
+        } else if (branchContext.effectiveBranchIds.length > 0) {
+          paymentsQuery = paymentsQuery.in("branch_id", branchContext.effectiveBranchIds);
+          expensesQuery = expensesQuery.in("branch_id", branchContext.effectiveBranchIds);
+        }
+
+        return Promise.all([paymentsQuery, expensesQuery]);
+      })()
+    : Promise.resolve([
+        { data: null, error: null },
+        { data: null, error: null },
+      ] as const);
+
+  const [[membersRes, membershipsRes, attendanceRes], [paymentsRes, expensesRes]] =
+    await Promise.all([
+      Promise.all([membersQuery, membershipsQuery, attendanceQuery]),
+      financialPromise,
+    ]);
+
+  const queryErrors = [
+    membersRes.error,
+    membershipsRes.error,
+    attendanceRes.error,
+    paymentsRes.error,
+    expensesRes.error,
+  ].filter(Boolean);
+
+  const loadError =
+    queryErrors.length > 0
+      ? "Some report data could not be refreshed right now. Try retrying."
+      : null;
 
   interface DbMember {
     id: string;
     full_name: string;
-    phone?: string | null;
     status: string;
     branch_id: string;
     created_at: string;
@@ -103,8 +171,8 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
     start_date: string;
     end_date: string;
     status: string;
-    created_at: string;
-    membership_plans?: { name?: string; price?: number } | null;
+    branch_id?: string | null;
+    membership_plans?: { name?: string } | null;
     members?: { branch_id?: string } | null;
   }
 
@@ -113,62 +181,126 @@ export default async function ReportsPage({ params, searchParams }: ReportsPageP
     member_id: string;
     branch_id: string;
     check_in_date: string;
-    check_in_time?: string | null;
     check_in_method?: string | null;
   }
 
-  const members: OverviewMember[] = ((rawMembers as unknown as DbMember[]) || []).map((m) => ({
+  interface DbPayment {
+    id: string;
+    amount: number | string;
+    payment_method: string;
+    payment_status: string;
+    payment_date: string;
+    membership_id?: string | null;
+    branch_id: string;
+  }
+
+  interface DbExpense {
+    id: string;
+    amount: number | string;
+    category: string;
+    expense_date: string;
+    payment_method: string;
+    branch_id: string;
+  }
+
+  const members: UnifiedReportMember[] = (
+    (membersRes.data as unknown as DbMember[]) || []
+  ).map((m) => ({
     id: m.id,
     fullName: m.full_name || "Unknown Member",
-    phone: m.phone || "",
     status: m.status || "inactive",
     branchId: m.branch_id,
-    createdAt: m.created_at,
+    createdDateIST: isoTimestampToISTDate(m.created_at),
   }));
 
-  // Filter memberships strictly by authorized branch context
-  const filteredMemberships = ((rawMemberships as unknown as DbMembership[]) || []).filter((m) => {
-    const memberBranchId = m.members?.branch_id;
-    if (!memberBranchId) return true;
+  const filteredMemberships = (
+    (membershipsRes.data as unknown as DbMembership[]) || []
+  ).filter((m) => {
+    const memberBranchId = m.branch_id || m.members?.branch_id;
+    if (!memberBranchId) return false;
     return branchContext.selectedBranchId
       ? memberBranchId === branchContext.selectedBranchId
-      : branchContext.effectiveBranchIds.includes(memberBranchId);
+      : branchContext.effectiveBranchIds.length === 0 ||
+          branchContext.effectiveBranchIds.includes(memberBranchId);
   });
 
-  const memberships: OverviewMembership[] = filteredMemberships.map((m) => ({
+  const memberships: UnifiedReportMembership[] = filteredMemberships.map((m) => ({
     id: m.id,
     memberId: m.member_id,
     planId: m.plan_id,
     planName: m.membership_plans?.name || "Standard Plan",
-    planPrice: Number(m.membership_plans?.price || 0),
     startDate: m.start_date,
     endDate: m.end_date,
     status: m.status,
-    createdAt: m.created_at,
-    branchId: m.members?.branch_id || "",
+    branchId: m.branch_id || m.members?.branch_id || "",
   }));
 
-  const attendance: OverviewAttendance[] = ((rawAttendance as unknown as DbAttendance[]) || []).map((a) => ({
+  const rawAttendance = (attendanceRes.data as unknown as DbAttendance[]) || [];
+  const attendanceTruncated = rawAttendance.length >= 5000;
+  const attendance: UnifiedReportAttendance[] = rawAttendance.map((a) => ({
     id: a.id,
     memberId: a.member_id,
     branchId: a.branch_id,
     checkInDate: a.check_in_date,
-    checkInTime: a.check_in_time,
     checkInMethod: a.check_in_method,
   }));
 
-  const activeBranch = authContext.branches.find((b) => b.id === branchContext.selectedBranchId);
+  const payments: UnifiedReportPayment[] | null = canViewFinancials
+    ? ((paymentsRes.data as unknown as DbPayment[]) || []).map((p) => ({
+        id: p.id,
+        amount: Number(p.amount),
+        paymentMethod: p.payment_method,
+        paymentStatus: p.payment_status,
+        paymentDate: String(p.payment_date).slice(0, 10),
+        membershipId: p.membership_id,
+        branchId: p.branch_id,
+      }))
+    : null;
+
+  const expenses: UnifiedReportExpense[] | null = canViewFinancials
+    ? ((expensesRes.data as unknown as DbExpense[]) || []).map((e) => ({
+        id: e.id,
+        amount: Number(e.amount),
+        category: e.category,
+        expenseDate: String(e.expense_date).slice(0, 10),
+        paymentMethod: e.payment_method,
+        branchId: e.branch_id,
+      }))
+    : null;
+
+  const authorizedBranches =
+    branchContext.effectiveBranchIds.length > 0
+      ? authContext.branches.filter((b) =>
+          branchContext.effectiveBranchIds.includes(b.id)
+        )
+      : authContext.branches;
+
+  const activeBranch = authContext.branches.find(
+    (b) => b.id === branchContext.selectedBranchId
+  );
   const activeBranchName = activeBranch ? activeBranch.name : "All Branches";
+  const isMultiBranchScope =
+    !branchContext.selectedBranchId && authorizedBranches.length > 1;
+  const todayStr = getLocalTodayDateString(APP_TIMEZONE);
 
   return (
     <div className="max-w-7xl mx-auto">
-      <ReportsOverviewClient
+      <UnifiedReportsClient
         gymId={gymId}
-        gymName={authContext.gym?.name || "GymApra Fitness Club"}
+        gymName={authContext.gym?.name || "GymApra"}
         activeBranchName={activeBranchName}
+        branches={authorizedBranches}
+        isMultiBranchScope={isMultiBranchScope}
+        todayStr={todayStr}
+        initialTab={initialTab}
+        canViewFinancials={canViewFinancials}
         members={members}
         memberships={memberships}
         attendance={attendance}
+        attendanceTruncated={attendanceTruncated}
+        payments={payments}
+        expenses={expenses}
+        loadError={loadError}
       />
     </div>
   );
