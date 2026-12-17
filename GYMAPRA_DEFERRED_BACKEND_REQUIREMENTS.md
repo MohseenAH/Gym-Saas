@@ -1,6 +1,6 @@
 # GymApra V2 — Deferred Backend Requirements Register
 
-**Updated through:** Run 4A (Reports Mobile Layout Corrections)  
+**Updated through:** Run 5A (Bulk Import V2 & Assisted Gym Onboarding)  
 **Branch:** `ui/prelaunch-refinement`  
 **Constraint:** UI sprint only; no Supabase schema, migration, RLS, RPC, or server-side business-logic modifications were made.
 
@@ -70,15 +70,56 @@
 
 ---
 
-## 4. Bulk Import V2 Limitations
+## 4. Bulk Import V2 & Assisted Onboarding Backend Requirements
 
-### 4.1 Excel Parsing, Financial & Membership Migration Deferred
-- **Where observed:** [`components/members/bulk-import-modal.tsx`](components/members/bulk-import-modal.tsx), [`lib/actions/members.ts`](lib/actions/members.ts) (`previewBulkImportMembersAction`, `bulkImportMembersAction`)
-- **Current behavior:**
-  - Existing workflow strictly imports `.csv` contact rows (`Full Name, Phone, Email, Notes`, max 500 rows) as unassigned members with pending portal invitations.
-  - `.xlsx`/`.xls` parsing, plan matching, historical start/end date assignment, opening payments, and pending balance migration are not supported in backend actions.
-- **Proposed backend correction & acceptance tests:**
-  - Implement transactional batch RPC/server action supporting plan resolution, membership contract creation, opening payment ledger entries, and idempotency keys under RLS in the dedicated Bulk Import V2 backend sprint.
+### 4.1 Excel (`.xlsx`) Parser Selection & Security Review
+- **Current limitation:** [`components/members/bulk-import-modal.tsx`](components/members/bulk-import-modal.tsx) restricts uploads strictly to UTF-8 `.csv` files parsed by [`parseCsv`](lib/utils.ts).
+- **Relevant files:** [`components/members/bulk-import-modal.tsx`](components/members/bulk-import-modal.tsx), [`lib/utils.ts`](lib/utils.ts), `package.json`.
+- **Proposed solution:** Evaluate and approve a hardened Excel parser (`exceljs` or sandboxed strict XML reader) enforcing workbook sheet count (`Members` only), formula injection rejection, external link/macro rejection, zip-bomb decompression byte caps, and max 500 rows before enabling `.xlsx` upload & template downloads.
+- **Acceptance test:** Malicious `.xlsx` payloads (XXE, zip bomb, formulas, extra sheets, >500 rows) are rejected cleanly without crashing the server or client; valid 11-column workbooks parse identically to CSV.
+
+### 4.2 Provisional 11-Column Expanded Migration Template
+- **Current limitation:** [`previewBulkImportMembersAction`](lib/actions/members.ts) and [`bulkImportMembersAction`](lib/actions/members.ts) accept only 4 columns (`Full Name`, `Phone`, `Email`, `Notes`).
+- **Provisional expanded schema (awaiting backend approval):** `Full Name`, `Phone`, `Email`, `Notes`, `Joining Date`, `Membership Plan`, `Start Date`, `Expiry Date`, `Agreed Fee`, `Amount Paid`, `Balance Due`.
+- **Relevant files:** [`lib/actions/members.ts`](lib/actions/members.ts), [`components/members/bulk-import-modal.tsx`](components/members/bulk-import-modal.tsx).
+- **Proposed solution:** Extend Zod validation schemas and preview RPC to validate optional joining dates, exact plan names, contract dates, and opening financial arithmetic (`Agreed Fee - Amount Paid = Balance Due`).
+- **Acceptance test:** Live templates expose all 11 columns once the backend contract ships, and unknown optional fields remain blank rather than defaulted to `0`.
+
+### 4.3 Missing Member Demographic & Lifecycle Schema Columns
+- **Current limitation:** `public.members` lacks `joining_date`, `gender`, `date_of_birth`, `whatsapp_phone`, and `emergency_contact_*` (see Section 1.1).
+- **Relevant files:** [`supabase/migrations/20260922000001_v2_identity_schema.sql`](supabase/migrations/20260922000001_v2_identity_schema.sql), [`lib/actions/members.ts`](lib/actions/members.ts).
+- **Proposed solution:** Add nullable `joining_date DATE` alongside optional demographic columns and populate during migration without fabricating join dates from import timestamps.
+- **Acceptance test:** Historical members retain their original `joining_date` across Members list and Member profile views.
+
+### 4.4 Historical Membership History & Accurate Active/Expired Classification
+- **Current limitation:** Imported members currently receive no `public.memberships` contract rows and appear as `Unassigned` (`status = 'active'` on `public.members`, no plan). Also past contracts with `end_date < todayIST` are not systematically transitioned to `'expired'`.
+- **Relevant files:** [`supabase/migrations/20260922000003_v2_operational_schema.sql`](supabase/migrations/20260922000003_v2_operational_schema.sql), [`lib/actions/members.ts`](lib/actions/members.ts), [`lib/utils/membership-status.ts`](lib/utils/membership-status.ts).
+- **Proposed solution:** Resolve plan by authorized branch/gym, insert `memberships` contracts with `status = 'expired'` when `expiry_date < todayIST` or `'active'` when `expiry_date >= todayIST`.
+- **Acceptance test:** Imported expired contracts appear under `Expired` rather than `Unassigned`, and active contracts inside 7 days appear under `Expiring soon`.
+
+### 4.5 Historical Payment Handling, Agreed Fees, Discount Persistence & Opening Balances
+- **Current limitation:** `public.memberships` has no `plan_price_snapshot`, `discount_amount`, or `agreed_fee`/`net_payable` columns, and `public.payments` has no `is_historical_opening_balance` flag.
+- **Financial & UX impact:** Recording historical `Amount Paid` into standard `payments` would falsely inflate current-month revenue on Dashboard & Reports; converting unknown `Balance Due` into `0` would silently erase unverified balances.
+- **Proposed solution:** Store historical paid totals as non-revenue opening settlement metadata (`is_opening_migration = true` or dedicated migration ledger) excluded from live monthly collection metrics, and persist nullable `agreed_fee`, `opening_paid`, and `opening_balance_due` (leaving unknown dues as `NULL`, never `0`).
+- **Acceptance test:** Importing a member with `Agreed Fee = 3000, Amount Paid = 2000, Balance Due = 1000` shows `₹1,000` pending due in Follow-ups without increasing Dashboard/Reports "This month collections" by `₹2,000`.
+
+### 4.6 Transactional Batch Writes, DB Duplicate Enforcement & Idempotent Retries
+- **Current limitation:** `bulkImportMembersAction` performs application-level phone existence queries followed by chunks of 100 inserts, catching `23505` unique violations per-row without idempotency batch keys or cross-table transaction atomicity (for future member + membership + opening balance writes).
+- **Relevant files:** [`lib/actions/members.ts`](lib/actions/members.ts) (lines 779–845), [`supabase/migrations/20260922000001_v2_identity_schema.sql`](supabase/migrations/20260922000001_v2_identity_schema.sql).
+- **Security & reliability limitation:** Concurrent UI tabs or overlapping imports could race between the pre-insert `SELECT` and chunk `INSERT`; frontend duplicate suppression (`executeInFlightRef`) does not replace DB uniqueness + idempotent transaction RPCs.
+- **Proposed solution:** Wrap multi-table member migration in a PostgreSQL transactional RPC (`SECURITY INVOKER` + RLS check) keyed by client `import_batch_idempotency_key`, relying on DB unique constraints `(gym_id, phone)` / `(branch_id, phone)` per tenancy rule.
+- **Acceptance test:** Submitting the exact batch twice concurrently creates each member once with identical final summary and zero partial orphan rows.
+
+### 4.7 Row-Level Execution Results, Progress Reporting & Import Audit History
+- **Current limitation:** `BulkImportExecutionResult` (`lib/actions/members.ts:483`) declares `errors?: Array<{ row: number; phone: string; error: string }>`, but `bulkImportMembersAction` currently leaves `errors` unpopulated and returns aggregate `importedCount`, `skippedCount`, and `failedCount` only after completion (no streaming/job table).
+- **Relevant files:** [`lib/actions/members.ts`](lib/actions/members.ts), [`components/members/bulk-import-modal.tsx`](components/members/bulk-import-modal.tsx).
+- **Proposed solution:** Return per-row outcome statuses (`rowIndex`, `outcome: 'imported' | 'skipped' | 'failed'`, `error`) from the transactional batch RPC, optionally store `import_batches` audit logs (`actor_user_id`, `branch_id`, `counts`, `created_at`), and expose downloadable row-level execution reports.
+- **Acceptance test:** Simulated single-row write failures report the exact failed row index & reason on Stage 3 (`Results`) and allow downloading a complete per-row CSV report.
+
+### 4.8 Branch Authorization, Data Privacy & Server Onboarding Persistence
+- **Branch authorization:** Multi-branch managers restricted to specific branches must have `targetBranchId` validated server-side against `authContext.branchIds` (`getAuthorizedActionContext`), and Stage 1 requires explicit selection rather than auto-picking `branches[0]` when `"All Branches"` is active.
+- **Data privacy:** No member CSV rows are logged to browser console or sent automatically to external AI endpoints; future server endpoints handling raw uploaded spreadsheets must purge temp buffers after processing and redact PII from structured server logs.
+- **Onboarding dismissal persistence:** Currently [`setup-onboarding-modal.tsx`](components/dashboard/setup-onboarding-modal.tsx) stores session dismissal in `sessionStorage` (`gymapra_setup_dismissed_${scopeKey}`) and completion in `localStorage`; cross-device persistence belongs in user/gym preference metadata (Section 6.6).
 
 ---
 
@@ -192,3 +233,60 @@
 - **Affected reports:** `Detailed business reports` Coming Soon card at the bottom of [`components/reports/unified-reports-client.tsx`](components/reports/unified-reports-client.tsx) (Run 4A removes active CSV/Print controls from the top Reports bar while preserving `downloadCSV` / `computeSafeComparison` inside [`lib/reports/report-utils.ts`](lib/reports/report-utils.ts) for existing utilities/other modules).
 - **Missing capability:** Server-side generation of multi-horizon (`1 month`, `3 months`, `6 months`, `1 year`) PDF business performance statements covering collections, expenses, membership performance, and attendance across authorized gym/branch scopes.
 - **Required verification:** Verify downloaded PDF statements enforce exact gym/branch RLS boundaries, exclude financial sections when `!financial:view`, reconcile totals against underlying payments/expenses ledger entries, and handle empty/multi-year datasets cleanly without timeouts.
+
+---
+
+## 8. First Complete UI Release Sprint Findings (Modules 1–10)
+
+### 8.1 Member Follow-Up Contact History Table (`member_follow_ups`)
+- **Affected pages:** [`app/app/[gymId]/members/[memberId]/page.tsx`](app/app/[gymId]/members/[memberId]/page.tsx), [`components/members/member-profile-client.tsx`](components/members/member-profile-client.tsx), [`components/follow-ups/follow-ups-client.tsx`](components/follow-ups/follow-ups-client.tsx).
+- **Current behavior:** Follow-up call outcomes, contact timestamps, and promised payment dates exist only in browser `localStorage` (`gymapra_followup_${memberId}`) with no Supabase `member_follow_ups` table. Member Profile omits the Follow-up card rather than presenting browser-local or mock contact logs as persisted database records.
+- **Proposed backend changes:** Create `public.member_follow_ups` (gym/branch RLS scoped, storing `member_id`, `outcome`, `notes`, `promised_date`, `logged_by`, `created_at`) and wire server actions for Follow-ups & Member Profile.
+
+### 8.2 Persistent Promotional Offers Table (`public.membership_offers`)
+- **Affected pages:** [`app/app/[gymId]/memberships/page.tsx`](app/app/[gymId]/memberships/page.tsx), [`components/memberships/plans-manager-client.tsx`](components/memberships/plans-manager-client.tsx), [`components/memberships/memberships-client.tsx`](components/memberships/memberships-client.tsx).
+- **Current behavior:** Offers & promotions persist only in `localStorage` (`gymapra_offers_${gymId}`), do not sync across devices/staff, and are not enforced server-side during enrollment or renewal.
+- **Proposed backend changes:** Add `public.membership_offers` with gym/branch scoping, plan eligibility mapping, redemption counters, and server-side discount validation during enrollment/renewal.
+
+### 8.3 Post-Invite Branch Access Editing & Invitation Resend (`lib/actions/invitations.ts`)
+- **Affected pages:** [`app/app/[gymId]/staff/page.tsx`](app/app/[gymId]/staff/page.tsx), [`app/app/[gymId]/staff/client.tsx`](app/app/[gymId]/staff/client.tsx).
+- **Current behavior:** Staff branch scope (`branch_ids`) can be chosen at invitation creation time (`createStaffInvitationAction`), while `updateStaffRoleAction` updates `gym_users.role` only; no server action exists to update existing staff `user_branch_access` rows or regenerate/resend invitation links after creation.
+- **Proposed backend changes:** Add capability-guarded `updateStaffBranchAccessAction` (updating `user_branch_access` with same-gym active-branch validation) and `resendStaffInvitationAction` (rotating `token_hash` cleanly on pending invitations).
+
+### 8.4 Branch WhatsApp Number Column & Server Archive Guard (`lib/actions/branches.ts`)
+- **Affected pages:** [`components/branches/branch-form-dialog.tsx`](components/branches/branch-form-dialog.tsx), [`components/branches/branch-manager-client.tsx`](components/branches/branch-manager-client.tsx).
+- **Current behavior:** `public.branches` stores `phone` only (no separate `whatsapp_phone` column), and `updateBranchAction` allows `isActive: false` without checking active `members` / `gym_users` dependencies or `is_main` protection server-side (guarded in UI only).
+- **Proposed backend changes:** Add optional `branches.whatsapp_phone` column if distinct contact numbers are required, and enforce `is_main` + zero active member/staff assignment checks inside `updateBranchAction` before archiving a branch.
+
+### 8.5 Extended Gym Settings & Notification Preferences (`public.gyms`)
+- **Affected pages:** [`app/app/[gymId]/settings/page.tsx`](app/app/[gymId]/settings/page.tsx), [`components/settings/settings-view-client.tsx`](components/settings/settings-view-client.tsx), [`lib/actions/gym.ts`](lib/actions/gym.ts).
+- **Current behavior:** `updateGymProfileAction` persists `gyms.name` and `gyms.phone` only. Prototype fields for `logo_url`, `email`, gym `address`, `upi_id`, `bank_name`, `account_reference`, `ifsc`, custom `receipt_footer`, attendance check-in grace toggles, regional format settings, and notification toggles have no persisted columns or settings table yet.
+- **Proposed backend changes:** Add optional gym metadata / payment receipt fields (or a scoped `gym_settings` table with owner-only RLS) alongside storage upload policies for `gyms.logo_url` before exposing editable controls in `SettingsViewClient`.
+
+### 8.6 Public Legal Pages (`/privacy`, `/terms`)
+- **Affected page:** [`app/page.tsx`](app/page.tsx).
+- **Current behavior:** Public `/privacy` and `/terms` routes do not exist in `app/` yet (previously footer links pointed to `/login`). Rather than keeping misleading or 404 routes, those links were omitted from the landing page footer until legal copy routes are published.
+- **Proposed additions:** Add dedicated static legal pages (`app/privacy/page.tsx`, `app/terms/page.tsx`) and restore footer links once approved legal text is provided.
+
+---
+
+## 9. SEC-03/04-R1 Operational Remediation & Batch 07 Member Portal Deferrals
+
+### 9.1 Member Portal Online UPI Payment Claims (`submitMemberUpiPaymentAction` & `PayDuesModal`)
+- **Affected modules:** [`lib/actions/payments.ts`](lib/actions/payments.ts) (`submitMemberUpiPaymentAction`), [`components/portal/pay-dues-modal.tsx`](components/portal/pay-dues-modal.tsx).
+- **Current behavior:** Under SEC-03/04 fail-closed RLS, direct `authenticated` `INSERT` on `public.payments` is revoked. No dedicated `SECURITY DEFINER` RPC exists yet for member-submitted UPI claims (`submit_member_upi_payment_v1`), so `submitMemberUpiPaymentAction` and `PayDuesModal` are explicitly disabled for now and instruct members to pay at the gym front desk.
+- **Deferred Batch 07 requirements:** Implement `submit_member_upi_payment_v1` (`SECURITY DEFINER`, caller `auth.uid()` linked to target `member_id`, pending-only insert, verified remaining dues check via `_compute_membership_due_locked`, idempotency key + fingerprint verification, gym UPI configuration validation) and re-enable `PayDuesModal`.
+
+### 9.2 Member Portal Invitations & Account Claim Links (`createMemberInvitationAction`, `acceptMemberClaimAction`)
+- **Affected modules:** [`lib/actions/invitations.ts`](lib/actions/invitations.ts), [`app/invite/member/[token]/page.tsx`](app/invite/member/[token]/page.tsx), [`supabase/proposals/20261216000009_sec03_04_r1_renewal_and_rpc_hardening.sql`](supabase/proposals/20261216000009_sec03_04_r1_renewal_and_rpc_hardening.sql).
+- **Current behavior:** Direct client `invitations` INSERT and `accept_member_claim_v2` execution are intentionally revoked in SEC-03/04 (`member` portal authentication claims deferred). `quick_enroll_member_v1` no longer generates unusable `role = 'member'` invitations, `createMemberInvitationAction` and `acceptMemberClaimAction` return explicit disabled errors, and `/invite/member/[token]` displays an unavailable notice.
+- **Deferred Batch 07 requirements:** Design and deploy an explicit phone/OTP or verified-email member claim handshake (`create_member_invitation_v2` + `accept_member_claim_v2`) with single-use expiry, anti-enumeration rate limiting, and audit logging.
+
+### 9.3 Attendance Grace Override Reason Persistence
+- **Affected modules:** [`lib/actions/attendance.ts`](lib/actions/attendance.ts), `quick_manual_checkin_v1`.
+- **Current behavior:** Verified `public.attendance` schema does not contain an `override_reason` column (`id, branch_id, member_id, check_in_date, check_in_time, check_in_method, verified_by, created_at, gym_id, status`). `overrideReason` is accepted cleanly by action validation and deferred until the schema extension is approved.
+- **Deferred requirement:** Add nullable `override_reason text` + `is_override boolean` columns to `public.attendance` and persist them inside `quick_manual_checkin_v1` when `p_is_override = true`.
+
+### 9.4 Permanent Plan Deletion vs. Archival (`deletePlanAction`)
+- **Affected modules:** [`lib/actions/plans.ts`](lib/actions/plans.ts), [`components/memberships/plans-manager-client.tsx`](components/memberships/plans-manager-client.tsx).
+- **Current behavior:** Hard `DELETE` on `public.membership_plans` is intentionally blocked in SEC-03/04 to preserve historical contract/financial integrity. `deletePlanAction` sets `is_active = false` cleanly, and UI actions surface explicit archival terminology.
