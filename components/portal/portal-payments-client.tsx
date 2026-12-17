@@ -45,7 +45,6 @@ export function PortalPaymentsClient({
   memberPhone,
   memberEmail,
   memberAvatarUrl,
-  planName,
   payments,
 }: PortalPaymentsClientProps) {
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
@@ -63,7 +62,7 @@ export function PortalPaymentsClient({
       memberPhone,
       memberEmail,
       memberAvatarUrl,
-      planName: p.planName || planName || "Gym Membership Subscription",
+      planName: p.planName || "Membership Fee",
       membershipStartDate: p.membershipStartDate,
       membershipEndDate: p.membershipEndDate,
       outstandingDues: p.outstandingDues,
@@ -102,7 +101,14 @@ export function PortalPaymentsClient({
                   </div>
                   <div>
                     <div className="text-sm font-bold text-foreground">
-                      Receipt #{p.id.slice(0, 8).toUpperCase()}
+                      {p.paymentStatus === "pending"
+                        ? "Submission"
+                        : p.paymentStatus === "rejected"
+                          ? "Declined"
+                          : p.paymentStatus === "refunded"
+                            ? "Refund"
+                            : "Receipt"}{" "}
+                      #{p.id.slice(0, 8).toUpperCase()}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {p.paymentDate} &bull; <span className="uppercase font-semibold">{p.paymentMethod}</span>

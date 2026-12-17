@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, startTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Wallet,
   Calendar,
@@ -27,7 +28,7 @@ import {
   ArrowRight,
   Hash,
 } from "lucide-react";
-import { KpiCard } from "@/components/ui/kpi-card";
+import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import {
   RecordExpenseModal,
   ViewExpenseModal,
@@ -49,6 +50,7 @@ import {
   CATEGORY_VISUALS,
   resolveCoverageStartDate,
   getExpensePeriodOptions,
+  filterCountableExpenses,
   filterExpensesByPeriod,
   buildExpenseTrendBuckets,
   buildCategoryBreakdown,
@@ -60,6 +62,7 @@ interface ExpenseOverviewClientProps {
   gymId: string;
   branches: { id: string; name: string }[];
   selectedBranchId?: string | null;
+  canSelectAllBranches?: boolean;
   initialExpenses: ExpenseItem[];
   canManage: boolean;
   canDelete?: boolean;
@@ -98,6 +101,7 @@ export function ExpenseOverviewClient({
   gymId,
   branches,
   selectedBranchId: initialSelectedBranchId,
+  canSelectAllBranches = true,
   initialExpenses,
   canManage,
   canDelete = false,
@@ -105,8 +109,23 @@ export function ExpenseOverviewClient({
   gymCreatedDate = null,
   queryError = null,
 }: ExpenseOverviewClientProps) {
+  const router = useRouter();
+  const resolvedInitialBranch =
+    initialSelectedBranchId &&
+    branches.some((b) => b.id === initialSelectedBranchId)
+      ? initialSelectedBranchId
+      : canSelectAllBranches
+      ? "all"
+      : branches[0]?.id || "all";
+
   const [period, setPeriod] = useState<ExpensePeriod>("this_month");
-  const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const [customStartDate, setCustomStartDate] = useState<string>(
+    `${todayStr.slice(0, 7)}-01`
+  );
+  const [customEndDate, setCustomEndDate] = useState<string>(todayStr);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(
+    resolvedInitialBranch
+  );
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   // Modals
@@ -116,10 +135,27 @@ export function ExpenseOverviewClient({
   const [deletingExpense, setDeletingExpense] = useState<ExpenseItem | null>(null);
   const [isCategoriesModalOpen, setIsCategoriesModalOpen] = useState(false);
 
-  // 1. Authorized branch scope
+  function handleBranchChange(nextBranchId: string) {
+    setSelectedBranchId(nextBranchId);
+    if (typeof document !== "undefined") {
+      document.cookie = `gymapra_branch_${gymId}=${encodeURIComponent(
+        nextBranchId
+      )}; path=/; max-age=2592000; samesite=lax`;
+    }
+    const query =
+      nextBranchId === "all"
+        ? "?branchId=all"
+        : `?branchId=${encodeURIComponent(nextBranchId)}`;
+    startTransition(() => {
+      router.push(`/app/${gymId}/expenses${query}`);
+    });
+  }
+
+  // 1. Authorized branch & countable status scope
   const branchExpenses = useMemo(() => {
-    if (selectedBranchId === "all") return initialExpenses;
-    return initialExpenses.filter((e) => e.branch_id === selectedBranchId);
+    const active = filterCountableExpenses(initialExpenses);
+    if (selectedBranchId === "all") return active;
+    return active.filter((e) => e.branch_id === selectedBranchId);
   }, [initialExpenses, selectedBranchId]);
 
   // 2. Historical reporting coverage & period options
@@ -129,9 +165,14 @@ export function ExpenseOverviewClient({
   );
 
   const periodOptions = useMemo(() => {
-    const all = getExpensePeriodOptions(todayStr, coverageStartDate, branchExpenses);
+    const all = getExpensePeriodOptions(
+      todayStr,
+      coverageStartDate,
+      branchExpenses,
+      { startDate: customStartDate, endDate: customEndDate }
+    );
     return all.filter((opt) => opt.hasCoverage);
-  }, [todayStr, coverageStartDate, branchExpenses]);
+  }, [todayStr, coverageStartDate, branchExpenses, customStartDate, customEndDate]);
 
   const activePeriodOption = useMemo(() => {
     return (
@@ -198,57 +239,38 @@ export function ExpenseOverviewClient({
   const recentExpenses = useMemo(() => periodExpenses.slice(0, 6), [periodExpenses]);
 
   const activePeriodLabel = activePeriodOption?.label || "This Month";
-  const viewAllHref = `/app/${gymId}/expenses/all?period=${encodeURIComponent(
-    activePeriodOption?.value || "this_month"
-  )}`;
+  const viewAllParams = new URLSearchParams();
+  viewAllParams.set("period", activePeriodOption?.value || "this_month");
+  if (selectedBranchId && selectedBranchId !== "all") {
+    viewAllParams.set("branchId", selectedBranchId);
+  }
+  if (activePeriodOption?.value === "custom") {
+    if (activePeriodOption.startDate) {
+      viewAllParams.set("startDate", activePeriodOption.startDate);
+    }
+    viewAllParams.set("endDate", activePeriodOption.endDate);
+  }
+  const viewAllHref = `/app/${gymId}/expenses/all?${viewAllParams.toString()}`;
 
   return (
-    <div className="space-y-4 sm:space-y-5 text-foreground">
-      {/* 1. Compact Page Header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-            <Wallet className="w-4 h-4 sm:w-5 sm:h-5" />
-          </div>
-          <h1 className="text-lg sm:text-2xl font-black tracking-tight text-foreground truncate">
+    <div className="space-y-4 text-foreground">
+      {/* 1. Compact Header: Expenses + Period Selector + Branch Filter + Add Expense */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <Wallet className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
             Expenses
           </h1>
         </div>
 
-        {/* Desktop Add Expense CTA */}
-        {canManage && (
-          <button
-            type="button"
-            onClick={() => setIsRecordOpen(true)}
-            className="hidden sm:inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold shadow-xs hover:opacity-95 transition-opacity shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Expense</span>
-          </button>
-        )}
-      </div>
-
-      {/* Query Error State */}
-      {queryError && (
-        <div
-          role="alert"
-          className="p-3.5 rounded-2xl bg-destructive/10 border border-destructive/25 text-destructive text-xs font-semibold flex items-center gap-2"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Unable to load expenses: {queryError}</span>
-        </div>
-      )}
-
-      {/* 2. Shared Reporting Period Selector (+ Mobile Add Expense + Multi-branch selector) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 flex-1 min-w-0">
-          <div className="relative flex-1 sm:flex-none min-w-0">
-            <Calendar className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Calendar className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               value={activePeriodOption?.value || "this_month"}
               onChange={(e) => setPeriod(e.target.value as ExpensePeriod)}
               aria-label="Select reporting period"
-              className="w-full sm:w-auto h-10 pl-8 pr-8 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 cursor-pointer"
+              className="min-h-[38px] pl-8 pr-7 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
               {periodOptions.map((opt) => (
                 <option key={opt.value} value={opt.value} className="bg-popover text-popover-foreground">
@@ -260,16 +282,18 @@ export function ExpenseOverviewClient({
 
           {branches.length > 1 && (
             <div className="relative shrink-0">
-              <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <select
                 value={selectedBranchId}
-                onChange={(e) => setSelectedBranchId(e.target.value)}
+                onChange={(e) => handleBranchChange(e.target.value)}
                 aria-label="Filter by branch"
-                className="h-10 pl-8 pr-7 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 cursor-pointer"
+                className="min-h-[38px] pl-8 pr-7 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
-                <option value="all" className="bg-popover text-popover-foreground">
-                  All Branches
-                </option>
+                {canSelectAllBranches && (
+                  <option value="all" className="bg-popover text-popover-foreground">
+                    All Branches
+                  </option>
+                )}
                 {branches.map((b) => (
                   <option key={b.id} value={b.id} className="bg-popover text-popover-foreground">
                     {b.name}
@@ -278,36 +302,67 @@ export function ExpenseOverviewClient({
               </select>
             </div>
           )}
-        </div>
 
-        {/* Mobile Add Expense CTA */}
-        {canManage && (
-          <button
-            type="button"
-            onClick={() => setIsRecordOpen(true)}
-            className="sm:hidden inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold shadow-xs hover:opacity-95 transition-opacity shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Expense</span>
-          </button>
-        )}
+          {period === "custom" && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="Custom start date"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
+              />
+              <span className="text-xs text-muted-foreground">–</span>
+              <input
+                type="date"
+                aria-label="Custom end date"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
+              />
+            </div>
+          )}
+
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setIsRecordOpen(true)}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Add Expense</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* 3. Two Compact KPI Cards */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+      {/* Query Error State */}
+      {queryError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-[var(--radius)] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs font-semibold flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>Unable to load expenses: {queryError}</span>
+        </div>
+      )}
+
+      {/* 2. Two Compact Solid KPI Cards (B-Inline mobile, Stacked desktop) */}
+      <KpiGrid columns="2" ariaLabel="Expense overview metrics">
         <KpiCard
-          expenseCompact
+          solid
+          density="responsive"
           label="Total Expenses"
           value={formatINR(totalExpenses, totalExpenses % 1 !== 0)}
           variant="slate"
-          icon={<Wallet className="w-4 h-4" />}
+          icon={<Wallet />}
           trend={
             comparisonBadge ? (
               <span
-                className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
                   comparisonBadge.isDecrease
-                    ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400"
-                    : "bg-rose-500/12 text-rose-700 dark:text-rose-400"
+                    ? "bg-success-bg text-success-foreground"
+                    : "bg-destructive-bg text-destructive-foreground"
                 }`}
               >
                 {comparisonBadge.label}
@@ -318,14 +373,15 @@ export function ExpenseOverviewClient({
         />
 
         <KpiCard
-          expenseCompact
+          solid
+          density="responsive"
           label="Number of Expenses"
           value={expenseCount}
           variant="slate"
-          icon={<Receipt className="w-4 h-4" />}
+          icon={<Receipt />}
           subtext={expenseCount === 1 ? "1 voucher" : `${expenseCount} vouchers`}
         />
-      </div>
+      </KpiGrid>
 
       {/* 4. Exactly Two Graph Panels (Side-by-side on Desktop, Stacked on Mobile) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -383,7 +439,7 @@ export function ExpenseOverviewClient({
       </div>
 
       {/* 6. Recent Expenses Section */}
-      <div className="bg-card rounded-2xl sm:rounded-3xl border border-border shadow-2xs p-4 sm:p-5 space-y-3">
+      <div className="bg-card rounded-[var(--radius)] border border-border shadow-[var(--shadow-card)] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-bold text-foreground truncate">

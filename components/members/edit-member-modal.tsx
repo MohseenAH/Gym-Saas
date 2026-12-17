@@ -1,16 +1,24 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { updateMemberAction } from "@/lib/actions/members";
+import { getTodayIST } from "@/lib/utils";
 import {
+  calculateAgeFromDOB,
   formatCombinedPhone,
   formatDisplayDate,
   getInitials,
   getMemberAccountStatusMeta,
+  MEMBER_GENDER_OPTIONS,
   splitPhoneNumber,
   type MemberAccountStatus,
+  type MemberGender,
 } from "@/lib/member-form-utils";
+import {
+  removeMemberAvatarByUrl,
+  uploadMemberAvatar,
+} from "@/lib/members/avatar-storage";
 import {
   CountryPhoneInput,
   ResponsiveMemberDialog,
@@ -27,6 +35,10 @@ import {
   Activity,
   Check,
   AlertCircle,
+  Camera,
+  Loader2,
+  MapPin,
+  Trash2,
 } from "lucide-react";
 
 interface Branch {
@@ -39,10 +51,19 @@ export interface EditableMemberData {
   fullName: string;
   phone: string;
   email?: string | null;
+  avatarUrl?: string | null;
   branchId: string;
   status: MemberAccountStatus;
   notes?: string | null;
   createdAt?: string | null;
+  joiningDate?: string | null;
+  importedAt?: string | null;
+  gender?: MemberGender | null;
+  dateOfBirth?: string | null;
+  address?: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  extendedProfileSupported?: boolean;
 }
 
 interface EditMemberModalProps {
@@ -92,6 +113,8 @@ function EditMemberForm({
 }: Omit<EditMemberModalProps, "isOpen">) {
   const router = useRouter();
   const initialPhone = useMemo(() => splitPhoneNumber(member.phone), [member.phone]);
+  const todayIST = useMemo(() => getTodayIST(), []);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<EditTab>("personal");
   const [fullName, setFullName] = useState(member.fullName);
@@ -104,6 +127,19 @@ function EditMemberForm({
   const [branchId, setBranchId] = useState(member.branchId || branches[0]?.id || "");
   const [status, setStatus] = useState<MemberAccountStatus>(member.status);
   const [notes, setNotes] = useState(member.notes || "");
+  const [joiningDate, setJoiningDate] = useState(member.joiningDate || "");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(member.avatarUrl ?? null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [gender, setGender] = useState<MemberGender | null>(member.gender ?? null);
+  const [dateOfBirth, setDateOfBirth] = useState(member.dateOfBirth || "");
+  const [address, setAddress] = useState(member.address || "");
+  const [emergencyContactName, setEmergencyContactName] = useState(
+    member.emergencyContactName || ""
+  );
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState(
+    member.emergencyContactPhone || ""
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +158,14 @@ function EditMemberForm({
       email.trim() !== (member.email || "").trim() ||
       branchId !== (member.branchId || branches[0]?.id || "") ||
       status !== member.status ||
-      notes.trim() !== (member.notes || "").trim()
+      notes.trim() !== (member.notes || "").trim() ||
+      joiningDate !== (member.joiningDate || "") ||
+      (avatarUrl ?? null) !== (member.avatarUrl ?? null) ||
+      (gender ?? null) !== (member.gender ?? null) ||
+      dateOfBirth !== (member.dateOfBirth || "") ||
+      address.trim() !== (member.address || "").trim() ||
+      emergencyContactName.trim() !== (member.emergencyContactName || "").trim() ||
+      emergencyContactPhone.trim() !== (member.emergencyContactPhone || "").trim()
     );
   }, [
     fullName,
@@ -138,20 +181,68 @@ function EditMemberForm({
     member.status,
     notes,
     member.notes,
+    joiningDate,
+    member.joiningDate,
+    avatarUrl,
+    member.avatarUrl,
+    gender,
+    member.gender,
+    dateOfBirth,
+    member.dateOfBirth,
+    address,
+    member.address,
+    emergencyContactName,
+    member.emergencyContactName,
+    emergencyContactPhone,
+    member.emergencyContactPhone,
   ]);
 
+  const computedAge = useMemo(
+    () => calculateAgeFromDOB(dateOfBirth, todayIST),
+    [dateOfBirth, todayIST]
+  );
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || avatarUploading) return;
+
+    setAvatarError(null);
+    setAvatarUploading(true);
+    const res = await uploadMemberAvatar({
+      gymId,
+      memberId: member.id,
+      file,
+      previousUrl: avatarUrl !== member.avatarUrl ? avatarUrl : undefined,
+    });
+    setAvatarUploading(false);
+
+    if (!res.success || !res.avatarUrl) {
+      setAvatarError(res.error || "Failed to upload member photo.");
+      return;
+    }
+
+    setAvatarUrl(res.avatarUrl);
+  };
+
+  const handleRemovePhoto = () => {
+    if (avatarUploading) return;
+    setAvatarError(null);
+    setAvatarUrl(null);
+  };
+
   const handleRequestClose = useCallback(() => {
-    if (isSubmitting) return;
+    if (isSubmitting || avatarUploading) return;
     if (isDirty && !showUnsavedConfirm) {
       setShowUnsavedConfirm(true);
       return;
     }
     onClose();
-  }, [isDirty, isSubmitting, onClose, showUnsavedConfirm]);
+  }, [avatarUploading, isDirty, isSubmitting, onClose, showUnsavedConfirm]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting || !isDirty) return;
+    if (isSubmitting || avatarUploading || !isDirty) return;
 
     if (fullName.trim().length < 2) {
       setActiveTab("personal");
@@ -168,11 +259,45 @@ function EditMemberForm({
       setError("Please enter a valid email address.");
       return;
     }
+    if (joiningDate && joiningDate > todayIST) {
+      setActiveTab("personal");
+      setError("Joining date cannot be in the future.");
+      return;
+    }
+    if (dateOfBirth && dateOfBirth > todayIST) {
+      setActiveTab("additional");
+      setError("Date of birth cannot be in the future.");
+      return;
+    }
+    if (
+      emergencyContactPhone.trim() &&
+      emergencyContactPhone.replace(/\D/g, "").length < 10
+    ) {
+      setActiveTab("additional");
+      setError("Emergency contact phone must have at least 10 digits.");
+      return;
+    }
 
     setError(null);
     setIsSubmitting(true);
 
     try {
+      const extendedPayload =
+        member.extendedProfileSupported === false &&
+        !gender &&
+        !dateOfBirth &&
+        !address.trim() &&
+        !emergencyContactName.trim() &&
+        !emergencyContactPhone.trim()
+          ? {}
+          : {
+              gender: gender ?? null,
+              dateOfBirth: dateOfBirth || null,
+              address: address.trim() || null,
+              emergencyContactName: emergencyContactName.trim() || null,
+              emergencyContactPhone: emergencyContactPhone.trim() || null,
+            };
+
       const result = await updateMemberAction({
         gymId,
         memberId: member.id,
@@ -185,11 +310,26 @@ function EditMemberForm({
           member.notes === undefined && !notes.trim()
             ? undefined
             : notes.trim() || null,
+        joiningDate:
+          member.joiningDate === undefined && !joiningDate
+            ? undefined
+            : joiningDate || null,
+        avatarUrl:
+          (avatarUrl ?? null) !== (member.avatarUrl ?? null)
+            ? avatarUrl
+            : undefined,
+        ...extendedPayload,
       });
 
       if (result.error || !result.success) {
         setError(result.error || "Failed to update member details.");
       } else {
+        if (
+          member.avatarUrl &&
+          (avatarUrl ?? null) !== member.avatarUrl
+        ) {
+          void removeMemberAvatarByUrl(member.avatarUrl);
+        }
         onSuccess?.();
         router.refresh();
         onClose();
@@ -274,32 +414,91 @@ function EditMemberForm({
           </div>
         )}
 
-        {/* Member Identity Summary Bar (no visible internal ID) */}
-        <div className="rounded-lg border border-border bg-card-elevated px-3.5 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border font-bold text-sm flex items-center justify-center shrink-0">
-              {getInitials(fullName || member.fullName)}
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm sm:text-base font-bold text-foreground [overflow-wrap:anywhere] leading-tight">
-                {fullName.trim() || member.fullName}
-              </p>
-              {member.createdAt && (
-                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
-                  Joined {formatDisplayDate(member.createdAt)}
-                </p>
+        {/* Member Identity & Photo Summary Bar (no visible internal ID) */}
+        <div className="rounded-lg border border-border bg-card-elevated px-3.5 py-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={fullName.trim() || member.fullName}
+                  className="w-11 h-11 rounded-full object-cover border border-border shrink-0"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-full bg-accent text-accent-foreground border border-border font-bold text-sm flex items-center justify-center shrink-0">
+                  {getInitials(fullName || member.fullName)}
+                </div>
               )}
+              <div className="min-w-0">
+                <p className="text-sm sm:text-base font-bold text-foreground [overflow-wrap:anywhere] leading-tight">
+                  {fullName.trim() || member.fullName}
+                </p>
+                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
+                  {joiningDate
+                    ? `Joined ${formatDisplayDate(joiningDate)}`
+                    : member.importedAt
+                      ? "Joined date not recorded"
+                      : member.createdAt
+                        ? `Joined ${formatDisplayDate(member.createdAt)}`
+                        : "Profile record"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handlePhotoChange}
+                className="sr-only"
+                aria-label="Upload member profile photo"
+              />
+              <button
+                type="button"
+                disabled={avatarUploading || isSubmitting}
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[34px] px-2.5 py-1 rounded-md border border-border bg-card hover:bg-hover text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {avatarUploading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+                <span>{avatarUrl ? "Change photo" : "Add photo"}</span>
+              </button>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  disabled={avatarUploading || isSubmitting}
+                  onClick={handleRemovePhoto}
+                  aria-label="Remove profile photo"
+                  className="min-h-[34px] px-2 py-1 rounded-md border border-border bg-card hover:bg-hover text-xs font-semibold text-destructive-foreground inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border shrink-0 ${badgeToneClass}`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
+                  aria-hidden="true"
+                />
+                {statusMeta.label}
+              </span>
             </div>
           </div>
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border shrink-0 ${badgeToneClass}`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
-              aria-hidden="true"
-            />
-            {statusMeta.label}
-          </span>
+
+          {avatarError && (
+            <div
+              role="alert"
+              className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-1.5 text-[11px] text-warning-foreground font-medium"
+            >
+              {avatarError}
+            </div>
+          )}
         </div>
 
         {/* Mobile Tab Switcher (hidden on desktop where both columns show side-by-side) */}
@@ -499,6 +698,31 @@ function EditMemberForm({
               </div>
             )}
 
+            {/* Joining Date */}
+            <div className="space-y-1">
+              <label
+                htmlFor="edit-member-joining-date"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Joining Date{" "}
+                <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <div className="relative flex items-center">
+                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="edit-member-joining-date"
+                  type="date"
+                  max={todayIST}
+                  value={joiningDate}
+                  onChange={(e) => {
+                    setJoiningDate(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+              </div>
+            </div>
+
             {/* Account Status */}
             <div className="space-y-2 pt-2 border-t border-divider">
               <div className="flex items-center gap-2">
@@ -586,33 +810,45 @@ function EditMemberForm({
               />
             </div>
 
-            {/* Pending DB Schema Fields preserved transparently */}
-            <div className="space-y-2.5 pt-2 border-t border-divider">
-              <div className="space-y-1 opacity-70">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-foreground">
-                    Gender <span className="font-normal text-muted-foreground">(optional)</span>
-                  </span>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                    DB sync pending
-                  </span>
+            {/* Optional Member Profile Details */}
+            <div className="space-y-3 pt-2 border-t border-divider">
+              {member.extendedProfileSupported === false && (
+                <div className="rounded-lg border border-info-border bg-info-bg px-3 py-2 text-[11px] text-info-foreground">
+                  Gender, Date of Birth, Address, and Emergency Contact require the
+                  pending database migration before they can be persisted.
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {["Male", "Female", "Other"].map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      disabled
-                      title="Gender storage requires a pending database schema update"
-                      className="min-h-[40px] px-2 rounded-lg border border-border bg-disabled-bg text-xs font-medium text-disabled-text cursor-not-allowed"
-                    >
-                      {g}
-                    </button>
-                  ))}
+              )}
+
+              <div className="space-y-1">
+                <span className="block text-xs font-semibold text-foreground">
+                  Gender{" "}
+                  <span className="font-normal text-muted-foreground">(optional)</span>
+                </span>
+                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Gender">
+                  {MEMBER_GENDER_OPTIONS.map((opt) => {
+                    const selected = gender === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setGender((prev) => (prev === opt.value ? null : opt.value))
+                        }
+                        className={`min-h-[40px] px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                          selected
+                            ? "bg-accent text-accent-foreground border-primary"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="space-y-1 opacity-70">
+              <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="edit-member-dob"
@@ -621,45 +857,79 @@ function EditMemberForm({
                     Date of Birth{" "}
                     <span className="font-normal text-muted-foreground">(optional)</span>
                   </label>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                    DB sync pending
-                  </span>
+                  {computedAge !== null && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
+                      Age {computedAge} yrs
+                    </span>
+                  )}
                 </div>
                 <div className="relative flex items-center">
                   <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
                   <input
                     id="edit-member-dob"
-                    type="text"
-                    disabled
-                    value=""
-                    placeholder="Not yet supported in DB"
-                    title="Date of birth storage requires a pending database schema update"
-                    className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-disabled-bg text-base sm:text-sm text-disabled-text cursor-not-allowed"
+                    type="date"
+                    max={todayIST}
+                    value={dateOfBirth}
+                    onChange={(e) => {
+                      setDateOfBirth(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
               </div>
 
-              <div className="rounded-lg border border-dashed border-border bg-muted p-3 space-y-2 opacity-75">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-foreground">
-                    Emergency Contact
-                  </span>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                    DB sync pending
-                  </span>
+              <div className="space-y-1">
+                <label
+                  htmlFor="edit-member-address"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Address{" "}
+                  <span className="font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
+                  <textarea
+                    id="edit-member-address"
+                    rows={2}
+                    maxLength={300}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Residential address or locality"
+                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-y"
+                  />
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
+                <span className="block text-xs font-semibold text-foreground">
+                  Emergency Contact{" "}
+                  <span className="font-normal text-muted-foreground">(optional)</span>
+                </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
+                    id="edit-member-emergency-name"
                     type="text"
-                    disabled
-                    placeholder="Contact name (pending schema)"
-                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-input bg-disabled-bg text-xs text-disabled-text cursor-not-allowed"
+                    maxLength={100}
+                    value={emergencyContactName}
+                    onChange={(e) => setEmergencyContactName(e.target.value)}
+                    placeholder="Contact name"
+                    aria-label="Emergency contact name"
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                   <input
+                    id="edit-member-emergency-phone"
                     type="tel"
-                    disabled
-                    placeholder="Contact phone (pending schema)"
-                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-input bg-disabled-bg text-xs text-disabled-text cursor-not-allowed"
+                    inputMode="tel"
+                    maxLength={25}
+                    value={emergencyContactPhone}
+                    onChange={(e) => {
+                      setEmergencyContactPhone(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="Contact phone"
+                    aria-label="Emergency contact phone"
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
               </div>

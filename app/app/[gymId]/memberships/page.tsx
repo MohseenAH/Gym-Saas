@@ -11,7 +11,11 @@ import { MembershipPlanOption } from "@/components/memberships/manage-membership
 import { PlanDetailItem } from "@/components/memberships/plans-manager-client";
 import { AssignableMember } from "@/components/memberships/assign-membership-modal";
 import { AssignableUnassignedMember } from "@/components/memberships/bulk-assign-modal";
-import { resolveInitialMembershipsTab } from "@/lib/utils";
+import { getTodayIST, resolveInitialMembershipsTab } from "@/lib/utils";
+import {
+  classifyMembershipLifecycle,
+  computeMembershipFinancials,
+} from "@/lib/utils/membership-dues";
 
 interface MembershipsPageProps {
   params: Promise<{ gymId: string }>;
@@ -64,7 +68,7 @@ export default async function MembershipsPage({
   let membersQuery = supabase
     .from("members")
     .select(
-      "id, full_name, phone, branch_id, status, created_at, branches(id, name), memberships(id)"
+      "id, full_name, phone, branch_id, status, created_at, imported_at, branches(id, name), memberships(id)"
     )
     .eq("status", "active")
     .order("full_name", { ascending: true });
@@ -72,7 +76,7 @@ export default async function MembershipsPage({
   let membershipsQuery = supabase
     .from("memberships")
     .select(
-      "id, member_id, plan_id, start_date, end_date, status, notes, membership_plans(id, name, price, duration_days), members(id, full_name, phone, email, branch_id, branches(name))"
+      "id, member_id, plan_id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(id, name, price, duration_days), members(id, full_name, phone, email, branch_id, imported_at, branches(name))"
     )
     .order("end_date", { ascending: false });
 
@@ -88,15 +92,27 @@ export default async function MembershipsPage({
     membershipsQuery = membershipsQuery.in("branch_id", branchContext.effectiveBranchIds);
   }
 
+  const canReadPayments =
+    authContext.role === "owner" ||
+    authContext.role === "partner" ||
+    authContext.role === "manager";
+
   const [plansRes, paymentsRes, membersRes, membershipsRes] =
     await Promise.all([
       plansQuery,
-      paymentsQuery,
+      canReadPayments
+        ? paymentsQuery
+        : Promise.resolve({ data: [], error: null }),
       membersQuery,
       membershipsQuery,
     ]);
 
-  const branches = authContext.branches;
+  const hasReadError = Boolean(
+    plansRes.error || paymentsRes.error || membersRes.error || membershipsRes.error
+  );
+  const balancesUnavailable = !canReadPayments || Boolean(paymentsRes.error);
+
+  const branches = authContext.accessibleBranches;
   const rawPlans = (plansRes.data || []) as unknown as Array<{
     id: string;
     name: string;
@@ -136,9 +152,8 @@ export default async function MembershipsPage({
     }
   });
 
-  // 3. Format and apply branch filtering to memberships
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // 3. Format and apply branch filtering to memberships using IST lifecycle & opening balance rules
+  const todayIST = getTodayIST();
 
   interface RawPlanItem {
     id: string;
@@ -153,6 +168,7 @@ export default async function MembershipsPage({
     phone: string;
     email?: string | null;
     branch_id: string;
+    imported_at?: string | null;
     branches?: { name?: string } | null;
   }
 
@@ -163,7 +179,12 @@ export default async function MembershipsPage({
     start_date: string;
     end_date: string;
     status: "active" | "expired" | "frozen" | "cancelled";
+    agreed_fee?: number | string | null;
+    is_imported: boolean;
+    opening_paid_amount?: number | string | null;
+    opening_due_amount?: number | string | null;
     notes?: string | null;
+    created_at?: string | null;
     membership_plans: RawPlanItem | null;
     members: RawMemberItem | null;
   }
@@ -177,12 +198,19 @@ export default async function MembershipsPage({
   const formattedMemberships: MembershipItem[] = [];
 
   membershipRows.forEach((m) => {
-    // Increment plan usage counters
+    const lifecycle = classifyMembershipLifecycle({
+      status: m.status,
+      startDate: m.start_date,
+      endDate: m.end_date,
+      todayIST,
+    });
+
+    // Increment plan usage counters (upcoming or expired rows must not count as currently active subscribers)
     if (m.plan_id) {
       const currentTotal = planUsageCounts.get(m.plan_id) || 0;
       planUsageCounts.set(m.plan_id, currentTotal + 1);
 
-      if (m.status === "active") {
+      if (lifecycle.isActiveNow) {
         const currentActive = planActiveSubscribers.get(m.plan_id) || 0;
         planActiveSubscribers.set(m.plan_id, currentActive + 1);
       }
@@ -201,17 +229,30 @@ export default async function MembershipsPage({
     const plan = m.membership_plans;
     const planPrice = Number(plan?.price || 0);
     const paidAmount = paymentsByMembership.get(m.id) || 0;
-    const dueAmount = Math.max(0, planPrice - paidAmount);
-
-    const expDate = new Date(m.end_date);
-    const diffTime = expDate.getTime() - today.getTime();
-    const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    const isExpiringSoon =
-      m.status === "active" && daysRemaining >= 0 && daysRemaining <= 7;
+    const financials = computeMembershipFinancials({
+      isMigrated: m.is_imported,
+      agreedFee: m.agreed_fee,
+      openingPaidAmount: m.opening_paid_amount,
+      openingDueAmount: m.opening_due_amount,
+      planPrice: plan?.price ?? null,
+      verifiedPaymentsTotal: paidAmount,
+      memberImportedAt: member.imported_at,
+      membershipCreatedAt: m.created_at,
+      membershipNotes: m.notes,
+    });
 
     const memberCode = `#${member.phone ? member.phone.slice(-4) : "1001"}`;
     const isTrial =
       planPrice === 0 || (plan?.name || "").toLowerCase().includes("trial");
+
+    const effectiveStatus: MembershipItem["status"] =
+      lifecycle.status === "expired"
+        ? "expired"
+        : m.status === "frozen"
+          ? "frozen"
+          : m.status === "cancelled"
+            ? "cancelled"
+            : "active";
 
     formattedMemberships.push({
       id: m.id,
@@ -223,15 +264,19 @@ export default async function MembershipsPage({
       branchName: member.branches?.name || "Main Branch",
       planId: plan?.id || "",
       planName: plan?.name || "Standard Plan",
-      planPrice,
+      planPrice: financials.effectiveAgreedFee ?? planPrice,
       durationDays: Number(plan?.duration_days || 30),
       startDate: m.start_date,
       endDate: m.end_date,
-      status: m.status,
-      daysRemaining,
-      isExpiringSoon,
-      totalPaid: Math.round(paidAmount * 100) / 100,
-      totalDue: Math.round(dueAmount * 100) / 100,
+      status: effectiveStatus,
+      isUpcoming: lifecycle.isUpcoming,
+      isBalanceKnown: balancesUnavailable ? false : financials.isBalanceKnown,
+      daysRemaining: lifecycle.daysLeft,
+      isExpiringSoon: lifecycle.isExpiringSoon,
+      totalPaid: balancesUnavailable
+        ? 0
+        : (financials.totalKnownPaid ?? Math.round(paidAmount * 100) / 100),
+      totalDue: balancesUnavailable ? null : financials.currentDue,
       notes: m.notes,
       memberCode,
       isTrial,
@@ -313,19 +358,29 @@ export default async function MembershipsPage({
   });
 
   return (
-    <MembershipsClient
-      gymId={gymId}
-      memberships={formattedMemberships}
-      unassignedMembers={unassignedMembersList}
-      plans={availablePlans}
-      detailedPlans={detailedPlans}
-      branches={branches}
-      membersList={filteredMembersList}
-      canManagePlans={canManagePlans}
-      canManageMembers={canManageMembers}
-      selectedBranchId={branchContext.selectedBranchId || undefined}
-      branchName={branchName}
-      initialTab={initialTab}
-    />
+    <div className="max-w-7xl mx-auto space-y-4">
+      {hasReadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+        >
+          Unable to load complete membership or payment records right now. Try refreshing before relying on balances or subscriber counts.
+        </div>
+      )}
+      <MembershipsClient
+        gymId={gymId}
+        memberships={formattedMemberships}
+        unassignedMembers={unassignedMembersList}
+        plans={availablePlans}
+        detailedPlans={detailedPlans}
+        branches={branches}
+        membersList={filteredMembersList}
+        canManagePlans={canManagePlans}
+        canManageMembers={canManageMembers}
+        selectedBranchId={branchContext.selectedBranchId || undefined}
+        branchName={branchName}
+        initialTab={initialTab}
+      />
+    </div>
   );
 }

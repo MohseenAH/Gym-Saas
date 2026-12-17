@@ -185,6 +185,7 @@ export function Topbar({
               userName={userName}
               planLabel={planLabel}
               branches={branches}
+              currentBranchId={activeBranchId}
               compact
             />
           </div>

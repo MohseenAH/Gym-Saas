@@ -29,11 +29,10 @@ export interface GymRecord {
 export interface BranchRecord {
   id: string;
   name: string;
+  code?: string | null;
   address?: string | null;
   city?: string | null;
-  phone?: string | null;
   is_active: boolean;
-  is_main?: boolean;
 }
 
 export interface ProfileRecord {
@@ -84,73 +83,121 @@ export const getCachedGymAuthContext = cache(
 
     const supabase = await createClient();
 
-    // Parallel fetch: gyms, gym_users, branches, profiles, and owned accounts
-    const [gymRes, gymUserRes, branchesRes, profileRes, ownerAccountRes] =
-      await Promise.all([
-        // 1. The gyms record (safe columns only, no joins with non-existent columns)
-        supabase
-          .from("gyms")
-          .select("id, name, phone, account_id")
-          .eq("id", gymId)
-          .maybeSingle(),
+    // Parallel fetch: gyms (with embedded account), gym_users, branches, and profile
+    const [gymRes, gymUserRes, branchesRes, profileRes] = await Promise.all([
+      // 1. The gyms record + linked account in a single query (eliminates extra accounts round-trips)
+      supabase
+        .from("gyms")
+        .select(
+          "id, name, phone, account_id, accounts(id, owner_id, subscription_tier, trial_ends_at)"
+        )
+        .eq("id", gymId)
+        .maybeSingle(),
 
-        // 2. The user's gym_users row (with nested user_branch_access(branch_id))
-        supabase
-          .from("gym_users")
-          .select("id, role, status, user_branch_access(branch_id)")
-          .eq("gym_id", gymId)
-          .eq("user_id", user.id)
-          .maybeSingle(),
+      // 2. The user's gym_users row (with nested user_branch_access(branch_id))
+      supabase
+        .from("gym_users")
+        .select("id, role, status, user_branch_access(branch_id)")
+        .eq("gym_id", gymId)
+        .eq("user_id", user.id)
+        .maybeSingle(),
 
-        // 3. All branches for gymId (safe columns only)
-        supabase
-          .from("branches")
-          .select("id, name, address, city, is_active")
-          .eq("gym_id", gymId)
-          .eq("is_active", true)
-          .order("created_at", { ascending: true }),
+      // 3. All active branches for gymId
+      supabase
+        .from("branches")
+        .select("id, name, address, city, is_active")
+        .eq("gym_id", gymId)
+        .eq("is_active", true)
+        .order("created_at", { ascending: true }),
 
-        // 4. The user's profiles row
-        supabase
-          .from("profiles")
-          .select("id, full_name, phone")
-          .eq("id", user.id)
-          .maybeSingle(),
+      // 4. The user's profiles row
+      supabase
+        .from("profiles")
+        .select("id, full_name, phone")
+        .eq("id", user.id)
+        .maybeSingle(),
+    ]);
 
-        // 5. Account owned by current user (if any)
-        supabase
-          .from("accounts")
-          .select(
-            "id, owner_id, subscription_tier, trial_ends_at, gyms(id, name, phone, account_id)"
-          )
-          .eq("owner_id", user.id)
-          .maybeSingle(),
-      ]);
-
-    // Handle gym resolution safely
-    let gymData = gymRes.data as {
+    const rawGym = gymRes.data as unknown as {
       id: string;
       name: string;
       phone?: string | null;
       account_id?: string;
+      accounts?:
+        | GymRecord["accounts"]
+        | Array<NonNullable<GymRecord["accounts"]>>;
     } | null;
 
-    const ownedAccount = ownerAccountRes.data;
+    let gymData: {
+      id: string;
+      name: string;
+      phone?: string | null;
+      account_id?: string;
+    } | null = rawGym
+      ? {
+          id: rawGym.id,
+          name: rawGym.name,
+          phone: rawGym.phone,
+          account_id: rawGym.account_id,
+        }
+      : null;
 
-    // Fallback: If direct gym query returned null (e.g. RLS join gap), check if user owns the account associated with this gym
-    if (!gymData && ownedAccount) {
-      const accountGyms = Array.isArray(ownedAccount.gyms)
-        ? ownedAccount.gyms
-        : ownedAccount.gyms
-        ? [ownedAccount.gyms]
-        : [];
-      const matched = accountGyms.find((g: { id: string }) => g.id === gymId);
-      if (matched) {
-        gymData = {
-          id: matched.id,
-          name: matched.name,
-          phone: matched.phone,
-          account_id: ownedAccount.id,
+    let account: GymRecord["accounts"] = Array.isArray(rawGym?.accounts)
+      ? rawGym.accounts[0] || null
+      : rawGym?.accounts || null;
+
+    interface FallbackOwnedAccount {
+      id: string;
+      owner_id: string;
+      subscription_tier: string;
+      trial_ends_at: string;
+      gyms?:
+        | { id: string; name: string; phone?: string | null; account_id?: string }
+        | Array<{ id: string; name: string; phone?: string | null; account_id?: string }>;
+    }
+
+    // Rare fallback: if direct gym/embedded account lookup returned null (e.g. RLS edge case), query accounts directly
+    if (!gymData || (!account && gymData.account_id)) {
+      const { data: fallbackOwned } = await supabase
+        .from("accounts")
+        .select(
+          "id, owner_id, subscription_tier, trial_ends_at, gyms(id, name, phone, account_id)"
+        )
+        .eq("owner_id", user.id)
+        .maybeSingle();
+
+      const resolvedOwned = (fallbackOwned as unknown as FallbackOwnedAccount | null) || null;
+
+      if (!gymData && resolvedOwned) {
+        const accountGyms = Array.isArray(resolvedOwned.gyms)
+          ? resolvedOwned.gyms
+          : resolvedOwned.gyms
+            ? [resolvedOwned.gyms]
+            : [];
+        const matched = accountGyms.find((g) => g.id === gymId);
+        if (matched) {
+          gymData = {
+            id: matched.id,
+            name: matched.name,
+            phone: matched.phone,
+            account_id: resolvedOwned.id,
+          };
+        }
+      }
+
+      // Only bind ownedAccount when its ID matches the selected gym's account_id
+      if (
+        !account &&
+        gymData &&
+        resolvedOwned &&
+        gymData.account_id &&
+        resolvedOwned.id === gymData.account_id
+      ) {
+        account = {
+          id: resolvedOwned.id,
+          owner_id: resolvedOwned.owner_id,
+          subscription_tier: resolvedOwned.subscription_tier,
+          trial_ends_at: resolvedOwned.trial_ends_at,
         };
       }
     }
@@ -159,19 +206,7 @@ export const getCachedGymAuthContext = cache(
       throw new AuthorizationError("Gym workspace not found");
     }
 
-    // Resolve account details for trial status evaluation
-    let account: GymRecord["accounts"] = null;
-    if (
-      ownedAccount &&
-      (ownedAccount.id === gymData.account_id || ownedAccount.owner_id === user.id)
-    ) {
-      account = {
-        id: ownedAccount.id,
-        owner_id: ownedAccount.owner_id,
-        subscription_tier: ownedAccount.subscription_tier,
-        trial_ends_at: ownedAccount.trial_ends_at,
-      };
-    } else if (gymData.account_id) {
+    if (!account && gymData.account_id) {
       const { data: directAccount } = await supabase
         .from("accounts")
         .select("id, owner_id, subscription_tier, trial_ends_at")
@@ -182,9 +217,12 @@ export const getCachedGymAuthContext = cache(
       }
     }
 
-    const isAccountOwner =
-      account?.owner_id === user.id ||
-      (ownedAccount && ownedAccount.id === gymData.account_id);
+    // True ownership derives strictly from the selected gym's associated accounts.owner_id
+    const isAccountOwner = Boolean(
+      account &&
+        account.id === gymData.account_id &&
+        account.owner_id === user.id
+    );
 
     const gymUser = (gymUserRes.data as unknown as GymUserRecord) || null;
     let role: StaffRole = "staff";
@@ -203,38 +241,8 @@ export const getCachedGymAuthContext = cache(
       throw new AuthorizationError("No staff access to this gym workspace");
     }
 
-    // Branch resolution: auto-create Main Branch if 0 branches exist
-    let branches = (branchesRes.data || []) as BranchRecord[];
-
-    if (branches.length === 0) {
-      try {
-        const { data: createdBranch } = await supabase
-          .from("branches")
-          .insert({
-            gym_id: gymId,
-            name: "Main Branch",
-            is_active: true,
-          })
-          .select("id, name, address, city, is_active")
-          .maybeSingle();
-
-        if (createdBranch) {
-          branches = [createdBranch as BranchRecord];
-        }
-      } catch {
-        // Silently catch and fallback to in-memory branch context
-      }
-
-      if (branches.length === 0) {
-        branches = [
-          {
-            id: `default-${gymId}`,
-            name: "Main Branch",
-            is_active: true,
-          },
-        ];
-      }
-    }
+    // Active branches in this gym (no implicit branch creation during auth resolution)
+    const branches = (branchesRes.data || []) as BranchRecord[];
 
     let accessibleBranches: BranchRecord[] = [];
     let branchIds: string[] = [];
@@ -243,16 +251,12 @@ export const getCachedGymAuthContext = cache(
       branchIds = branches.map((b) => b.id);
       accessibleBranches = branches;
     } else {
-      const allowedIds = (gymUser?.user_branch_access || []).map((uba) => uba.branch_id);
-      if (allowedIds.length > 0) {
-        branchIds = allowedIds;
-        accessibleBranches = branches.filter((b) => allowedIds.includes(b.id));
-      }
-      // If staff has no explicit branch access rows, grant access to all active branches
-      if (accessibleBranches.length === 0) {
-        branchIds = branches.map((b) => b.id);
-        accessibleBranches = branches;
-      }
+      // Fail closed: manager, staff, and trainer receive ONLY active branches explicitly assigned in user_branch_access
+      const allowedSet = new Set(
+        (gymUser?.user_branch_access || []).map((uba) => uba.branch_id)
+      );
+      accessibleBranches = branches.filter((b) => allowedSet.has(b.id));
+      branchIds = accessibleBranches.map((b) => b.id);
     }
 
     const trialStatus = evaluatePilotStatus(

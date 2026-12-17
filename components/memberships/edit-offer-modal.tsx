@@ -7,6 +7,7 @@ interface EditOfferModalProps {
   gymId: string;
   offer: OfferItem | null;
   availablePlans: { id: string; name: string; price: number }[];
+  availableBranches?: { id: string; name: string }[];
   isOpen: boolean;
   onClose: () => void;
   onUpdate: (updatedOffer: OfferItem) => void;
@@ -18,6 +19,7 @@ export function EditOfferModal({
   gymId,
   offer,
   availablePlans,
+  availableBranches,
   isOpen,
   onClose,
   onUpdate,
@@ -32,6 +34,7 @@ export function EditOfferModal({
       gymId={gymId}
       offer={offer}
       availablePlans={availablePlans}
+      availableBranches={availableBranches}
       isOpen={isOpen}
       onClose={onClose}
       onUpdate={onUpdate}

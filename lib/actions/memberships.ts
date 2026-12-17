@@ -1,8 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
-import { getISTDateString, getTodayIST, calculateMembershipEndDate } from "@/lib/utils";
+import { hasCapability } from "@/lib/auth/capabilities";
+import { getTodayIST, calculateMembershipEndDate } from "@/lib/utils";
+import { shiftISTDateString } from "@/lib/attendance-utils";
+import { roundMoney } from "@/lib/utils/membership-dues";
 import {
   assignMembershipSchema,
   bulkAssignMembershipsSchema,
@@ -27,11 +31,26 @@ export interface SkippedBulkMember {
 export interface BulkAssignMembershipsResult {
   success: boolean;
   assignedCount: number;
+  duplicateCount?: number;
+  failedCount?: number;
   skippedMembers: SkippedBulkMember[];
   error?: string;
 }
 
 export type { MembershipLifecycleStatus } from "@/lib/utils/membership-status";
+
+function revalidateMembershipWorkflowPaths(gymId: string, memberId?: string): void {
+  revalidatePath(`/app/${gymId}/memberships`);
+  revalidatePath(`/app/${gymId}/members`);
+  revalidatePath(`/app/${gymId}/dashboard`);
+  revalidatePath(`/app/${gymId}/attendance`);
+  revalidatePath(`/app/${gymId}/follow-ups`);
+  revalidatePath(`/app/${gymId}/payments`);
+  revalidatePath(`/app/${gymId}/reports`);
+  if (memberId) {
+    revalidatePath(`/app/${gymId}/members/${memberId}`);
+  }
+}
 
 // ============================================================================
 // 3. Server Actions
@@ -70,6 +89,12 @@ export async function assignMembershipAction(input: AssignMembershipInput) {
     if (memberGymId !== context.gymId) {
       return { success: false, error: "Unauthorized member access across gym boundary" };
     }
+    if (member.branch_id && member.branch_id !== validated.branchId) {
+      return { success: false, error: "Member does not belong to the selected branch" };
+    }
+    if (validated.amountPaid > 0 && !hasCapability(context.role, "payments:record")) {
+      return { success: false, error: "Permission denied: Missing 'payments:record' capability" };
+    }
 
     // 2. Fetch selected membership plan
     const { data: plan, error: planErr } = await supabase
@@ -86,78 +111,91 @@ export async function assignMembershipAction(input: AssignMembershipInput) {
       return { success: false, error: "Cannot assign an inactive membership plan" };
     }
 
-    // 3. Compute contract validity dates
-    const start = new Date(validated.startDate);
-    const end = new Date(start);
-    end.setDate(end.getDate() + plan.duration_days - 1);
-
-    const startDateStr = getISTDateString(start);
-    const endDateStr = getISTDateString(end);
-
-    // 4. Protect timeline integrity: expire previous active contracts
-    await supabase
-      .from("memberships")
-      .update({
-        status: "expired",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("member_id", validated.memberId)
-      .eq("status", "active");
-
-    // 5. Create new membership contract
-    const { data: newMembership, error: memErr } = await supabase
-      .from("memberships")
-      .insert({
-        member_id: validated.memberId,
-        plan_id: plan.id,
-        start_date: startDateStr,
-        end_date: endDateStr,
-        status: "active",
-        notes: validated.notes || `Contract assigned: ${plan.name}`,
-      })
-      .select("id")
-      .single();
-
-    if (memErr || !newMembership) {
-      return { success: false, error: `Failed to create membership: ${memErr?.message}` };
+    if (plan.branch_id && plan.branch_id !== validated.branchId) {
+      return { success: false, error: "Selected plan does not belong to this branch" };
     }
 
-    // 6. If amount paid > 0, record payment with idempotency key
-    let paymentId: string | null = null;
-    if (validated.amountPaid > 0) {
-      const planPrice = Number(plan.price);
-      const isFull = validated.amountPaid >= planPrice;
+    const planPrice = roundMoney(Number(plan.price));
+    if (validated.amountPaid > planPrice) {
+      return {
+        success: false,
+        error: `Amount paid (₹${validated.amountPaid}) cannot exceed plan fee (₹${planPrice})`,
+      };
+    }
 
-      const { data: payment, error: payErr } = await supabase
-        .from("payments")
-        .insert({
-          gym_id: context.gymId,
-          branch_id: validated.branchId,
-          member_id: validated.memberId,
-          membership_id: newMembership.id,
-          amount: validated.amountPaid,
-          payment_method: validated.paymentMethod,
-          payment_status: isFull ? "paid" : "partial",
-          payment_date: startDateStr,
-          notes: validated.notes || `Initial payment for ${plan.name}`,
-          created_by: context.userId,
-        })
-        .select("id")
-        .single();
+    // 3. Compute fallback display dates in IST and invoke atomic assign_membership_v1 RPC
+    const startDateStr = validated.startDate;
+    const endDateStr = calculateMembershipEndDate(startDateStr, plan.duration_days);
+    const todayIST = getTodayIST();
+    const actualPaymentDate = validated.paymentDate || todayIST;
+    const normalizedIdemKey = validated.paymentIdempotencyKey?.trim() || null;
 
-      if (!payErr && payment) {
-        paymentId = payment.id;
+    if (typeof supabase.rpc !== "function") {
+      return {
+        success: false,
+        error: "Membership assignment service is temporarily unavailable.",
+      };
+    }
+
+    const { data: rpcAssign, error: rpcAssignErr } = await supabase.rpc(
+      "assign_membership_v1",
+      {
+        p_gym_id: context.gymId,
+        p_branch_id: validated.branchId,
+        p_member_id: validated.memberId,
+        p_plan_id: plan.id,
+        p_start_date: startDateStr,
+        p_amount_paid: validated.amountPaid,
+        p_payment_method: validated.paymentMethod,
+        p_payment_date: actualPaymentDate,
+        p_notes: validated.notes || null,
+        p_idempotency_key: normalizedIdemKey,
       }
+    );
+
+    if (rpcAssignErr) {
+      return { success: false, error: rpcAssignErr.message };
     }
 
+    if (!rpcAssign || typeof rpcAssign !== "object") {
+      return {
+        success: false,
+        error: "Membership assignment service returned an unexpected response.",
+      };
+    }
+
+    const assignObj = rpcAssign as {
+      success?: boolean;
+      error?: string;
+      is_duplicate?: boolean;
+      membership_id?: string;
+      payment_id?: string | null;
+      start_date?: string;
+      end_date?: string;
+      plan_name?: string;
+    };
+
+    if (
+      assignObj.success !== true ||
+      typeof assignObj.membership_id !== "string" ||
+      !assignObj.membership_id
+    ) {
+      return {
+        success: false,
+        error: assignObj.error || "Failed to assign membership contract.",
+      };
+    }
+
+    revalidateMembershipWorkflowPaths(context.gymId, validated.memberId);
     return JSON.parse(
       JSON.stringify({
         success: true,
-        membershipId: newMembership.id,
-        paymentId: paymentId || null,
-        startDate: startDateStr,
-        endDate: endDateStr,
-        planName: plan.name,
+        isDuplicate: Boolean(assignObj.is_duplicate),
+        membershipId: assignObj.membership_id,
+        paymentId: assignObj.payment_id || null,
+        startDate: assignObj.start_date || startDateStr,
+        endDate: assignObj.end_date || endDateStr,
+        planName: assignObj.plan_name || plan.name,
       })
     );
   } catch (err: unknown) {
@@ -284,7 +322,6 @@ export async function bulkAssignMembershipsAction(
     const startDateStr = validated.startDate;
     const endDateStr = calculateMembershipEndDate(startDateStr, plan.duration_days);
     const todayIST = getTodayIST();
-    const contractStatus = endDateStr < todayIST ? "expired" : "active";
 
     // 4. Overlap Safeguards: Query existing contracts for eligible members
     const eligibleIds = eligibleMembers.map((m) => m.id);
@@ -329,43 +366,137 @@ export async function bulkAssignMembershipsAction(
       return {
         success: true,
         assignedCount: 0,
+        duplicateCount: 0,
+        failedCount: 0,
         skippedMembers,
       };
     }
 
-    // 5. Batch Insert Contracts in chunks of 100
-    // Invariant: Writes strictly to 'memberships'. Zero payment records are inserted.
-    const recordsToInsert = membersToAssign.map((m) => ({
-      gym_id: context.gymId,
-      branch_id: validated.branchId,
-      member_id: m.id,
-      plan_id: plan.id,
-      start_date: startDateStr,
-      end_date: endDateStr,
-      status: contractStatus,
-      notes: `Bulk assigned: ${plan.name}`,
-    }));
+    if (typeof supabase.rpc !== "function") {
+      return {
+        success: false,
+        assignedCount: 0,
+        duplicateCount: 0,
+        failedCount: membersToAssign.length,
+        skippedMembers,
+        error: "Membership assignment service is temporarily unavailable.",
+      };
+    }
 
+    // 5. Assign via atomic assign_membership_v1 RPC in bounded batches with deterministic idempotency keys
+    // Invariant: Zero payment rows inserted (p_amount_paid = 0).
     let assignedCount = 0;
-    for (let i = 0; i < recordsToInsert.length; i += 100) {
-      const chunk = recordsToInsert.slice(i, i + 100);
-      const { error: insertErr } = await supabase.from("memberships").insert(chunk);
+    let duplicateCount = 0;
+    let failedCount = 0;
+    let firstFailureError: string | null = null;
+    const BATCH_SIZE = 5;
 
-      if (insertErr) {
-        return {
-          success: false,
-          assignedCount,
-          skippedMembers,
-          error: `Database insertion error: ${insertErr.message}`,
-        };
+    for (let i = 0; i < membersToAssign.length; i += BATCH_SIZE) {
+      const batch = membersToAssign.slice(i, i + BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map(async (member) => {
+          const idemKey = `bulk:${context.gymId}:${validated.branchId}:${plan.id}:${startDateStr}:${member.id}`;
+          const { data: rpcAssign, error: rpcErr } = await supabase.rpc(
+            "assign_membership_v1",
+            {
+              p_gym_id: context.gymId,
+              p_branch_id: validated.branchId,
+              p_member_id: member.id,
+              p_plan_id: plan.id,
+              p_start_date: startDateStr,
+              p_amount_paid: 0,
+              p_payment_method: "cash",
+              p_payment_date: todayIST,
+              p_notes: `Bulk assigned: ${plan.name}`,
+              p_idempotency_key: idemKey,
+            }
+          );
+
+          if (rpcErr) {
+            return {
+              member,
+              status: "failed" as const,
+              reason: rpcErr.message || "Failed to assign membership",
+            };
+          }
+          if (!rpcAssign || typeof rpcAssign !== "object") {
+            return {
+              member,
+              status: "failed" as const,
+              reason: "Unexpected assignment service response",
+            };
+          }
+          const assignObj = rpcAssign as {
+            success?: boolean;
+            error?: string;
+            is_duplicate?: boolean;
+            membership_id?: string;
+          };
+          if (
+            assignObj.success !== true ||
+            typeof assignObj.membership_id !== "string" ||
+            !assignObj.membership_id
+          ) {
+            return {
+              member,
+              status: "failed" as const,
+              reason: assignObj.error || "Failed to assign membership",
+            };
+          }
+          return {
+            member,
+            status: assignObj.is_duplicate ? ("duplicate" as const) : ("assigned" as const),
+          };
+        })
+      );
+
+      for (const outcome of batchResults) {
+        if (outcome.status === "assigned") {
+          assignedCount += 1;
+        } else if (outcome.status === "duplicate") {
+          duplicateCount += 1;
+          skippedMembers.push({
+            memberId: outcome.member.id,
+            fullName: outcome.member.full_name,
+            reason: "Already assigned (idempotent retry)",
+          });
+        } else {
+          const failureReason =
+            "reason" in outcome && outcome.reason
+              ? outcome.reason
+              : "Failed to assign membership";
+          failedCount += 1;
+          if (!firstFailureError) firstFailureError = failureReason;
+          skippedMembers.push({
+            memberId: outcome.member.id,
+            fullName: outcome.member.full_name,
+            reason: failureReason,
+          });
+        }
       }
-      assignedCount += chunk.length;
+    }
+
+    if (assignedCount > 0) {
+      revalidateMembershipWorkflowPaths(context.gymId);
+    }
+
+    if (assignedCount === 0 && duplicateCount === 0 && failedCount > 0) {
+      return {
+        success: false,
+        assignedCount: 0,
+        duplicateCount: 0,
+        failedCount,
+        skippedMembers,
+        error: firstFailureError || "Failed to assign memberships.",
+      };
     }
 
     return JSON.parse(
       JSON.stringify({
         success: true,
         assignedCount,
+        duplicateCount,
+        failedCount,
         skippedMembers,
       })
     );
@@ -375,6 +506,8 @@ export async function bulkAssignMembershipsAction(
       JSON.stringify({
         success: false,
         assignedCount: 0,
+        duplicateCount: 0,
+        failedCount: 0,
         skippedMembers: [],
         error: message,
       })
@@ -408,30 +541,128 @@ export async function manageMembershipAction(input: ManageMembershipInput) {
       return { success: false, error: "Membership contract not found" };
     }
 
-    const memberGymId = ((membership.members as unknown as { branches?: { gym_id: string } })?.branches)?.gym_id;
+    const memberInfo = membership.members as unknown as {
+      branch_id?: string;
+      branches?: { gym_id: string };
+    } | null;
+    const memberGymId = memberInfo?.branches?.gym_id;
+    const memberBranchId = memberInfo?.branch_id;
     if (memberGymId !== context.gymId) {
       return { success: false, error: "Unauthorized access across gym boundary" };
+    }
+
+    if (
+      context.role !== "owner" &&
+      context.role !== "partner" &&
+      memberBranchId &&
+      !context.branchIds.includes(memberBranchId)
+    ) {
+      return { success: false, error: "Permission denied: No access to this member's branch" };
     }
 
     if (membership.member_id !== validated.memberId) {
       return { success: false, error: "Contract does not belong to specified member" };
     }
 
+    if (!["owner", "partner", "manager"].includes(context.role)) {
+      return {
+        success: false,
+        error: "Owner, partner, or manager authorization required for membership plan or lifecycle changes",
+      };
+    }
+
+    if (validated.operation === "cancel_membership") {
+      if (typeof supabase.rpc !== "function") {
+        return {
+          success: false,
+          error: "Membership cancellation service is temporarily unavailable.",
+        };
+      }
+
+      const { data: rpcLifecycle, error: rpcLifecycleErr } = await supabase.rpc(
+        "manage_membership_v1",
+        {
+          p_gym_id: context.gymId,
+          p_membership_id: validated.membershipId,
+          p_action: "cancel",
+        }
+      );
+
+      if (rpcLifecycleErr) {
+        return { success: false, error: rpcLifecycleErr.message };
+      }
+
+      if (!rpcLifecycle || typeof rpcLifecycle !== "object") {
+        return {
+          success: false,
+          error: "Membership cancellation service returned an unexpected response.",
+        };
+      }
+
+      const lifecycleObj = rpcLifecycle as {
+        success?: boolean;
+        error?: string;
+        status?: string;
+      };
+      if (lifecycleObj.success !== true) {
+        return {
+          success: false,
+          error: lifecycleObj.error || "Failed to cancel membership.",
+        };
+      }
+
+      revalidateMembershipWorkflowPaths(context.gymId, validated.memberId);
+      return JSON.parse(
+        JSON.stringify({
+          success: true,
+          operation: "cancel_membership",
+          status: lifecycleObj.status || "cancelled",
+        })
+      );
+    }
+
     const todayIST = getTodayIST();
 
     if (validated.operation === "adjust_dates") {
+      if (
+        membership.status === "cancelled" ||
+        membership.status === "renewed" ||
+        membership.status === "completed"
+      ) {
+        return {
+          success: false,
+          error: `Cannot adjust validity of a ${membership.status} membership contract`,
+        };
+      }
+
       const newStartDate = validated.startDate || membership.start_date;
       let newEndDate = validated.endDate || membership.end_date;
 
       if (validated.freezeDays || validated.extensionDays) {
         const addedDays = (validated.freezeDays || 0) + (validated.extensionDays || 0);
-        const curEnd = new Date(newEndDate);
-        curEnd.setDate(curEnd.getDate() + addedDays);
-        newEndDate = getISTDateString(curEnd);
+        newEndDate = shiftISTDateString(newEndDate, addedDays);
       }
 
       if (newEndDate < newStartDate) {
         return { success: false, error: "End date cannot precede start date" };
+      }
+
+      const { data: siblingContracts } = await supabase
+        .from("memberships")
+        .select("id, start_date, end_date, status")
+        .eq("member_id", validated.memberId)
+        .neq("id", validated.membershipId)
+        .eq("status", "active")
+        .lte("start_date", newEndDate)
+        .gte("end_date", newStartDate)
+        .limit(1);
+
+      if (siblingContracts && siblingContracts.length > 0) {
+        const c = siblingContracts[0];
+        return {
+          success: false,
+          error: `Adjusted dates overlap with another active contract (${c.start_date} to ${c.end_date})`,
+        };
       }
 
       const newStatus = newEndDate >= todayIST ? "active" : "expired";
@@ -445,38 +676,80 @@ export async function manageMembershipAction(input: ManageMembershipInput) {
         ? `${membership.notes}\n• ${noteAppend}`
         : noteAppend;
 
-      const { error: updateErr } = await supabase
-        .from("memberships")
-        .update({
-          start_date: newStartDate,
-          end_date: newEndDate,
-          status: newStatus,
-          notes: updatedNotes,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", validated.membershipId);
-
-      if (updateErr) {
-        return { success: false, error: `Failed to adjust dates: ${updateErr.message}` };
+      if (typeof supabase.rpc !== "function") {
+        return {
+          success: false,
+          error: "Membership update service is temporarily unavailable.",
+        };
       }
 
+      const { data: rpcUpdMs, error: rpcUpdMsErr } = await supabase.rpc(
+        "update_membership_v1",
+        {
+          p_gym_id: context.gymId,
+          p_membership_id: validated.membershipId,
+          p_operation: "adjust_dates",
+          p_start_date: newStartDate,
+          p_end_date: newEndDate,
+          p_new_plan_id: null,
+          p_notes: updatedNotes,
+        }
+      );
+
+      if (rpcUpdMsErr) {
+        return { success: false, error: `Failed to adjust dates: ${rpcUpdMsErr.message}` };
+      }
+
+      if (!rpcUpdMs || typeof rpcUpdMs !== "object") {
+        return {
+          success: false,
+          error: "Membership update service returned an unexpected response.",
+        };
+      }
+
+      const updObj = rpcUpdMs as {
+        success?: boolean;
+        error?: string;
+        start_date?: string;
+        end_date?: string;
+        status?: string;
+      };
+      if (updObj.success !== true) {
+        return {
+          success: false,
+          error: updObj.error || "Failed to adjust dates.",
+        };
+      }
+
+      revalidateMembershipWorkflowPaths(context.gymId, validated.memberId);
       return JSON.parse(
         JSON.stringify({
           success: true,
           operation: "adjust_dates",
-          startDate: newStartDate,
-          endDate: newEndDate,
-          status: newStatus,
+          startDate: updObj.start_date || newStartDate,
+          endDate: updObj.end_date || newEndDate,
+          status: updObj.status || newStatus,
         })
       );
     } else if (validated.operation === "change_plan") {
+      if (
+        membership.status === "cancelled" ||
+        membership.status === "renewed" ||
+        membership.status === "completed"
+      ) {
+        return {
+          success: false,
+          error: `Cannot change plan on a ${membership.status} membership contract`,
+        };
+      }
+
       if (!validated.newPlanId) {
         return { success: false, error: "Please select a new membership plan" };
       }
 
       const { data: newPlan, error: planErr } = await supabase
         .from("membership_plans")
-        .select("id, name, duration_days, price, is_active")
+        .select("id, name, duration_days, price, is_active, branch_id, branches!inner(gym_id)")
         .eq("id", validated.newPlanId)
         .single();
 
@@ -484,15 +757,43 @@ export async function manageMembershipAction(input: ManageMembershipInput) {
         return { success: false, error: "Selected plan not found" };
       }
 
+      const newPlanGymId = (newPlan.branches as unknown as { gym_id?: string } | null)?.gym_id;
+      if (newPlanGymId && newPlanGymId !== context.gymId) {
+        return { success: false, error: "Unauthorized plan access across gym boundary" };
+      }
+
+      if (newPlan.branch_id && memberBranchId && newPlan.branch_id !== memberBranchId) {
+        return { success: false, error: "Selected plan does not belong to the member's branch" };
+      }
+
       if (!newPlan.is_active) {
         return { success: false, error: "Cannot switch to an inactive membership plan" };
       }
 
-      // Compute new end date from current start_date with new plan's duration
-      const s = new Date(membership.start_date);
-      const e = new Date(s);
-      e.setDate(e.getDate() + newPlan.duration_days - 1);
-      const newEndDate = getISTDateString(e);
+      // Compute new end date cleanly in IST calendar arithmetic
+      const newEndDate = calculateMembershipEndDate(
+        membership.start_date,
+        newPlan.duration_days
+      );
+
+      const { data: siblingContracts } = await supabase
+        .from("memberships")
+        .select("id, start_date, end_date, status")
+        .eq("member_id", validated.memberId)
+        .neq("id", validated.membershipId)
+        .eq("status", "active")
+        .lte("start_date", newEndDate)
+        .gte("end_date", membership.start_date)
+        .limit(1);
+
+      if (siblingContracts && siblingContracts.length > 0) {
+        const c = siblingContracts[0];
+        return {
+          success: false,
+          error: `New plan dates overlap with another active contract (${c.start_date} to ${c.end_date})`,
+        };
+      }
+
       const newStatus = newEndDate >= todayIST ? "active" : "expired";
 
       const noteAppend = `Plan changed to ${newPlan.name} (₹${newPlan.price}, ${newPlan.duration_days}d). Unpaid balance remains for ledger.`;
@@ -500,56 +801,62 @@ export async function manageMembershipAction(input: ManageMembershipInput) {
         ? `${membership.notes}\n• ${noteAppend}`
         : noteAppend;
 
-      const { error: updateErr } = await supabase
-        .from("memberships")
-        .update({
-          plan_id: newPlan.id,
-          end_date: newEndDate,
-          status: newStatus,
-          notes: updatedNotes,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", validated.membershipId);
-
-      if (updateErr) {
-        return { success: false, error: `Failed to change plan: ${updateErr.message}` };
+      if (typeof supabase.rpc !== "function") {
+        return {
+          success: false,
+          error: "Membership plan update service is temporarily unavailable.",
+        };
       }
 
+      const { data: rpcPlanMs, error: rpcPlanMsErr } = await supabase.rpc(
+        "update_membership_v1",
+        {
+          p_gym_id: context.gymId,
+          p_membership_id: validated.membershipId,
+          p_operation: "change_plan",
+          p_start_date: null,
+          p_end_date: null,
+          p_new_plan_id: newPlan.id,
+          p_notes: updatedNotes,
+        }
+      );
+
+      if (rpcPlanMsErr) {
+        return { success: false, error: `Failed to change plan: ${rpcPlanMsErr.message}` };
+      }
+
+      if (!rpcPlanMs || typeof rpcPlanMs !== "object") {
+        return {
+          success: false,
+          error: "Membership plan update service returned an unexpected response.",
+        };
+      }
+
+      const planMsObj = rpcPlanMs as {
+        success?: boolean;
+        error?: string;
+        start_date?: string;
+        end_date?: string;
+        status?: string;
+      };
+      if (planMsObj.success !== true) {
+        return {
+          success: false,
+          error: planMsObj.error || "Failed to change plan.",
+        };
+      }
+
+      revalidateMembershipWorkflowPaths(context.gymId, validated.memberId);
       return JSON.parse(
         JSON.stringify({
           success: true,
           operation: "change_plan",
           planId: newPlan.id,
           planName: newPlan.name,
-          endDate: newEndDate,
-          status: newStatus,
-        })
-      );
-    } else if (validated.operation === "cancel_membership") {
-      const cancelReason = validated.reason || "Staff initiated cancellation";
-      const noteAppend = `Cancelled: ${cancelReason}`;
-      const updatedNotes = membership.notes
-        ? `${membership.notes}\n• ${noteAppend}`
-        : noteAppend;
-
-      const { error: updateErr } = await supabase
-        .from("memberships")
-        .update({
-          status: "cancelled",
-          notes: updatedNotes,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", validated.membershipId);
-
-      if (updateErr) {
-        return { success: false, error: `Failed to cancel membership: ${updateErr.message}` };
-      }
-
-      return JSON.parse(
-        JSON.stringify({
-          success: true,
-          operation: "cancel_membership",
-          status: "cancelled",
+          newPlanName: newPlan.name,
+          startDate: planMsObj.start_date || membership.start_date,
+          endDate: planMsObj.end_date || newEndDate,
+          status: planMsObj.status || newStatus,
         })
       );
     }

@@ -6,6 +6,7 @@ import { OfferFormModal } from "./offer-form-modal";
 interface CreateOfferModalProps {
   gymId: string;
   availablePlans: { id: string; name: string; price: number }[];
+  availableBranches?: { id: string; name: string }[];
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (newOffer: OfferItem) => void;
@@ -14,6 +15,7 @@ interface CreateOfferModalProps {
 export function CreateOfferModal({
   gymId,
   availablePlans,
+  availableBranches,
   isOpen,
   onClose,
   onSuccess,
@@ -23,6 +25,7 @@ export function CreateOfferModal({
       mode="create"
       gymId={gymId}
       availablePlans={availablePlans}
+      availableBranches={availableBranches}
       isOpen={isOpen}
       onClose={onClose}
       onSuccess={onSuccess}

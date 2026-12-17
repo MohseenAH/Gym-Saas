@@ -1,136 +1,278 @@
 "use client";
 
-import { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Loader2, Mail } from "lucide-react";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
-import Link from "next/link";
-import { Mail, ArrowLeft, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
+import { getRecoveryRedirectUrl } from "@/lib/auth/invitations";
 import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
+import {
+  AuthBanner,
+  AuthIconBadge,
+  AuthInput,
+} from "@/components/auth/auth-primitives";
+
+const forgotEmailSchema = z
+  .string()
+  .trim()
+  .email("Enter a valid email address.");
+
+const RESEND_COOLDOWN_SECONDS = 60;
+
+type BannerState = {
+  tone: "warning" | "danger";
+  message: string;
+} | null;
+
+function mapRecoveryRequestError(err: unknown): {
+  tone: "warning" | "danger";
+  message: string;
+} {
+  const obj =
+    err && typeof err === "object"
+      ? (err as { code?: string; message?: string; status?: number })
+      : {};
+  const code = (obj.code || "").toLowerCase();
+  const msg = (obj.message || "").toLowerCase();
+
+  if (
+    obj.status === 429 ||
+    code === "over_email_send_rate_limit" ||
+    code === "over_request_rate_limit" ||
+    msg.includes("rate limit") ||
+    msg.includes("too many") ||
+    msg.includes("security purposes")
+  ) {
+    return {
+      tone: "warning",
+      message: "Too many requests. Please wait a few minutes.",
+    };
+  }
+
+  if (
+    msg.includes("fetch") ||
+    msg.includes("network") ||
+    msg.includes("timeout") ||
+    (typeof obj.status === "number" && obj.status >= 500)
+  ) {
+    return {
+      tone: "danger",
+      message:
+        "Unable to connect right now. Check your internet connection and try again.",
+    };
+  }
+
+  return {
+    tone: "danger",
+    message: "Unable to send reset link right now. Please try again.",
+  };
+}
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [banner, setBanner] = useState<BannerState>(null);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
+
+  const sendRecoveryRequest = async (targetEmail: string) => {
+    if (submittingRef.current) {
+      return;
+    }
+
+    const parsed = forgotEmailSchema.safeParse(targetEmail);
+    if (!parsed.success) {
+      setFieldError(
+        parsed.error.issues[0]?.message || "Enter a valid email address."
+      );
+      emailRef.current?.focus();
+      return;
+    }
+
+    setFieldError(null);
+    setBanner(null);
+    submittingRef.current = true;
+    setSending(true);
 
     try {
       const supabase = createClient();
-      const { error: resetError } =
-        await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
-        });
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : undefined;
+      const redirectTo = getRecoveryRedirectUrl(origin);
 
-      if (resetError) {
-        throw new Error(resetError.message);
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        parsed.data,
+        { redirectTo }
+      );
+
+      if (error) {
+        setBanner(mapRecoveryRequestError(error));
+        return;
       }
 
+      setEmail(parsed.data);
       setSubmitted(true);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to send reset link";
-      setError(message);
+      setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
+    } catch (err) {
+      setBanner(mapRecoveryRequestError(err));
     } finally {
-      setLoading(false);
+      submittingRef.current = false;
+      setSending(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    await sendRecoveryRequest(email);
+  };
+
+  const handleResend = async () => {
+    if (cooldownSeconds > 0 || sending) {
+      return;
+    }
+    await sendRecoveryRequest(email);
   };
 
   return (
     <AuthSplitLayout
       imageSrc="/images/auth-gym-kettlebells.jpg"
-      imageAlt="Gym kettlebells equipment with deep navy tones"
-      leftHeadline={"Need Help\nSigning In?"}
-      leftSubheadline="Recover access to your gym workspace or member account securely."
-      desktopTitle="Forgot your password?"
-      desktopSubtitle="Enter your email address and we'll send you a recovery link."
-      mobileHeadline="Forgot your password?"
-      mobileSubheadline="Enter your email address and we'll send you a recovery link."
+      imageAlt="Gym kettlebells equipment"
+      anchorText="Secure access for every team member."
+      backLink={{ href: "/login", label: "Back to login" }}
     >
-      <div className="w-full">
-        {error && (
-          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-800 font-medium animate-in fade-in-50 flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-            <span className="leading-snug">{error}</span>
-          </div>
-        )}
-
+      <div>
         {submitted ? (
-          <div className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-200 flex items-start gap-3 animate-in fade-in-50">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-sm font-bold text-emerald-900">
-                  Check your email
-                </h3>
-                <p className="text-xs text-emerald-800/90 mt-1 leading-relaxed">
-                  If an account exists, you&apos;ll receive a password reset link shortly at{" "}
-                  <span className="font-semibold text-emerald-950">{email}</span>.
-                </p>
-              </div>
-            </div>
+          <div>
+            <AuthIconBadge tone="success">
+              <Mail className="h-[22px] w-[22px]" />
+            </AuthIconBadge>
+            <h1 className="text-[25px] font-bold tracking-[-0.025em] text-foreground mb-1.5">
+              Check your email
+            </h1>
+            <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
+              If an account exists for this email address, you will receive a
+              password reset link.
+            </p>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSubmitted(false);
-                setEmail("");
-              }}
-              className="text-xs sm:text-sm text-[#2563EB] hover:text-[#1D4ED8] hover:underline font-semibold block text-center w-full cursor-pointer pt-1"
-            >
-              Didn&apos;t receive it? Try another email
-            </button>
+            {banner && (
+              <AuthBanner tone={banner.tone}>{banner.message}</AuthBanner>
+            )}
+
+            <div className="space-y-3.5">
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={cooldownSeconds > 0 || sending}
+                className="h-11 w-full rounded-[10px] border border-border bg-card-elevated hover:bg-hover hover:border-border-strong text-foreground text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none active:scale-[0.99] inline-flex items-center justify-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+              >
+                {sending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Sending...
+                  </>
+                ) : cooldownSeconds > 0 ? (
+                  `Resend in ${cooldownSeconds}s`
+                ) : (
+                  "Resend link"
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitted(false);
+                  setBanner(null);
+                  setFieldError(null);
+                }}
+                className="w-full text-center text-[13px] font-medium text-primary hover:underline py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              >
+                Use a different email
+              </button>
+            </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-xs sm:text-sm font-semibold text-[#10243E] mb-1 sm:mb-1.5"
-              >
-                Email address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-3.5 sm:top-3 pointer-events-none" />
-                <input
-                  id="email"
+          <div>
+            <h1 className="text-[25px] font-bold tracking-[-0.025em] text-foreground mb-1.5">
+              Reset password
+            </h1>
+            <p className="text-sm text-muted-foreground mb-6">
+              Enter your account email to receive a reset link.
+            </p>
+
+            {banner && (
+              <AuthBanner tone={banner.tone}>{banner.message}</AuthBanner>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="forgot-email"
+                  className="block text-[13px] font-medium text-text-secondary"
+                >
+                  Email
+                </label>
+                <AuthInput
+                  ref={emailRef}
+                  id="forgot-email"
+                  name="email"
                   type="email"
-                  required
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (fieldError) setFieldError(null);
+                  }}
                   placeholder="owner@yourgym.com"
-                  className="h-11 sm:h-11 w-full pl-10 pr-4 rounded-xl border border-[#CBD5E1] bg-white hover:border-[#94A3B8] text-[#10243E] placeholder-[#94A3B8] text-sm focus:outline-hidden focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all font-normal"
+                  disabled={sending}
+                  leftIcon={<Mail className="h-4 w-4" />}
+                  hasError={Boolean(fieldError)}
+                  aria-describedby={
+                    fieldError ? "forgot-email-error" : undefined
+                  }
+                  required
                 />
+                {fieldError && (
+                  <p
+                    id="forgot-email-error"
+                    role="alert"
+                    className="text-xs text-destructive-foreground"
+                  >
+                    {fieldError}
+                  </p>
+                )}
               </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="h-11 sm:h-11 w-full mt-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold text-sm shadow-xs hover:shadow-sm transition-all flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Sending link...
-                </>
-              ) : (
-                "Send Reset Link"
-              )}
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={sending}
+                className="mt-2 h-11 w-full rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none active:scale-[0.99] inline-flex items-center justify-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+              >
+                {sending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Sending...
+                  </>
+                ) : (
+                  "Send reset link"
+                )}
+              </button>
+            </form>
+          </div>
         )}
-
-        <div className="mt-5 pt-4 border-t border-[#E2EAF5] text-center">
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-[#2563EB] hover:text-[#1D4ED8] font-bold hover:underline transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to login
-          </Link>
-        </div>
       </div>
     </AuthSplitLayout>
   );

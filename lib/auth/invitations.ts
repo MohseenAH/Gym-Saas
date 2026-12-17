@@ -1,30 +1,59 @@
 import crypto from "crypto";
 
-export const PRODUCTION_APP_URL = "https://gym-saas-v2.vercel.app";
+export const PRODUCTION_APP_URL = "https://gymapra.com";
+export const ALLOWED_PRODUCTION_ORIGINS = [
+  "https://gymapra.com",
+  "https://www.gymapra.com",
+] as const;
 export const DEFAULT_DEV_APP_URL = "http://localhost:3001";
+
+function isLocalhostOrigin(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    return (
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "[::1]"
+    );
+  } catch {
+    return urlStr.includes("localhost") || urlStr.includes("127.0.0.1");
+  }
+}
+
+function isProductionRuntime(): boolean {
+  return (
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL_ENV === "production"
+  );
+}
 
 /**
  * Resolves the public base URL for invitations and external redirects.
  *
  * Rules:
- * 1. Uses `process.env.NEXT_PUBLIC_APP_URL` if defined.
+ * 1. Uses valid `process.env.NEXT_PUBLIC_APP_URL` (`http:` / `https:`) if defined.
  * 2. In production (`NODE_ENV === 'production'` or `VERCEL_ENV === 'production'`),
- *    strictly guards against generating `localhost` URLs by falling back to `PRODUCTION_APP_URL`.
+ *    strictly guards against generating `localhost` or non-HTTPS URLs by falling back to `PRODUCTION_APP_URL`.
  * 3. In development / testing, defaults to `DEFAULT_DEV_APP_URL` (http://localhost:3001).
  * 4. Always strips trailing slashes to guarantee clean path concatenation.
  */
 export function getAppBaseUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-
-  const isProduction =
-    process.env.NODE_ENV === "production" ||
-    process.env.VERCEL_ENV === "production";
+  const isProduction = isProductionRuntime();
 
   if (envUrl) {
-    if (isProduction && (envUrl.includes("localhost") || envUrl.includes("127.0.0.1"))) {
-      return PRODUCTION_APP_URL;
+    try {
+      const parsed = new URL(envUrl);
+      const isHttp = parsed.protocol === "https:" || parsed.protocol === "http:";
+      if (isHttp) {
+        if (isProduction && (isLocalhostOrigin(envUrl) || parsed.protocol !== "https:")) {
+          return PRODUCTION_APP_URL;
+        }
+        return parsed.origin.replace(/\/+$/, "");
+      }
+    } catch {
+      // Malformed env URL falls through to safe defaults
     }
-    return envUrl.replace(/\/+$/, "");
   }
 
   if (isProduction) {
@@ -32,6 +61,39 @@ export function getAppBaseUrl(): string {
   }
 
   return DEFAULT_DEV_APP_URL;
+}
+
+/**
+ * Builds the validated Supabase password-recovery callback URL.
+ * Rejects arbitrary/untrusted browser origins and forwarded headers:
+ * - In production, only explicitly approved gymapra.com or configured `NEXT_PUBLIC_APP_URL` origins are accepted.
+ * - In development, localhost / 127.0.0.1 origins on standard dev ports are preserved.
+ */
+export function getRecoveryRedirectUrl(currentOrigin?: string | null): string {
+  const baseDefault = getAppBaseUrl();
+  const isProduction = isProductionRuntime();
+
+  if (currentOrigin) {
+    try {
+      const parsed = new URL(currentOrigin);
+      const normalizedOrigin = parsed.origin.replace(/\/+$/, "");
+
+      if (!isProduction && isLocalhostOrigin(normalizedOrigin) && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+        return `${normalizedOrigin}/auth/callback?next=/reset-password`;
+      }
+
+      if (
+        (ALLOWED_PRODUCTION_ORIGINS as readonly string[]).includes(normalizedOrigin) ||
+        normalizedOrigin === baseDefault
+      ) {
+        return `${normalizedOrigin}/auth/callback?next=/reset-password`;
+      }
+    } catch {
+      // Fall back to canonical validated base URL
+    }
+  }
+
+  return `${baseDefault}/auth/callback?next=/reset-password`;
 }
 
 export function generateInvitationToken(): { rawToken: string; tokenHash: string } {

@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { quickEnrollMemberAction } from "@/lib/actions/members";
 import { formatCurrency, getTodayIST } from "@/lib/utils";
 import {
+  calculateAgeFromDOB,
   computeMembershipEndDate,
   formatCombinedPhone,
   formatDisplayDate,
+  MEMBER_GENDER_OPTIONS,
+  type MemberGender,
 } from "@/lib/member-form-utils";
 import {
   CountryPhoneInput,
@@ -26,6 +29,8 @@ import {
   Copy,
   Check,
   Building2,
+  Calendar,
+  MapPin,
   Phone,
   Link2,
   Landmark,
@@ -128,6 +133,12 @@ export function QuickEnrollModal({
   const [whatsappLocal, setWhatsappLocal] = useState("");
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
+  const [joiningDate, setJoiningDate] = useState(() => getTodayIST());
+  const [gender, setGender] = useState<MemberGender | null>(null);
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [address, setAddress] = useState("");
+  const [emergencyContactName, setEmergencyContactName] = useState("");
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState("");
   const [selectedBranchId, setSelectedBranchId] = useState(defaultBranchId);
 
   // Step 2 — Membership
@@ -142,12 +153,18 @@ export function QuickEnrollModal({
   const [partialAmount, setPartialAmount] = useState("");
 
   // Submission & confirmation state
+  const [allowSharedPhone, setAllowSharedPhone] = useState(false);
+  const [duplicatePhoneDetected, setDuplicatePhoneDetected] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const enrollIdemKeyRef = useRef<string | null>(null);
+  const enrollIdemDraftRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [waShareUrl, setWaShareUrl] = useState<string | null>(null);
   const [enrolledName, setEnrolledName] = useState("");
   const [enrolledWithoutPlan, setEnrolledWithoutPlan] = useState(false);
+  const [extendedSyncWarning, setExtendedSyncWarning] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
   const [registrationComplete, setRegistrationComplete] = useState(false);
@@ -201,12 +218,23 @@ export function QuickEnrollModal({
     return computeMembershipEndDate(startDate, getPlanDurationDays(selectedPlan));
   }, [assignMembership, selectedPlan, startDate]);
 
+  const todayIST = useMemo(() => getTodayIST(), []);
+  const computedAge = useMemo(
+    () => calculateAgeFromDOB(dateOfBirth, todayIST),
+    [dateOfBirth, todayIST]
+  );
+
   const hasUnsavedInput = Boolean(
     !registrationComplete &&
       (fullName.trim() ||
         phoneLocal.trim() ||
         email.trim() ||
         notes.trim() ||
+        gender ||
+        dateOfBirth ||
+        address.trim() ||
+        emergencyContactName.trim() ||
+        emergencyContactPhone.trim() ||
         (!sameAsPhone && whatsappLocal.trim()))
   );
 
@@ -220,6 +248,12 @@ export function QuickEnrollModal({
     setWhatsappLocal("");
     setEmail("");
     setNotes("");
+    setJoiningDate(getTodayIST());
+    setGender(null);
+    setDateOfBirth("");
+    setAddress("");
+    setEmergencyContactName("");
+    setEmergencyContactPhone("");
     setSelectedBranchId(defaultBranchId);
     setAssignMembership(plans.length > 0);
     setSelectedPlanId(plans[0]?.id || "");
@@ -228,11 +262,17 @@ export function QuickEnrollModal({
     setPaymentStatus("full");
     setPaymentMethod("cash");
     setPartialAmount("");
+    setAllowSharedPhone(false);
+    setDuplicatePhoneDetected(false);
+    enrollIdemKeyRef.current = null;
+    enrollIdemDraftRef.current = null;
+    submittingRef.current = false;
     setError(null);
     setInviteUrl(null);
     setWaShareUrl(null);
     setEnrolledName("");
     setEnrolledWithoutPlan(false);
+    setExtendedSyncWarning(null);
     setRegistrationComplete(false);
     setCopied(false);
     setShowUnsavedConfirm(false);
@@ -267,6 +307,18 @@ export function QuickEnrollModal({
     }
     if (email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) {
       return "Please enter a valid email address.";
+    }
+    if (joiningDate && joiningDate > todayIST) {
+      return "Joining date cannot be in the future.";
+    }
+    if (dateOfBirth && dateOfBirth > todayIST) {
+      return "Date of birth cannot be in the future.";
+    }
+    if (
+      emergencyContactPhone.trim() &&
+      emergencyContactPhone.replace(/\D/g, "").length < 10
+    ) {
+      return "Emergency contact phone must have at least 10 digits.";
     }
     if (!effectiveBranchId) {
       return "No valid branch selected for this member.";
@@ -303,7 +355,7 @@ export function QuickEnrollModal({
   };
 
   const submitMember = async (skipMembership = false) => {
-    if (isSubmitting) return;
+    if (submittingRef.current || isSubmitting) return;
 
     const s1Err = validateStep1();
     if (s1Err) {
@@ -330,8 +382,41 @@ export function QuickEnrollModal({
 
     const trimmedName = fullName.trim();
     const combinedPhone = formatCombinedPhone(phoneCode, phoneLocal);
+    const resolvedEmail = email.trim();
+    const resolvedNotes = notes.trim() || null;
+    const resolvedPlanId = withMembership && selectedPlan ? selectedPlan.id : null;
+    const resolvedStartDate = withMembership && selectedPlan ? startDate : undefined;
+    const resolvedDiscount = withMembership && selectedPlan ? parsedDiscount : 0;
+    const resolvedAmountPaid = withMembership && selectedPlan ? parsedPaid : undefined;
+    const resolvedPaymentMethod =
+      withMembership && paymentStatus !== "later" ? paymentMethod : "cash";
 
+    const draftSignature = [
+      gymId,
+      effectiveBranchId,
+      trimmedName,
+      combinedPhone,
+      resolvedEmail.toLowerCase(),
+      resolvedNotes || "",
+      resolvedPlanId || "",
+      resolvedStartDate || "",
+      resolvedDiscount,
+      resolvedAmountPaid ?? 0,
+      resolvedPaymentMethod,
+      allowSharedPhone ? "1" : "0",
+    ].join("|");
+
+    if (!enrollIdemKeyRef.current || enrollIdemDraftRef.current !== draftSignature) {
+      enrollIdemKeyRef.current =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `enroll-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      enrollIdemDraftRef.current = draftSignature;
+    }
+
+    submittingRef.current = true;
     setError(null);
+    setDuplicatePhoneDetected(false);
     setIsSubmitting(true);
 
     try {
@@ -340,21 +425,44 @@ export function QuickEnrollModal({
         branchId: effectiveBranchId,
         fullName: trimmedName,
         phone: combinedPhone,
-        email: email.trim() || undefined,
-        notes: notes.trim() || null,
-        planId: withMembership && selectedPlan ? selectedPlan.id : null,
-        startDate: withMembership && selectedPlan ? startDate : undefined,
-        discount: withMembership && selectedPlan ? parsedDiscount : 0,
-        amountPaid: withMembership && selectedPlan ? parsedPaid : undefined,
-        paymentMethod:
-          withMembership && paymentStatus !== "later" ? paymentMethod : "cash",
+        email: resolvedEmail || undefined,
+        notes: resolvedNotes,
+        joiningDate: joiningDate || null,
+        gender,
+        dateOfBirth: dateOfBirth || null,
+        address: address.trim() || null,
+        emergencyContactName: emergencyContactName.trim() || null,
+        emergencyContactPhone: emergencyContactPhone.trim() || null,
+        allowSharedPhone,
+        paymentIdempotencyKey: enrollIdemKeyRef.current,
+        planId: resolvedPlanId,
+        startDate: resolvedStartDate,
+        discount: resolvedDiscount,
+        amountPaid: resolvedAmountPaid,
+        paymentMethod: resolvedPaymentMethod,
       });
 
       if (result.error || !result.success) {
-        setError(result.error || "Failed to add member. Please check details and try again.");
+        const msg = result.error || "Failed to add member. Please check details and try again.";
+        const isDup =
+          (result as { code?: string | null }).code === "DUPLICATE_PHONE" ||
+          msg.toLowerCase().includes("already exists");
+        if (isDup) {
+          setDuplicatePhoneDetected(true);
+        }
+        setError(msg);
       } else {
+        enrollIdemKeyRef.current = null;
+        enrollIdemDraftRef.current = null;
+        setDuplicatePhoneDetected(false);
         setEnrolledName(trimmedName);
         setEnrolledWithoutPlan(!withMembership);
+        setExtendedSyncWarning(
+          (result as { extendedFieldsPendingMigration?: boolean })
+            .extendedFieldsPendingMigration
+            ? "Member created, but Gender, DOB, Address, and Emergency Contact require the pending database migration."
+            : null
+        );
         setInviteUrl(result.inviteUrl || null);
         setWaShareUrl(result.waShareUrl || null);
         setRegistrationComplete(true);
@@ -364,6 +472,7 @@ export function QuickEnrollModal({
     } catch {
       setError("An unexpected error occurred while registering member.");
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -562,6 +671,11 @@ export function QuickEnrollModal({
                   ? "Member profile saved without a membership plan. You can assign a plan anytime."
                   : "Member profile and membership details have been saved."}
               </p>
+              {extendedSyncWarning && (
+                <p className="text-xs text-warning-foreground max-w-md mx-auto pt-1">
+                  {extendedSyncWarning}
+                </p>
+              )}
             </div>
             {inviteUrl && (
               <div className="max-w-lg mx-auto rounded-lg border border-border-strong bg-card p-2.5 flex items-center gap-2 text-left">
@@ -628,10 +742,26 @@ export function QuickEnrollModal({
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs sm:text-sm text-destructive-foreground flex items-start gap-2"
+                  className="rounded-lg border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs sm:text-sm text-destructive-foreground space-y-2"
                 >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{error}</span>
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                  {(duplicatePhoneDetected || allowSharedPhone) && (
+                    <label className="flex items-center gap-2 pt-1 text-xs font-medium text-foreground cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={allowSharedPhone}
+                        onChange={(e) => {
+                          setAllowSharedPhone(e.target.checked);
+                          if (e.target.checked) setError(null);
+                        }}
+                        className="w-4 h-4 rounded border-input accent-primary cursor-pointer"
+                      />
+                      <span>Allow shared family phone number for this member</span>
+                    </label>
+                  )}
                 </div>
               )}
 
@@ -673,10 +803,16 @@ export function QuickEnrollModal({
                       id="add-member-phone"
                       required
                       countryCode={phoneCode}
-                      onCountryCodeChange={setPhoneCode}
+                      onCountryCodeChange={(code) => {
+                        setPhoneCode(code);
+                        setAllowSharedPhone(false);
+                        setDuplicatePhoneDetected(false);
+                      }}
                       value={phoneLocal}
                       onChange={(val) => {
                         setPhoneLocal(val);
+                        setAllowSharedPhone(false);
+                        setDuplicatePhoneDetected(false);
                         if (error) setError(null);
                       }}
                       placeholder="10-digit mobile number"
@@ -770,27 +906,53 @@ export function QuickEnrollModal({
                     </summary>
 
                     <div className="pt-3 mt-2 border-t border-divider space-y-3">
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="add-member-email"
-                          className="block text-xs font-semibold text-foreground"
-                        >
-                          Email Address{" "}
-                          <span className="font-normal text-muted-foreground">(optional)</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <Mail className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                          <input
-                            id="add-member-email"
-                            type="email"
-                            value={email}
-                            onChange={(e) => {
-                              setEmail(e.target.value);
-                              if (error) setError(null);
-                            }}
-                            placeholder="Enter email address"
-                            className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                          />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="add-member-email"
+                            className="block text-xs font-semibold text-foreground"
+                          >
+                            Email Address{" "}
+                            <span className="font-normal text-muted-foreground">(optional)</span>
+                          </label>
+                          <div className="relative flex items-center">
+                            <Mail className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
+                            <input
+                              id="add-member-email"
+                              type="email"
+                              value={email}
+                              onChange={(e) => {
+                                setEmail(e.target.value);
+                                if (error) setError(null);
+                              }}
+                              placeholder="Enter email address"
+                              className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="add-member-joining-date"
+                            className="block text-xs font-semibold text-foreground"
+                          >
+                            Joining Date{" "}
+                            <span className="font-normal text-muted-foreground">(optional)</span>
+                          </label>
+                          <div className="relative flex items-center">
+                            <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
+                            <input
+                              id="add-member-joining-date"
+                              type="date"
+                              max={todayIST}
+                              value={joiningDate}
+                              onChange={(e) => {
+                                setJoiningDate(e.target.value);
+                                if (error) setError(null);
+                              }}
+                              className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            />
+                          </div>
                         </div>
                       </div>
 
@@ -813,32 +975,38 @@ export function QuickEnrollModal({
                         />
                       </div>
 
-                      {/* Pending DB Schema fields kept consistent with Edit Member */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-divider">
-                        <div className="space-y-1 opacity-70">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-foreground">
-                              Gender
-                            </span>
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                              DB sync pending
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {["Male", "Female", "Other"].map((g) => (
-                              <button
-                                key={g}
-                                type="button"
-                                disabled
-                                className="min-h-[38px] px-2 rounded-lg border border-border bg-disabled-bg text-xs font-medium text-disabled-text cursor-not-allowed"
-                              >
-                                {g}
-                              </button>
-                            ))}
+                      {/* Optional Personal & Emergency Contact Fields */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-divider">
+                        <div className="space-y-1">
+                          <span className="block text-xs font-semibold text-foreground">
+                            Gender{" "}
+                            <span className="font-normal text-muted-foreground">(optional)</span>
+                          </span>
+                          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Gender">
+                            {MEMBER_GENDER_OPTIONS.map((opt) => {
+                              const selected = gender === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    setGender((prev) => (prev === opt.value ? null : opt.value))
+                                  }
+                                  className={`min-h-[38px] px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                                    selected
+                                      ? "bg-accent text-accent-foreground border-primary"
+                                      : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
 
-                        <div className="space-y-1 opacity-70">
+                        <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <label
                               htmlFor="add-member-dob"
@@ -846,42 +1014,77 @@ export function QuickEnrollModal({
                             >
                               Date of Birth
                             </label>
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                              DB sync pending
-                            </span>
+                            {computedAge !== null && (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
+                                Age {computedAge} yrs
+                              </span>
+                            )}
                           </div>
                           <input
                             id="add-member-dob"
-                            type="text"
-                            disabled
-                            value=""
-                            placeholder="Not yet supported in DB"
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-disabled-bg text-xs text-disabled-text cursor-not-allowed"
+                            type="date"
+                            max={todayIST}
+                            value={dateOfBirth}
+                            onChange={(e) => {
+                              setDateOfBirth(e.target.value);
+                              if (error) setError(null);
+                            }}
+                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                           />
                         </div>
                       </div>
 
-                      <div className="space-y-1.5 opacity-70">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-foreground">
-                            Emergency Contact
-                          </span>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                            DB sync pending
-                          </span>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="add-member-address"
+                          className="block text-xs font-semibold text-foreground"
+                        >
+                          Address{" "}
+                          <span className="font-normal text-muted-foreground">(optional)</span>
+                        </label>
+                        <div className="relative">
+                          <MapPin className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="add-member-address"
+                            type="text"
+                            maxLength={300}
+                            value={address}
+                            onChange={(e) => setAddress(e.target.value)}
+                            placeholder="Residential address or locality"
+                            className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                          />
                         </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="block text-xs font-semibold text-foreground">
+                          Emergency Contact{" "}
+                          <span className="font-normal text-muted-foreground">(optional)</span>
+                        </span>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <input
+                            id="add-member-emergency-name"
                             type="text"
-                            disabled
-                            placeholder="Contact name (pending schema)"
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-disabled-bg text-xs text-disabled-text cursor-not-allowed"
+                            maxLength={100}
+                            value={emergencyContactName}
+                            onChange={(e) => setEmergencyContactName(e.target.value)}
+                            placeholder="Contact name"
+                            aria-label="Emergency contact name"
+                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                           />
                           <input
+                            id="add-member-emergency-phone"
                             type="tel"
-                            disabled
-                            placeholder="Contact phone (pending schema)"
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-disabled-bg text-xs text-disabled-text cursor-not-allowed"
+                            inputMode="tel"
+                            maxLength={25}
+                            value={emergencyContactPhone}
+                            onChange={(e) => {
+                              setEmergencyContactPhone(e.target.value);
+                              if (error) setError(null);
+                            }}
+                            placeholder="Contact phone"
+                            aria-label="Emergency contact phone"
+                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                           />
                         </div>
                       </div>

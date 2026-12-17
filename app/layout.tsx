@@ -6,7 +6,6 @@ export const viewport: Viewport = {
   themeColor: "#09090b",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
 };
 
 export const metadata: Metadata = {
@@ -45,16 +44,30 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{
             __html: `
               try {
-                var validThemes = ["titanium-chalk", "glacier-frost", "obsidian-champagne", "obsidian-ember"];
-                var t = localStorage.getItem("gymapra_theme");
-                if (t === "emerald-mist" || t === "alpine-jade" || t === "light" || t === "sage") t = "titanium-chalk";
-                else if (t === "glacier-slate") t = "glacier-frost";
-                else if (t === "electric-sapphire" || t === "arctic-titanium") t = "obsidian-ember";
-                else if (t === "royal-bordeaux" || t === "dark" || t === "iron") t = "obsidian-champagne";
-                if (!t || validThemes.indexOf(t) === -1) {
-                  t = "titanium-chalk";
+                var p = window.location.pathname || "/";
+                var isPublicRoute =
+                  p === "/" ||
+                  p === "/login" ||
+                  p === "/signup" ||
+                  p === "/forgot-password" ||
+                  p === "/reset-password";
+                var t;
+                if (isPublicRoute) {
+                  var pt = localStorage.getItem("gymapra_public_theme") || localStorage.getItem("gymapra-public-theme");
+                  t = (pt === "titanium-chalk" || pt === "obsidian-ember") ? pt : "obsidian-ember";
+                  localStorage.setItem("gymapra_public_theme", t);
+                } else {
+                  var validThemes = ["titanium-chalk", "glacier-frost", "obsidian-champagne", "obsidian-ember"];
+                  t = localStorage.getItem("gymapra_theme");
+                  if (t === "emerald-mist" || t === "alpine-jade" || t === "light" || t === "sage") t = "titanium-chalk";
+                  else if (t === "glacier-slate") t = "glacier-frost";
+                  else if (t === "electric-sapphire" || t === "arctic-titanium") t = "obsidian-ember";
+                  else if (t === "royal-bordeaux" || t === "dark" || t === "iron") t = "obsidian-champagne";
+                  if (!t || validThemes.indexOf(t) === -1) {
+                    t = "titanium-chalk";
+                  }
+                  localStorage.setItem("gymapra_theme", t);
                 }
-                localStorage.setItem("gymapra_theme", t);
                 document.documentElement.setAttribute("data-theme", t);
                 document.documentElement.dataset.theme = t;
                 var isDark = t === "obsidian-champagne" || t === "obsidian-ember";

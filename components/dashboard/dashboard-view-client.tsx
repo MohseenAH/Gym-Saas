@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -22,9 +22,9 @@ import {
   Upload,
   X,
   ArrowRight,
-  MessageCircle,
   BadgeAlert,
 } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { QuickEnrollModal } from "@/components/members/quick-enroll-modal";
 import { BulkImportModal } from "@/components/members/bulk-import-modal";
 import { CreatePlanModal } from "@/components/memberships/create-plan-modal";
@@ -80,13 +80,16 @@ export interface DashboardViewProps {
   gymName: string;
   branchName: string;
   selectedBranchId: string;
+  explicitBranchId?: string;
   branches: Array<{ id: string; name: string }>;
+  quickImportBranches?: Array<{ id: string; name: string }>;
   userFirstName: string;
   greeting: string;
   formattedDateIST: string;
   generatedAtIso: string;
   capabilities: {
     canManageMembers: boolean;
+    canQuickImport?: boolean;
     canRecordPayments: boolean;
     canRecordAttendance: boolean;
     canManagePlans: boolean;
@@ -125,6 +128,7 @@ export interface DashboardViewProps {
     name: string;
     price: number;
     durationDays: number;
+    branchId?: string | null;
   }>;
   pilotStatus?: {
     isPilot: boolean;
@@ -132,6 +136,7 @@ export interface DashboardViewProps {
     daysRemaining: number;
     badgeText: string;
   };
+  hasUnknownBalances?: boolean;
   loadError?: string | null;
   setupProgress: {
     plansCount: number;
@@ -341,7 +346,9 @@ function InteractiveBarChart({
 export function DashboardViewClient({
   gymId,
   selectedBranchId,
+  explicitBranchId,
   branches,
+  quickImportBranches,
   formattedDateIST,
   generatedAtIso,
   capabilities,
@@ -353,6 +360,7 @@ export function DashboardViewClient({
   recentActivities,
   modalPlans,
   pilotStatus,
+  hasUnknownBalances = false,
   loadError,
   setupProgress,
 }: DashboardViewProps) {
@@ -362,8 +370,8 @@ export function DashboardViewClient({
   const [financialRange, setFinancialRange] = useState<FinancialRange>("week");
   const [attendanceRange, setAttendanceRange] = useState<AttendanceRange>("7d");
 
-  const showFinancials =
-    capabilities.canRecordPayments || capabilities.canViewFinancials;
+  const [retrying, startRetry] = useTransition();
+  const showFinancials = capabilities.canViewFinancials;
 
   const canSeeSetup = capabilities.canManagePlans || capabilities.canManageMembers;
   const setupState = useSetupCompletionState(
@@ -493,6 +501,7 @@ export function DashboardViewClient({
 
     if (
       showFinancials &&
+      needsAttention.pendingDuesTotal !== null &&
       needsAttention.unpaidBalancesCount !== null &&
       needsAttention.unpaidBalancesCount > 0
     ) {
@@ -501,7 +510,7 @@ export function DashboardViewClient({
         title: "Pending payments",
         subtitle: `${needsAttention.unpaidBalancesCount} ${
           needsAttention.unpaidBalancesCount === 1 ? "member" : "members"
-        } · ${formatCurrency(needsAttention.pendingDuesTotal ?? 0)}`,
+        } · ${formatCurrency(needsAttention.pendingDuesTotal)}`,
         count: needsAttention.unpaidBalancesCount,
         href: `/app/${gymId}/follow-ups`,
         badgeClass:
@@ -588,17 +597,24 @@ export function DashboardViewClient({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <p className="text-xs sm:text-sm font-medium truncate">{loadError}</p>
+            <p className="text-xs sm:text-sm font-medium">{loadError}</p>
           </div>
           <button
             type="button"
-            onClick={() => router.refresh()}
+            disabled={retrying}
+            onClick={() => startRetry(() => router.refresh())}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card text-foreground border border-border text-xs font-semibold hover:bg-hover transition-colors shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            Retry
+            {retrying ? "Retrying…" : "Retry"}
           </button>
         </div>
+      )}
+
+      {showFinancials && hasUnknownBalances && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Some opening balances were not recorded. Pending dues include only known balances.
+        </p>
       )}
 
       {/* 4 Primary KPIs (B — Inline on mobile, compact stacked on desktop) */}
@@ -784,8 +800,8 @@ export function DashboardViewClient({
                     {setupState.hasPlans
                       ? `${setupProgress.plansCount} active ${
                           setupProgress.plansCount === 1 ? "plan" : "plans"
-                        } configured for billing and duration tracking.`
-                      : "Define pricing and durations in Memberships before assigning plans to members."}
+                        } configured. Set up your gym's membership packages and durations.`
+                      : "Set up your gym's membership packages and durations."}
                   </p>
                 </div>
               </div>
@@ -800,7 +816,7 @@ export function DashboardViewClient({
                   }`}
                 >
                   <span>
-                    {setupState.hasPlans ? "Manage plans" : "Create membership plans"}
+                    {setupState.hasPlans ? "View plans" : "Create plans"}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Link>
@@ -828,47 +844,66 @@ export function DashboardViewClient({
                     Quick data migration
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    {setupState.hasMembers
-                      ? `${setupProgress.membersCount} ${
-                          setupProgress.membersCount === 1 ? "member" : "members"
-                        } already added to this branch.`
-                      : "CSV import creates basic member records (name, phone, email, optional gender & notes). Plans and payments can be assigned afterward."}
+                    Bulk import your members, membership dates, and opening balances via CSV or Excel (.xlsx).
                   </p>
+                  {!setupState.hasPlans ? (
+                    <p className="text-[11px] font-medium text-warning-foreground leading-relaxed">
+                      Create at least one active membership plan in Step 1 before migrating members.
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      Supports CSV &amp; Excel templates up to 500 records per batch with plan matching and safe duplicate protection.
+                    </p>
+                  )}
                 </div>
               </div>
 
-              {capabilities.canManageMembers && (
+              {(capabilities.canQuickImport ?? capabilities.canManageMembers) && (
                 <div className="flex flex-wrap items-center gap-2 pl-9">
-                  <BulkImportModal
-                    gymId={gymId}
-                    branchId={selectedBranchId}
-                    branches={branches}
-                    triggerLabel="Import CSV"
-                    triggerClassName="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-hover transition-colors cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setQuickEnrollOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-foreground border border-border hover:bg-hover transition-colors cursor-pointer"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Add members individually</span>
-                  </button>
+                  {(() => {
+                    const importBranches = quickImportBranches ?? branches;
+                    const importBranchId =
+                      importBranches.length === 1
+                        ? importBranches[0]?.id || ""
+                        : explicitBranchId !== undefined
+                          ? explicitBranchId
+                          : "";
+                    return (
+                      <BulkImportModal
+                        gymId={gymId}
+                        branchId={importBranchId}
+                        branches={importBranches}
+                        plans={modalPlans.map((p) => ({ ...p, isActive: true }))}
+                        triggerLabel="Bulk import members"
+                        triggerClassName="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-hover transition-colors cursor-pointer"
+                      />
+                    );
+                  })()}
+                  {capabilities.canManageMembers && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickEnrollOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-foreground border border-border hover:bg-hover transition-colors cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add member manually</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Personal onboarding support */}
+          {/* GymApra Onboarding Assistance */}
           <div className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2.5 min-w-0">
               <Upload className="w-4 h-4 text-accent shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-semibold text-foreground">
-                  Personal onboarding support
+                  Let us help you migrate
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Have spreadsheets in another format? Our team can help clean and prepare your member import.
+                  Our team can help you prepare your existing Excel files, paper registers and member records in the required GymApra format.
                 </p>
               </div>
             </div>
@@ -878,7 +913,7 @@ export function DashboardViewClient({
                 href={COMPANY_CONTACT.callUrl}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-foreground border border-border hover:bg-hover transition-colors"
               >
-                <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
+                <PhoneCall className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Call {COMPANY_CONTACT.phone}</span>
               </a>
               <a
@@ -887,7 +922,7 @@ export function DashboardViewClient({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-foreground border border-success/25 hover:opacity-90 transition-opacity"
               >
-                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>WhatsApp support</span>
               </a>
             </div>
@@ -984,12 +1019,12 @@ export function DashboardViewClient({
                 </p>
                 <p
                   className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${
-                    (kpis.pendingDuesTotal ?? 0) > 0
+                    kpis.pendingDuesTotal !== null && kpis.pendingDuesTotal > 0
                       ? "text-warning-foreground"
                       : "text-foreground"
                   }`}
                 >
-                  {formatCurrency(kpis.pendingDuesTotal ?? 0)}
+                  {kpis.pendingDuesTotal === null ? (hasUnknownBalances ? "Not recorded" : "Unavailable") : formatCurrency(kpis.pendingDuesTotal)}
                 </p>
               </div>
             </div>
@@ -1026,7 +1061,9 @@ export function DashboardViewClient({
             )}
           </div>
 
-          {attentionItems.length === 0 ? (
+          {attentionItems.length === 0 && showFinancials && kpis.pendingDuesTotal === null ? (
+            <p className="text-sm text-muted-foreground">Payment follow-ups cannot be confirmed.</p>
+          ) : attentionItems.length === 0 ? (
             <div className="flex-1 rounded-lg border border-dashed border-border bg-card-elevated/60 p-6 flex flex-col items-center justify-center text-center gap-2">
               <span className="w-9 h-9 rounded-full bg-success-bg text-success-foreground border border-success/25 inline-flex items-center justify-center">
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />

@@ -4,6 +4,11 @@ import Link from "next/link";
 import { MemberCheckInButton } from "@/components/portal/member-checkin-button";
 import { PayDuesModal } from "@/components/portal/pay-dues-modal";
 import { getTodayIST } from "@/lib/utils";
+import {
+  classifyMembershipLifecycle,
+  computeMembershipFinancials,
+  roundMoney,
+} from "@/lib/utils/membership-dues";
 
 interface BranchRelation {
   name: string;
@@ -27,7 +32,7 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
 
   const { data: member } = await supabase
     .from("members")
-    .select("id, full_name, phone, email, status, branch_id, branches(name, gyms(name))")
+    .select("id, full_name, phone, email, status, branch_id, imported_at, branches(name, gyms(name))")
     .eq("user_id", user?.id)
     .single();
 
@@ -45,7 +50,7 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
 
   // Fetch today's check-in status, active membership, and active notices in parallel
   const today = getTodayIST();
-  const [todayCheckInRes, membershipRes, noticesRes] = await Promise.all([
+  const [todayCheckInRes, membershipsRes, verifiedPaymentsRes, noticesRes] = await Promise.all([
     supabase
       .from("attendance")
       .select("id, check_in_time")
@@ -54,11 +59,17 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
       .maybeSingle(),
     supabase
       .from("memberships")
-      .select("id, start_date, end_date, status, membership_plans(name, price, duration_days)")
+      .select(
+        "id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price, duration_days)"
+      )
       .eq("member_id", member.id)
-      .eq("status", "active")
-      .order("end_date", { ascending: false })
-      .maybeSingle(),
+      .in("status", ["active", "expired"])
+      .order("end_date", { ascending: false }),
+    supabase
+      .from("payments")
+      .select("membership_id, amount, payment_status")
+      .eq("member_id", member.id)
+      .in("payment_status", ["paid", "partial"]),
     supabase
       .from("notices")
       .select("id, title, content, priority, published_at")
@@ -69,24 +80,78 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
   ]);
 
   const todayCheckIn = todayCheckInRes.data;
-  const membership = membershipRes.data;
+  const candidateMemberships = membershipsRes.data || [];
+  const membership =
+    candidateMemberships.find(
+      (m) => m.status === "active" && (!m.start_date || m.start_date <= today) && m.end_date >= today
+    ) ||
+    candidateMemberships.find((m) => m.status === "active" && m.start_date > today) ||
+    candidateMemberships[0] ||
+    null;
   const notices = noticesRes.data;
 
-  // Calculate days remaining
-  let daysRemaining = 0;
-  if (membership?.end_date) {
-    const end = new Date(membership.end_date);
-    const now = new Date();
-    const diff = Math.ceil((end.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    daysRemaining = Math.max(0, diff);
-  }
+  const lifecycle = membership
+    ? classifyMembershipLifecycle({
+        status: membership.status,
+        startDate: membership.start_date,
+        endDate: membership.end_date,
+        todayIST: today,
+      })
+    : null;
+  const daysRemaining = lifecycle ? Math.max(0, lifecycle.daysLeft) : 0;
 
   const planData = membership?.membership_plans as unknown as PlanRelation | null;
   const planName = planData?.name || "No Active Plan";
-  const planPrice = Number(planData?.price || 0);
+
+  const hasBillingReadError = Boolean(
+    membershipsRes.error || verifiedPaymentsRes.error
+  );
+  let knownPositiveDuesSum = 0;
+  let hasKnownContract = false;
+  let hasUnknownContract = false;
+  if (!hasBillingReadError) {
+    for (const contract of candidateMemberships) {
+      const cPlan = contract.membership_plans as unknown as PlanRelation | null;
+      const paidForContract = (verifiedPaymentsRes.data || [])
+        .filter((p) => p.membership_id === contract.id)
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const financials = computeMembershipFinancials({
+        isMigrated: contract.is_imported,
+        agreedFee: (contract as { agreed_fee?: number | string | null }).agreed_fee,
+        openingPaidAmount: (contract as { opening_paid_amount?: number | string | null }).opening_paid_amount,
+        openingDueAmount: (contract as { opening_due_amount?: number | string | null }).opening_due_amount,
+        planPrice: cPlan?.price ?? null,
+        verifiedPaymentsTotal: paidForContract,
+        memberImportedAt: (member as { imported_at?: string | null }).imported_at,
+        membershipCreatedAt: (contract as { created_at?: string | null }).created_at,
+        membershipNotes: (contract as { notes?: string | null }).notes,
+      });
+      if (financials.isBalanceKnown && financials.currentDue !== null) {
+        hasKnownContract = true;
+        knownPositiveDuesSum += financials.currentDue;
+      } else {
+        hasUnknownContract = true;
+      }
+    }
+  }
+  const isPortalBalanceKnown =
+    !hasBillingReadError &&
+    ((hasKnownContract && knownPositiveDuesSum > 0) || !hasUnknownContract);
+  const payDueDefaultAmount =
+    !hasBillingReadError && hasKnownContract && knownPositiveDuesSum > 0
+      ? roundMoney(knownPositiveDuesSum)
+      : null;
 
   return (
     <div className="space-y-6">
+      {hasBillingReadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+        >
+          Unable to load your complete membership or payment history right now. Please refresh or check with the gym front desk.
+        </div>
+      )}
       {/* Member Hero Card */}
       <div className="bg-card rounded-3xl border border-border shadow-xs p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all">
         <div className="flex items-center gap-4">
@@ -138,7 +203,11 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
                 : "bg-muted text-muted-foreground border border-border"
             }`}
           >
-            {membership ? "Active Contract" : "Expired"}
+            {lifecycle?.isUpcoming
+              ? "Upcoming Plan"
+              : lifecycle?.isActiveNow
+                ? "Active Contract"
+                : "Expired"}
           </span>
         </div>
 
@@ -150,9 +219,21 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
             </div>
             {membership && (
               <div className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
-                <span>Valid until: {membership.end_date}</span>
-                <span>•</span>
-                <span className="text-primary font-bold">{daysRemaining} days left</span>
+                {lifecycle?.isUpcoming ? (
+                  <>
+                    <span>Starts on: {membership.start_date}</span>
+                    <span>•</span>
+                    <span className="text-primary font-bold">Valid until {membership.end_date}</span>
+                  </>
+                ) : lifecycle?.isExpired ? (
+                  <span>Expired on: {membership.end_date}</span>
+                ) : (
+                  <>
+                    <span>Valid until: {membership.end_date}</span>
+                    <span>•</span>
+                    <span className="text-primary font-bold">{daysRemaining} days left</span>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -165,7 +246,8 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
               membershipId={membership?.id || null}
               gymName={gymName}
               planName={planName}
-              amount={planPrice > 0 ? planPrice : 1500}
+              amount={payDueDefaultAmount}
+              isBalanceKnown={isPortalBalanceKnown}
             />
           </div>
         </div>

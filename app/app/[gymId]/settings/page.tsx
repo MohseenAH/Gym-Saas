@@ -21,12 +21,19 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
 
   const supabase = await createClient();
 
-  // Fetch plans (gym, branches, user, and trialStatus are already cached on authContext)
-  const { data: plansData } = await supabase
-    .from("membership_plans")
-    .select("id, name, duration_days, price, is_active, branch_id, branches!inner(gym_id)")
-    .eq("branches.gym_id", gymId)
-    .order("created_at", { ascending: true });
+  // Fetch plans and optional gym contact details concurrently
+  const [{ data: plansData }, { data: gymDetails }] = await Promise.all([
+    supabase
+      .from("membership_plans")
+      .select("id, name, duration_days, price, is_active, branch_id, branches!inner(gym_id)")
+      .eq("branches.gym_id", gymId)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("gyms")
+      .select("email, address")
+      .eq("id", gymId)
+      .maybeSingle(),
+  ]);
 
   const gym = authContext.gym;
   const branches = authContext.branches;
@@ -41,12 +48,13 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
         gymId={gymId}
         gymName={gym?.name || "Gym Workspace"}
         gymPhone={gym?.phone}
+        gymEmail={gymDetails?.email}
+        gymAddress={gymDetails?.address}
         branches={(branches || []).map((b) => ({
           id: b.id,
           name: b.name,
           address: b.address,
           city: b.city,
-          phone: b.phone,
           is_active: b.is_active,
         }))}
         plans={(plans || []).map((p) => ({

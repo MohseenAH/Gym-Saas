@@ -46,6 +46,7 @@ interface AppShellProps {
   gymName: string;
   role: StaffRole;
   branches: ShellBranch[];
+  initialBranchId?: string | null;
   userEmail: string;
   userName: string;
   planLabel?: string;
@@ -58,6 +59,7 @@ export function AppShell({
   gymName,
   role,
   branches,
+  initialBranchId = null,
   userEmail,
   userName,
   planLabel = "Pilot Pro",
@@ -67,7 +69,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const currentBranchId = searchParams.get("branchId");
+  const currentBranchId = searchParams.get("branchId") ?? initialBranchId ?? null;
 
   const sidebarCollapsed = useSyncExternalStore(
     subscribeSidebarState,
@@ -253,6 +255,7 @@ export function AppShell({
               gymName={gymName}
               role={role}
               branches={branches}
+              currentBranchId={currentBranchId}
               userEmail={userEmail}
               userName={userName}
               planLabel={planLabel}
@@ -300,6 +303,7 @@ export function AppShell({
           userName={userName}
           planLabel={planLabel}
           branches={branches}
+          currentBranchId={currentBranchId}
         />
 
         {/* Shared Quick Search Modal */}
@@ -318,7 +322,7 @@ export function AppShell({
           onClose={() => setHelpOpen(false)}
           gymId={gymId}
           initialTopic={helpTopic}
-          canManageMembers={hasCapability(role, "members:view")}
+          canManageMembers={hasCapability(role, "members:manage")}
         />
       </div>
     </ShellActionsProvider>

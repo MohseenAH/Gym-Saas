@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, startTransition } from "react";
+import { useState, useEffect, useMemo, useRef, startTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -18,6 +18,8 @@ import {
   Tag,
   FileText,
   Hash,
+  User,
+  ExternalLink,
   X,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
@@ -29,6 +31,7 @@ import {
   type UpdateExpenseInput,
 } from "@/lib/actions/expenses";
 import { getTodayIST, formatDate } from "@/lib/utils";
+import { isValidCalendarISODate } from "@/lib/member-form-utils";
 
 export interface ExpenseItem {
   id: string;
@@ -47,6 +50,8 @@ export interface ExpenseItem {
   payment_method: "cash" | "bank_transfer" | "upi" | "card" | "cheque" | "other";
   description: string | null;
   receipt_url?: string | null;
+  status?: string | null;
+  created_by_name?: string | null;
   created_at?: string;
   branches?: { name?: string } | null;
   branch_name?: string;
@@ -169,6 +174,9 @@ function ExpenseFormDialogInner({
   const [description, setDescription] = useState<string>(initialDescription);
 
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
+  const idemKeyRef = useRef<string | null>(null);
+  const idemDraftRef = useRef<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{
     amount?: string;
@@ -219,7 +227,7 @@ function ExpenseFormDialogInner({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
 
     setServerError(null);
     const nextErrors: {
@@ -244,7 +252,7 @@ function ExpenseFormDialogInner({
       nextErrors.branchId = "Please select a branch.";
     }
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+    if (!isValidCalendarISODate(expenseDate)) {
       nextErrors.expenseDate = "Please select a valid date.";
     }
 
@@ -257,7 +265,17 @@ function ExpenseFormDialogInner({
       return;
     }
 
+    const draftSig = `${branchId}|${category}|${numAmount}|${expenseDate}|${paymentMethod}|${description.trim()}`;
+    if (!idemKeyRef.current || idemDraftRef.current !== draftSig) {
+      idemKeyRef.current =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `exp-${crypto.randomUUID()}`
+          : `exp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      idemDraftRef.current = draftSig;
+    }
+
     setFieldErrors({});
+    submittingRef.current = true;
     setLoading(true);
 
     try {
@@ -270,17 +288,16 @@ function ExpenseFormDialogInner({
           expenseDate,
           paymentMethod: paymentMethod as CreateExpenseInput["paymentMethod"],
           description: description.trim() || null,
+          idempotencyKey: idemKeyRef.current,
         });
 
         if (!res.success) {
           setServerError(res.error || "Failed to record expense.");
-          setLoading(false);
           return;
         }
       } else {
         if (!expense) {
           setServerError("Expense record not found.");
-          setLoading(false);
           return;
         }
 
@@ -297,12 +314,12 @@ function ExpenseFormDialogInner({
 
         if (!res.success) {
           setServerError(res.error || "Failed to update expense.");
-          setLoading(false);
           return;
         }
       }
 
-      setLoading(false);
+      idemKeyRef.current = null;
+      idemDraftRef.current = null;
       setShowUnsavedConfirm(false);
       onClose();
       onSuccess?.();
@@ -311,6 +328,8 @@ function ExpenseFormDialogInner({
       setServerError(
         err instanceof Error ? err.message : "Failed to save expense record."
       );
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
@@ -864,6 +883,36 @@ export function ViewExpenseModal({
               {branchName}
             </span>
           </div>
+
+          {expense.created_by_name && (
+            <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+                <User className="w-4 h-4 shrink-0" />
+                Recorded By
+              </span>
+              <span className="font-semibold text-foreground text-right truncate">
+                {expense.created_by_name}
+              </span>
+            </div>
+          )}
+
+          {expense.receipt_url && expense.receipt_url.startsWith("https://") && (
+            <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+                <Receipt className="w-4 h-4 shrink-0" />
+                Receipt
+              </span>
+              <a
+                href={expense.receipt_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+              >
+                <span>View Receipt</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </a>
+            </div>
+          )}
         </div>
 
         {/* Description / Notes */}
@@ -903,6 +952,7 @@ export function DeleteExpenseModal({
 }: DeleteExpenseModalProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -930,8 +980,9 @@ export function DeleteExpenseModal({
     expense.branch_name || expense.branches?.name || "Main Branch";
 
   async function handleDelete() {
-    if (!expense || loading || !canDelete) return;
+    if (!expense || submittingRef.current || loading || !canDelete) return;
 
+    submittingRef.current = true;
     setLoading(true);
     setError(null);
 
@@ -944,11 +995,9 @@ export function DeleteExpenseModal({
 
       if (!res.success) {
         setError(res.error || "Failed to delete expense record.");
-        setLoading(false);
         return;
       }
 
-      setLoading(false);
       onClose();
       onSuccess?.();
       startTransition(() => router.refresh());
@@ -956,6 +1005,8 @@ export function DeleteExpenseModal({
       setError(
         err instanceof Error ? err.message : "Failed to delete expense."
       );
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }

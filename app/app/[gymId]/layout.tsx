@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { getCachedUser } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
@@ -12,10 +13,12 @@ export default async function GymLayout({ children, params }: LayoutProps) {
   const { gymId } = await params;
 
   // 1. Check user authentication
-  const user = await getCachedUser();
+  const [user, cookieStore] = await Promise.all([getCachedUser(), cookies()]);
   if (!user) {
     redirect(`/login?redirect=/app/${gymId}/dashboard`);
   }
+  const initialBranchId =
+    cookieStore.get(`gymapra_branch_${gymId}`)?.value || null;
 
   // 2. Resolve cached gym authorization (shared across layout and child page via React cache())
   let authContext;
@@ -40,9 +43,9 @@ export default async function GymLayout({ children, params }: LayoutProps) {
     "User";
 
   const authorizedBranches =
-    authContext.accessibleBranches.length > 0
-      ? authContext.accessibleBranches
-      : authContext.branches;
+    authContext.role === "owner" || authContext.role === "partner"
+      ? authContext.branches
+      : authContext.accessibleBranches;
 
   const tier = authContext.gym.accounts?.subscription_tier || "pro";
   const planLabel = authContext.trialStatus.isPilot
@@ -57,6 +60,7 @@ export default async function GymLayout({ children, params }: LayoutProps) {
       gymName={authContext.gym.name || "Gym Workspace"}
       role={authContext.role}
       branches={authorizedBranches}
+      initialBranchId={initialBranchId}
       userEmail={user.email || ""}
       userName={userName}
       planLabel={planLabel}

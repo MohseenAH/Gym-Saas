@@ -1,116 +1,123 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
-import { GymApraLogo } from "@/components/ui/gymapra-logo";
+import { ArrowRight, Menu, X } from "lucide-react";
+import { PublicThemeToggle } from "@/components/auth/auth-theme-toggle";
+import { NAV_LINKS } from "@/lib/landing/landing-data";
+import { LandingBrand } from "@/components/landing/landing-brand";
+import { useLandingChrome } from "@/components/landing/landing-chrome";
 
 export function LandingNavbar() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const { scrolled, activeHash } = useLandingChrome();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    function handleScroll() {
-      setScrolled(window.scrollY > 12);
-    }
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  const navLinks = [
-    { label: "Features", href: "#features" },
-    { label: "How It Works", href: "#how-it-works" },
-    { label: "Pricing", href: "#pricing" },
-  ];
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
 
   return (
-    <header
-      className={`sticky top-0 z-50 transition-all duration-200 ${
-        scrolled
-          ? "bg-white/95 backdrop-blur-md border-b border-[#B8D0E6] shadow-sm"
-          : "bg-transparent border-b border-transparent"
-      }`}
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        {/* Logo */}
-        <Link href="/" className="flex items-center group select-none flex-shrink-0 transition-transform group-hover:scale-[1.02]">
-          <GymApraLogo variant="dark" size="md" />
-        </Link>
+    <header className={`ga-nav ${scrolled ? "ga-compact" : ""}`}>
+      <div className="ga-nav-inner">
+        <a className="ga-brand-link" href="#top">
+          <LandingBrand />
+        </a>
 
-        {/* Desktop Nav */}
-        <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#10243E]">
-          {navLinks.map((l) => (
+        <nav className="ga-nav-links" aria-label="Main navigation">
+          {NAV_LINKS.map((item) => (
             <a
-              key={l.href}
-              href={l.href}
-              className="hover:text-[#2563EB] transition-colors"
+              key={item.href}
+              href={item.href}
+              aria-current={activeHash === item.href ? "location" : undefined}
             >
-              {l.label}
+              {item.label}
             </a>
           ))}
         </nav>
 
-        {/* Desktop CTAs */}
-        <div className="hidden md:flex items-center gap-3">
-          <Link
-            href="/login"
-            className="px-4 py-2 rounded-lg border border-[#B8D0E6] bg-white text-[#10243E] font-semibold text-sm hover:bg-[#F0F7FF] transition-colors"
-          >
-            Login
-          </Link>
-          <Link
-            href="/signup"
-            className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold text-sm transition-colors shadow-sm"
-          >
-            Start Free Trial
-          </Link>
-        </div>
+        <div className="ga-nav-actions">
+          <PublicThemeToggle
+            placement="inline"
+            className="ga-iconbtn ga-theme"
+          />
 
-        {/* Mobile hamburger */}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="flex md:hidden p-2 rounded-lg border border-[#B8D0E6] bg-white text-[#10243E] hover:bg-slate-50 transition-colors"
-          aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-          aria-expanded={mobileMenuOpen}
-        >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+          <Link className="ga-login" href="/login">
+            Log in
+          </Link>
+
+          <Link href="/signup" className="ga-btn ga-btn-primary ga-nav-cta">
+            <span className="ga-btn-inner">
+              <span>Start free trial</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </span>
+          </Link>
+
+          <button
+            type="button"
+            className="ga-iconbtn ga-menu"
+            aria-label={menuOpen ? "Close navigation" : "Open navigation"}
+            aria-expanded={menuOpen}
+            aria-controls="ga-mobile-nav-drawer"
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            {menuOpen ? (
+              <X size={18} aria-hidden="true" />
+            ) : (
+              <Menu size={18} aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Mobile menu */}
-      {mobileMenuOpen && (
-        <div className="md:hidden bg-white border-b border-[#B8D0E6] px-4 pt-3 pb-5 shadow-md">
-          <div className="flex flex-col gap-1">
-            {navLinks.map((l) => (
+      <div className="ga-progress" aria-hidden="true" />
+
+      <div
+        className={`ga-mobile-drawer ${menuOpen ? "open" : ""}`}
+        aria-hidden={!menuOpen}
+      >
+        <div className="ga-mobile-drawer-inner">
+          <nav
+            id="ga-mobile-nav-drawer"
+            className="ga-mobile-menu"
+            aria-label="Mobile navigation"
+          >
+            {NAV_LINKS.map((item) => (
               <a
-                key={l.href}
-                href={l.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2.5 rounded-lg text-sm font-medium text-[#10243E] hover:bg-[#DCEAF7] transition-colors"
+                key={item.href}
+                href={item.href}
+                tabIndex={menuOpen ? undefined : -1}
+                onClick={() => setMenuOpen(false)}
               >
-                {l.label}
+                <span>{item.label}</span>
+                <ArrowRight size={16} aria-hidden="true" />
               </a>
             ))}
-            <div className="pt-3 mt-1 border-t border-[#E8F0F9] flex flex-col gap-2">
-              <Link
-                href="/login"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full text-center py-2.5 rounded-xl border border-[#B8D0E6] bg-white font-semibold text-sm text-[#10243E] hover:bg-[#F0F7FF] transition-colors"
-              >
-                Login
-              </Link>
-              <Link
-                href="/signup"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full text-center py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] font-semibold text-sm text-white transition-colors shadow-sm"
-              >
-                Start Free Trial
-              </Link>
-            </div>
-          </div>
+            <Link
+              href="/login"
+              tabIndex={menuOpen ? undefined : -1}
+              onClick={() => setMenuOpen(false)}
+            >
+              <span>Log in</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+            <Link
+              href="/signup"
+              className="ga-btn ga-btn-primary"
+              tabIndex={menuOpen ? undefined : -1}
+              onClick={() => setMenuOpen(false)}
+            >
+              <span className="ga-btn-inner">
+                Start free trial <ArrowRight size={16} aria-hidden="true" />
+              </span>
+            </Link>
+          </nav>
         </div>
-      )}
+      </div>
     </header>
   );
 }

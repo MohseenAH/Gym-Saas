@@ -9,6 +9,7 @@ export type MemberStatusTone =
   | "active"
   | "expiring"
   | "expired"
+  | "upcoming"
   | "trial"
   | "unassigned"
   | "frozen"
@@ -37,6 +38,8 @@ export interface ExpandableMemberFact {
 export interface ExpandableMemberCardProps {
   /** Member display name (internal member IDs are intentionally never rendered visually). */
   fullName: string;
+  /** Optional profile photo URL; falls back cleanly to initials when absent. */
+  avatarUrl?: string | null;
   /** Semantic member lifecycle status. */
   status: MemberStatusTone;
   /** Optional custom badge label overriding the default label for `status`. */
@@ -113,6 +116,7 @@ const DEFAULT_STATUS_META: Record<MemberStatusTone, MemberStatusMeta> = {
   active: { label: "Active", tone: "success" },
   expiring: { label: "Expiring soon", tone: "warning" },
   expired: { label: "Expired", tone: "danger" },
+  upcoming: { label: "Upcoming", tone: "info" },
   trial: { label: "Trial", tone: "info" },
   unassigned: { label: "Unassigned", tone: "neutral" },
   frozen: { label: "Frozen", tone: "info" },
@@ -190,6 +194,7 @@ export function MemberCardGrid({
  */
 export function ExpandableMemberCard({
   fullName,
+  avatarUrl,
   status,
   statusLabel,
   planName,
@@ -326,12 +331,21 @@ export function ExpandableMemberCard({
         className="w-full p-2.5 text-left grid gap-1.5 rounded-[9px] bg-transparent hover:bg-hover text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <span
-            aria-hidden="true"
-            className="w-9 h-9 rounded-full bg-accent text-accent-foreground border border-border font-bold text-[12px] inline-flex items-center justify-center shrink-0"
-          >
-            {initials}
-          </span>
+          {avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarUrl}
+              alt={displayName}
+              className="w-9 h-9 rounded-full object-cover border border-border shrink-0"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="w-9 h-9 rounded-full bg-accent text-accent-foreground border border-border font-bold text-[12px] inline-flex items-center justify-center shrink-0"
+            >
+              {initials}
+            </span>
+          )}
 
           <div className="min-w-0 flex-1">
             <div className="text-[13.5px] font-bold text-foreground leading-[1.25] [overflow-wrap:anywhere]">

@@ -52,17 +52,49 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
   const selectedDateStr = requestedDate > todayStr ? todayStr : requestedDate;
   const targetDates = Array.from(new Set([todayStr, selectedDateStr]));
 
-  // 1. Members query across gym branches
-  let membersQuery = supabase
-    .from("members")
-    .select("id, full_name, phone, branch_id, status, avatar_url, branches(name)")
-    .order("full_name");
+  const isTrainer = authContext.role === "trainer";
 
-  if (branchContext.selectedBranchId) {
-    membersQuery = membersQuery.eq("branch_id", branchContext.selectedBranchId);
-  } else if (branchContext.effectiveBranchIds.length > 0) {
-    membersQuery = membersQuery.in("branch_id", branchContext.effectiveBranchIds);
-  }
+  // 1. Members & memberships: trainers use restricted non-financial projection RPCs
+  const membersPromise = isTrainer
+    ? supabase
+        .rpc("get_trainer_members_v1", {
+          p_gym_id: gymId,
+          p_branch_id: branchContext.selectedBranchId ?? null,
+        })
+        .then((res) => ({
+          data: (
+            (res.data || []) as Array<{
+              id: string;
+              branch_id: string;
+              branch_name: string | null;
+              full_name: string;
+              status: string;
+              avatar_url: string | null;
+            }>
+          ).map((m) => ({
+            id: m.id,
+            full_name: m.full_name,
+            phone: "",
+            branch_id: m.branch_id,
+            status: m.status,
+            avatar_url: m.avatar_url,
+            branches: m.branch_name ? { name: m.branch_name } : null,
+          })),
+          error: res.error,
+        }))
+    : (() => {
+        let membersQuery = supabase
+          .from("members")
+          .select("id, full_name, phone, branch_id, status, avatar_url, branches(name)")
+          .order("full_name");
+
+        if (branchContext.selectedBranchId) {
+          membersQuery = membersQuery.eq("branch_id", branchContext.selectedBranchId);
+        } else if (branchContext.effectiveBranchIds.length > 0) {
+          membersQuery = membersQuery.in("branch_id", branchContext.effectiveBranchIds);
+        }
+        return membersQuery;
+      })();
 
   // 2. Attendance query for today (Quick Check-In) and selected history date
   let attendanceQuery = supabase
@@ -78,10 +110,46 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
   }
 
   // 3. Memberships query for active validation
-  const membershipsQuery = supabase
-    .from("memberships")
-    .select("member_id, status, end_date, membership_plans(name)")
-    .order("end_date", { ascending: false });
+  const membershipsPromise = isTrainer
+    ? supabase
+        .rpc("get_trainer_membership_eligibility_v1", {
+          p_gym_id: gymId,
+          p_branch_id: branchContext.selectedBranchId ?? null,
+          p_member_id: null,
+        })
+        .then((res) => ({
+          data: (
+            (res.data || []) as Array<{
+              member_id: string;
+              status: string;
+              start_date: string | null;
+              end_date: string;
+              plan_name: string | null;
+            }>
+          ).map((ms) => ({
+            member_id: ms.member_id,
+            status: ms.status,
+            start_date: ms.start_date,
+            end_date: ms.end_date,
+            membership_plans: ms.plan_name ? { name: ms.plan_name } : null,
+          })),
+          error: res.error,
+        }))
+    : (() => {
+        let membershipsQuery = supabase
+          .from("memberships")
+          .select("member_id, status, start_date, end_date, membership_plans(name)")
+          .eq("gym_id", gymId)
+          .in("status", ["active", "expired", "frozen", "cancelled"])
+          .order("end_date", { ascending: false });
+
+        if (branchContext.selectedBranchId) {
+          membershipsQuery = membershipsQuery.eq("branch_id", branchContext.selectedBranchId);
+        } else if (branchContext.effectiveBranchIds.length > 0) {
+          membershipsQuery = membershipsQuery.in("branch_id", branchContext.effectiveBranchIds);
+        }
+        return membershipsQuery;
+      })();
 
   // 4. Profiles query for staff names
   const profilesQuery = supabase
@@ -90,9 +158,9 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
 
   // Execute queries concurrently
   const [membersRes, attendanceRes, membershipsRes, profilesRes] = await Promise.all([
-    membersQuery,
+    membersPromise,
     attendanceQuery,
-    membershipsQuery,
+    membershipsPromise,
     profilesQuery,
   ]);
 
@@ -104,6 +172,9 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
     branchList.find((b) => b.id === branchContext.selectedBranchId) || branchList[0];
   const branchId = primaryBranch?.id || "";
 
+  const hasAttendanceReadError = Boolean(
+    membersRes.error || attendanceRes.error || membershipsRes.error
+  );
   const members = membersRes.data || [];
   const attendanceRows = attendanceRes.data || [];
   const memberships = membershipsRes.data || [];
@@ -115,17 +186,35 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
     staffMap.set(p.id, p.full_name);
   });
 
-  // Latest membership per member
+  // Best membership per member: active current contract first, then earliest upcoming, then expired
   const membershipMap = new Map<
     string,
-    { status: string; end_date: string; membership_plans?: { name?: string } | null }
+    { status: string; start_date?: string | null; end_date: string; membership_plans?: { name?: string } | null }
   >();
-  memberships.forEach((m) => {
-    if (!membershipMap.has(m.member_id)) {
-      membershipMap.set(
-        m.member_id,
-        m as unknown as { status: string; end_date: string; membership_plans?: { name?: string } | null }
-      );
+  function getAttendanceContractRank(m: { status: string; start_date?: string | null; end_date: string }): number {
+    if (m.status === "active" && (!m.start_date || m.start_date <= todayStr) && m.end_date >= todayStr) {
+      return 1;
+    }
+    if (m.status === "active" && m.start_date && m.start_date > todayStr) {
+      return 2;
+    }
+    return 3;
+  }
+  const typedMemberships = (memberships || []) as unknown as Array<{
+    member_id: string;
+    status: string;
+    start_date?: string | null;
+    end_date: string;
+    membership_plans?: { name?: string } | null;
+  }>;
+  typedMemberships.forEach((m) => {
+    const existing = membershipMap.get(m.member_id);
+    if (!existing) {
+      membershipMap.set(m.member_id, m);
+      return;
+    }
+    if (getAttendanceContractRank(m) < getAttendanceContractRank(existing)) {
+      membershipMap.set(m.member_id, m);
     }
   });
 
@@ -206,9 +295,11 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
       status: m.status,
       hasActiveMembership: validation.isValid,
       planName: mem?.membership_plans?.name,
+      planStartDate: mem?.start_date ?? undefined,
       planEndDate: mem?.end_date,
       daysLeft,
       isExpired: validation.isExpired,
+      isUpcoming: validation.isUpcoming,
       checkedInToday: !!checkedInInfo,
       checkInTime: checkedInInfo?.time,
       attendanceId: checkedInInfo?.attendanceId,
@@ -230,6 +321,14 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto text-foreground">
+      {hasAttendanceReadError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+        >
+          Unable to load complete attendance or membership eligibility records right now. Try refreshing before relying on member status badges.
+        </div>
+      )}
       <StaffCheckInClient
         gymId={gymId}
         branchId={branchId}

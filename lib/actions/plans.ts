@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 import {
@@ -19,6 +20,26 @@ export type {
   TogglePlanInput,
   DeletePlanInput,
 };
+
+function revalidatePlanWorkflowPaths(gymId: string) {
+  revalidatePath(`/app/${gymId}/memberships`);
+  revalidatePath(`/app/${gymId}/settings`);
+  revalidatePath(`/app/${gymId}/members`);
+}
+
+function hasPlanBranchAccess(
+  context: { role: string; branchIds?: string[] },
+  branchId: string | null | undefined
+): boolean {
+  if (context.role === "owner" || context.role === "partner") {
+    return true;
+  }
+  const allowedBranchIds = Array.isArray(context.branchIds) ? context.branchIds : [];
+  if (allowedBranchIds.length === 0) {
+    return false;
+  }
+  return Boolean(branchId && allowedBranchIds.includes(branchId));
+}
 
 // ============================================================================
 // 2. Server Actions
@@ -40,16 +61,19 @@ export async function createPlanAction(input: CreatePlanInput) {
 
     const supabase = await createClient();
 
-    // Verify branch belongs to gym
+    // Verify active branch belongs to gym
     const { data: branch, error: branchErr } = await supabase
       .from("branches")
-      .select("id, gym_id")
+      .select("id, gym_id, is_active")
       .eq("id", validated.branchId)
       .eq("gym_id", context.gymId)
       .single();
 
     if (branchErr || !branch) {
       return { success: false, error: "Target branch not found or unauthorized" };
+    }
+    if ((branch as { is_active?: boolean }).is_active === false) {
+      return { success: false, error: "Cannot create a plan on an archived branch" };
     }
 
     const { data: newPlan, error } = await supabase
@@ -68,6 +92,8 @@ export async function createPlanAction(input: CreatePlanInput) {
     if (error || !newPlan) {
       return { success: false, error: error?.message || "Failed to create plan" };
     }
+
+    revalidatePlanWorkflowPaths(context.gymId);
 
     return JSON.parse(
       JSON.stringify({
@@ -112,10 +138,13 @@ export async function updatePlanAction(input: UpdatePlanInput) {
       return { success: false, error: "Membership plan not found" };
     }
 
-    // Verify gym isolation
+    // Verify gym & branch isolation
     const planGymId = (existingPlan.branches as unknown as { gym_id: string })?.gym_id;
     if (planGymId && planGymId !== context.gymId) {
       return { success: false, error: "Unauthorized: plan belongs to another gym" };
+    }
+    if (existingPlan.branch_id && existingPlan.branch_id !== validated.branchId) {
+      return { success: false, error: "Unauthorized: plan belongs to another branch" };
     }
 
     // 2. Check if plan is referenced by any existing memberships
@@ -136,13 +165,17 @@ export async function updatePlanAction(input: UpdatePlanInput) {
     // If price or duration changed AND memberships already reference it, preserve history!
     if (hasMemberships && (priceChanged || durationChanged)) {
       // Step A: Deactivate previous plan version so no new memberships pick it up
-      await supabase
+      const { error: deactivateErr } = await supabase
         .from("membership_plans")
         .update({
           is_active: false,
           updated_at: new Date().toISOString(),
         })
         .eq("id", validated.planId);
+
+      if (deactivateErr) {
+        return { success: false, error: `Failed to archive previous plan version: ${deactivateErr.message}` };
+      }
 
       // Step B: Insert the new plan version with the updated terms
       const { data: newVersion, error: insertErr } = await supabase
@@ -161,6 +194,8 @@ export async function updatePlanAction(input: UpdatePlanInput) {
       if (insertErr || !newVersion) {
         return { success: false, error: `Failed to create new plan version: ${insertErr?.message}` };
       }
+
+      revalidatePlanWorkflowPaths(context.gymId);
 
       return JSON.parse(
         JSON.stringify({
@@ -189,6 +224,8 @@ export async function updatePlanAction(input: UpdatePlanInput) {
     if (updateErr) {
       return { success: false, error: updateErr.message };
     }
+
+    revalidatePlanWorkflowPaths(context.gymId);
 
     return JSON.parse(
       JSON.stringify({
@@ -232,6 +269,9 @@ export async function togglePlanAction(input: TogglePlanInput) {
     if (planGymId && planGymId !== context.gymId) {
       return { success: false, error: "Unauthorized plan modification" };
     }
+    if (!hasPlanBranchAccess(context, plan.branch_id)) {
+      return { success: false, error: "Permission denied: No branch access for this plan" };
+    }
 
     const { error: updateErr } = await supabase
       .from("membership_plans")
@@ -245,6 +285,8 @@ export async function togglePlanAction(input: TogglePlanInput) {
       return { success: false, error: updateErr.message };
     }
 
+    revalidatePlanWorkflowPaths(context.gymId);
+
     return JSON.parse(
       JSON.stringify({
         success: true,
@@ -257,7 +299,7 @@ export async function togglePlanAction(input: TogglePlanInput) {
 }
 
 /**
- * Safely deletes a membership plan or returns a clean rejection if memberships reference it.
+ * Safely archives a membership plan (`is_active = false`) to preserve historical membership & payment records.
  */
 export async function deletePlanAction(input: DeletePlanInput) {
   try {
@@ -273,7 +315,7 @@ export async function deletePlanAction(input: DeletePlanInput) {
     // 1. Verify tenant isolation
     const { data: plan, error: fetchErr } = await supabase
       .from("membership_plans")
-      .select("id, name, branch_id, branches!inner(gym_id)")
+      .select("id, name, is_active, branch_id, branches!inner(gym_id)")
       .eq("id", validated.planId)
       .single();
 
@@ -283,42 +325,40 @@ export async function deletePlanAction(input: DeletePlanInput) {
 
     const planGymId = (plan.branches as unknown as { gym_id: string })?.gym_id;
     if (planGymId && planGymId !== context.gymId) {
-      return { success: false, error: "Unauthorized plan deletion" };
+      return { success: false, error: "Unauthorized plan archival" };
+    }
+    if (!hasPlanBranchAccess(context, plan.branch_id)) {
+      return { success: false, error: "Permission denied: No branch access for this plan" };
     }
 
-    // 2. Check for referencing memberships
-    const { count: membershipCount, error: countErr } = await supabase
-      .from("memberships")
-      .select("id", { count: "exact", head: true })
-      .eq("plan_id", validated.planId);
-
-    if (countErr) {
-      return { success: false, error: `Failed to check plan usage: ${countErr.message}` };
+    if (!plan.is_active) {
+      return JSON.parse(
+        JSON.stringify({
+          success: true,
+          archived: true,
+          alreadyArchived: true,
+          message: `Plan "${plan.name}" is already archived.`,
+        })
+      );
     }
 
-    // If referenced by existing active or historical memberships, BLOCK hard deletion
-    if ((membershipCount ?? 0) > 0) {
-      return {
-        success: false,
-        error: "Cannot delete plan with existing member contracts. Archive it instead.",
-      };
-    }
-
-    // 3. Safe hard deletion for unreferenced plan
-    const { error: deleteErr } = await supabase
+    // 2. Archive plan explicitly instead of hard deletion to protect referential integrity
+    const { error: archiveErr } = await supabase
       .from("membership_plans")
-      .delete()
+      .update({ is_active: false })
       .eq("id", validated.planId);
 
-    if (deleteErr) {
-      return { success: false, error: deleteErr.message };
+    if (archiveErr) {
+      return { success: false, error: archiveErr.message };
     }
+
+    revalidatePlanWorkflowPaths(context.gymId);
 
     return JSON.parse(
       JSON.stringify({
         success: true,
-        archived: false,
-        message: `Plan "${plan.name}" has been permanently deleted.`,
+        archived: true,
+        message: `Plan "${plan.name}" has been archived.`,
       })
     );
   } catch (err: unknown) {

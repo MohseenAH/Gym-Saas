@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, startTransition } from "react";
+import { useState, useMemo, useRef, startTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   RefreshCw,
@@ -50,6 +50,8 @@ interface RenewMembershipModalProps {
   onSuccess?: (result: {
     membershipId: string;
     paymentId?: string | null;
+    paymentDate: string | null;
+    agreedFee: number;
     planName: string;
     startDate: string;
     endDate: string;
@@ -92,7 +94,7 @@ export function RenewMembershipModal({
   const initialPlan = plans.find((p) => p.id === initialPlanId);
 
   const [selectedPlanId, setSelectedPlanId] = useState<string>(initialPlanId);
-  const [editableStartDate, setEditableStartDate] = useState<string>(todayIST);
+  const [editableStartDate, setEditableStartDate] = useState<string | null>(null);
   const [amountPaid, setAmountPaid] = useState<number>(initialPlan?.price || 0);
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "upi" | "card" | "bank_transfer" | "cheque" | "other"
@@ -100,6 +102,9 @@ export function RenewMembershipModal({
   const [notes, setNotes] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const renewIdemKeyRef = useRef<string | null>(null);
+  const renewIdemDraftRef = useRef<string | null>(null);
 
   const currentPlan = plans.find((p) => p.id === selectedPlanId);
 
@@ -134,7 +139,7 @@ export function RenewMembershipModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
     setError(null);
 
     if (!selectedPlanId) {
@@ -143,33 +148,71 @@ export function RenewMembershipModal({
     }
 
     const safeAmount = Math.max(0, Number(amountPaid) || 0);
+    const trimmedNotes = notes.trim();
+    // Automatic dates belong to the RPC. A retry may see a newly stacked
+    // contract or a different IST date after the original response was lost.
+    const startDate = isActiveStacking ? undefined : editableStartDate || undefined;
+    const draftSignature = JSON.stringify([
+      gymId, branchId, memberId, selectedPlanId, startDate, safeAmount, paymentMethod, trimmedNotes,
+    ]);
+    submittingRef.current = true;
     setLoading(true);
 
     try {
+      // Keep the key across a modal remount or tab reload. Never store the form or notes.
+      let storageKey: string | undefined;
+      if (!renewIdemKeyRef.current || renewIdemDraftRef.current !== draftSignature) {
+        renewIdemKeyRef.current = typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : Array.from(crypto.getRandomValues(new Uint8Array(16))).join("-");
+        renewIdemDraftRef.current = draftSignature;
+      }
+      try {
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(draftSignature));
+        storageKey = "renew:" + Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, "0")
+        ).join("");
+        renewIdemKeyRef.current = sessionStorage.getItem(storageKey) || renewIdemKeyRef.current;
+        sessionStorage.setItem(storageKey, renewIdemKeyRef.current);
+      } catch {
+        // In restricted browsers the in-memory key still covers retries in the open form.
+        storageKey = undefined;
+      }
+
       const res = await renewMembershipAction({
         gymId,
         branchId,
         memberId,
         planId: selectedPlanId,
-        startDate: effectiveStartDate,
+        startDate,
         amountPaid: safeAmount,
         paymentMethod,
-        notes: notes.trim() || undefined,
+        notes: trimmedNotes || undefined,
+        paymentIdempotencyKey: renewIdemKeyRef.current,
       });
 
       if (!res || !res.success) {
         setError(res?.error || "Failed to renew membership");
-        setLoading(false);
         return;
       }
 
-      setLoading(false);
+      if (storageKey) {
+        try {
+          sessionStorage.removeItem(storageKey);
+        } catch {
+          // A confirmed renewal must not be reported as failed if storage becomes unavailable.
+        }
+      }
+      renewIdemKeyRef.current = null;
+      renewIdemDraftRef.current = null;
       onClose();
 
       try {
         onSuccess?.({
           membershipId: res.membershipId!,
           paymentId: res.paymentId,
+          paymentDate: res.paymentDate,
+          agreedFee: res.agreedFee,
           planName: res.planName!,
           startDate: res.startDate!,
           endDate: res.endDate!,
@@ -185,6 +228,8 @@ export function RenewMembershipModal({
       }, 200);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to renew membership");
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
@@ -369,7 +414,7 @@ export function RenewMembershipModal({
                         ? todayIST
                         : undefined
                     }
-                    value={editableStartDate}
+                    value={editableStartDate ?? todayIST}
                     onChange={(e) => setEditableStartDate(e.target.value)}
                     className="w-full h-11 pl-10 pr-3.5 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
                   />

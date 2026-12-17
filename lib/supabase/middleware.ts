@@ -1,5 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  RECOVERY_CONTEXT_COOKIE,
+  RECOVERY_CONTEXT_MAX_AGE_SECONDS,
+  extractAmrMethods,
+  parseRecoveryContextMarker,
+} from "@/lib/auth/recovery";
 
 export async function updateSession(request: NextRequest) {
   // Strip incoming x-verified-user header to prevent spoofing
@@ -128,6 +134,33 @@ export async function updateSession(request: NextRequest) {
     existingCookies.forEach((c) => supabaseResponse.cookies.set(c));
   }
 
+  const claimMethods = extractAmrMethods(claims as Record<string, unknown> | undefined);
+  const rawRecoveryMarker = request.cookies.get(RECOVERY_CONTEXT_COOKIE)?.value ?? null;
+  const parsedRecoveryMarker = parseRecoveryContextMarker(rawRecoveryMarker);
+  const nowMs = Date.now();
+  const claimSessionId =
+    claims && typeof (claims as { session_id?: unknown }).session_id === "string"
+      ? (claims as { session_id: string }).session_id
+      : null;
+
+  const isMarkerActiveForUser = Boolean(
+    user &&
+      parsedRecoveryMarker &&
+      parsedRecoveryMarker.userId === user.id &&
+      (!parsedRecoveryMarker.sessionId ||
+        !claimSessionId ||
+        parsedRecoveryMarker.sessionId === claimSessionId) &&
+      nowMs - parsedRecoveryMarker.issuedAt <= RECOVERY_CONTEXT_MAX_AGE_SECONDS * 1000 &&
+      parsedRecoveryMarker.issuedAt <= nowMs + 60_000
+  );
+
+  const isRecoveryOnlySession = Boolean(
+    user &&
+      !claimMethods.includes("password") &&
+      !claimMethods.includes("oauth") &&
+      (claimMethods.includes("recovery") || isMarkerActiveForUser)
+  );
+
   if (!user && isProtectedPath) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/login";
@@ -135,7 +168,13 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
-  if (user && isAuthPage) {
+  if (user && isRecoveryOnlySession && isProtectedPath) {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/reset-password";
+    return NextResponse.redirect(redirectUrl);
+  }
+
+  if (user && isAuthPage && !isRecoveryOnlySession) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/select-workspace";
     return NextResponse.redirect(redirectUrl);

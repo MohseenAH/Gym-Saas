@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useTransition } from "react";
+import { useState, useMemo, useRef, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { manageMembershipAction } from "@/lib/actions/memberships";
-import { formatDate, getISTDateString, calculateMembershipEndDate } from "@/lib/utils";
+import { formatDate, calculateMembershipEndDate } from "@/lib/utils";
+import { shiftISTDateString } from "@/lib/attendance-utils";
 import { MembershipItem } from "./memberships-client";
 
 export interface ManageMembershipPlanOption {
@@ -99,6 +100,7 @@ function ManageMembershipBody({
   const [reason, setReason] = useState<string>("");
   const [isCancelling, setIsCancelling] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const selectedNewPlan = useMemo(() => {
@@ -124,14 +126,13 @@ function ManageMembershipBody({
   function handleSelectFreeze(days: number) {
     if (!membership) return;
     setFreezeDays(days);
-    const cur = new Date(membership.endDate + "T00:00:00+05:30");
-    cur.setDate(cur.getDate() + days);
-    setCustomEndDate(getISTDateString(cur));
+    setCustomEndDate(shiftISTDateString(membership.endDate, days));
   }
 
   async function handleSaveValidity(e: React.FormEvent) {
     e.preventDefault();
-    if (!membership || loading) return;
+    if (!membership || submittingRef.current || loading) return;
+    submittingRef.current = true;
     setLoading(true);
     setError(null);
 
@@ -148,11 +149,9 @@ function ManageMembershipBody({
 
       if (!res.success) {
         setError(res.error || "Failed to adjust validity");
-        setLoading(false);
         return;
       }
 
-      setLoading(false);
       onClose();
       onSuccess?.(`Validity updated for ${membership.memberName}!`);
       setTimeout(() => {
@@ -160,18 +159,21 @@ function ManageMembershipBody({
       }, 200);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to adjust validity");
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
 
   async function handleSaveChangePlan(e: React.FormEvent) {
     e.preventDefault();
-    if (!membership || loading) return;
+    if (!membership || submittingRef.current || loading) return;
     if (!selectedNewPlanId || selectedNewPlanId === membership.planId) {
       setError("Please select a different membership plan");
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     setError(null);
 
@@ -187,11 +189,9 @@ function ManageMembershipBody({
 
       if (!res.success) {
         setError(res.error || "Failed to change membership plan");
-        setLoading(false);
         return;
       }
 
-      setLoading(false);
       onClose();
       onSuccess?.(`Plan changed to ${res.planName} for ${membership.memberName}!`);
       setTimeout(() => {
@@ -199,12 +199,15 @@ function ManageMembershipBody({
       }, 200);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to change membership plan");
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
 
   async function handleCancelMembership() {
-    if (!membership || loading) return;
+    if (!membership || submittingRef.current || loading) return;
+    submittingRef.current = true;
     setLoading(true);
     setError(null);
 
@@ -219,11 +222,9 @@ function ManageMembershipBody({
 
       if (!res.success) {
         setError(res.error || "Failed to cancel membership");
-        setLoading(false);
         return;
       }
 
-      setLoading(false);
       onClose();
       onSuccess?.(`Membership cancelled for ${membership.memberName}.`);
       setTimeout(() => {
@@ -231,6 +232,8 @@ function ManageMembershipBody({
       }, 200);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to cancel membership");
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
@@ -574,7 +577,7 @@ function ManageMembershipBody({
 
         {/* Persistent Guardrails: Pending Dues & Renewal Operations */}
         <div className="pt-3 border-t border-border space-y-3">
-          {membership.totalDue > 0 && (
+          {typeof membership.totalDue === "number" && membership.totalDue > 0 && (
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400">

@@ -1,10 +1,58 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
-import { generateInvitationToken, buildInvitationLinks } from "@/lib/auth/invitations";
-import { getISTDateString, getTodayIST, normalizeIndianPhone } from "@/lib/utils";
+import { hasCapability } from "@/lib/auth/capabilities";
+import { assertQuickMigrationBranchAccess } from "@/lib/auth/migration-access";
+import {
+  getTodayIST,
+  normalizeIndianPhone,
+} from "@/lib/utils";
+import {
+  isMissingMemberExtendedColumnError,
+  isValidCalendarISODate,
+} from "@/lib/member-form-utils";
+import { roundMoney } from "@/lib/utils/membership-dues";
+import {
+  MAX_IMPORT_JSON_BYTES,
+  MAX_IMPORT_ROWS,
+  type MigrationFieldKey,
+  type ParsedMigrationRowInput,
+  parseStrictMigrationDate,
+  parseStrictMigrationMoney,
+  resolveMigrationHeaderField,
+} from "@/lib/migration/spreadsheet";
+
+function revalidateGymWorkflowPaths(gymId: string, memberId?: string): void {
+  const routes = [
+    `/app/${gymId}/dashboard`,
+    `/app/${gymId}/members`,
+    `/app/${gymId}/memberships`,
+    `/app/${gymId}/attendance`,
+    `/app/${gymId}/payments`,
+    `/app/${gymId}/follow-ups`,
+    `/app/${gymId}/reports`,
+  ];
+  for (const route of routes) {
+    revalidatePath(route);
+  }
+  if (memberId) {
+    revalidatePath(`/app/${gymId}/members/${memberId}`);
+  }
+}
+
+function normalizeStoredPhoneDigits(rawPhone: string | null | undefined): string {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return digits.slice(1);
+  }
+  return digits;
+}
 
 const quickEnrollMemberSchema = z.object({
   gymId: z.string().uuid("Invalid gym ID"),
@@ -13,6 +61,25 @@ const quickEnrollMemberSchema = z.object({
   phone: z.string().trim().min(10, "Phone must be at least 10 digits"),
   email: z.string().trim().email("Invalid email").optional().or(z.literal("")),
   notes: z.string().trim().max(500, "Notes too long").optional().nullable(),
+  joiningDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid joining date format")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  gender: z.enum(["male", "female", "other"]).optional().nullable(),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date of birth format")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  address: z.string().trim().max(300, "Address cannot exceed 300 characters").optional().nullable(),
+  emergencyContactName: z.string().trim().max(100, "Emergency contact name too long").optional().nullable(),
+  emergencyContactPhone: z.string().trim().max(25, "Emergency contact phone too long").optional().nullable(),
+  avatarUrl: z.string().trim().max(2048, "Invalid avatar URL").optional().nullable(),
+  allowSharedPhone: z.boolean().optional().default(false),
+  paymentIdempotencyKey: z.string().min(1).max(255).optional().nullable(),
   // Optional plan assignment during quick enroll
   planId: z.string().uuid("Invalid plan ID").optional().nullable(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid start date format").optional(),
@@ -21,7 +88,7 @@ const quickEnrollMemberSchema = z.object({
   paymentMethod: z.enum(["cash", "upi", "card", "bank_transfer", "cheque", "other"]).default("cash"),
 });
 
-export type QuickEnrollMemberInput = z.infer<typeof quickEnrollMemberSchema>;
+export type QuickEnrollMemberInput = z.input<typeof quickEnrollMemberSchema>;
 
 export async function quickEnrollMemberAction(input: QuickEnrollMemberInput) {
   try {
@@ -35,155 +102,164 @@ export async function quickEnrollMemberAction(input: QuickEnrollMemberInput) {
 
     const supabase = await createClient();
 
-    // 1. Phone number normalization and duplication check within this gym
     const phoneRes = normalizeIndianPhone(validated.phone);
     if (!phoneRes.isValid) {
       return { success: false, error: phoneRes.error || "Please enter a valid phone number" };
     }
     const normalizedPhone = phoneRes.phone;
 
-    const { data: existingMember } = await supabase
-      .from("members")
-      .select("id, full_name, phone, branches!inner(gym_id)")
-      .eq("branches.gym_id", context.gymId)
-      .eq("phone", normalizedPhone)
-      .maybeSingle();
-
-    if (existingMember) {
-      return {
-        success: false,
-        error: `A member with phone number ${normalizedPhone} already exists (${existingMember.full_name}).`,
-      };
+    const todayIST = getTodayIST();
+    const resolvedJoiningDate = validated.joiningDate?.trim() || null;
+    if (resolvedJoiningDate) {
+      if (!isValidCalendarISODate(resolvedJoiningDate)) {
+        return { success: false, error: "Invalid joining date" };
+      }
+      if (resolvedJoiningDate > todayIST) {
+        return { success: false, error: "Joining date cannot be in the future" };
+      }
     }
 
-    // Fetch gym name for WhatsApp receipt and branding
+    const resolvedDob = validated.dateOfBirth?.trim() || null;
+    if (resolvedDob) {
+      if (!isValidCalendarISODate(resolvedDob)) {
+        return { success: false, error: "Invalid date of birth" };
+      }
+      if (resolvedDob > todayIST) {
+        return { success: false, error: "Date of birth cannot be in the future" };
+      }
+    }
+
+    let normalizedEmergencyPhone: string | null = null;
+    if (validated.emergencyContactPhone?.trim()) {
+      const emPhoneRes = normalizeIndianPhone(validated.emergencyContactPhone.trim());
+      if (!emPhoneRes.isValid) {
+        return {
+          success: false,
+          error: emPhoneRes.error || "Please enter a valid emergency contact phone number",
+        };
+      }
+      normalizedEmergencyPhone = emPhoneRes.phone;
+    }
+
+    const discount = roundMoney(validated.discount || 0);
+    const amountPaid =
+      validated.amountPaid !== undefined && validated.amountPaid !== null
+        ? roundMoney(validated.amountPaid)
+        : 0;
+    if (amountPaid > 0 && !hasCapability(context.role, "payments:record")) {
+      return { success: false, error: "Permission denied: Missing 'payments:record' capability" };
+    }
+
+    // Atomic transactional enrollment RPC sharing pg_advisory_xact_lock with quick_import_members_v1
+    const { data: rpcRaw, error: rpcErr } = await supabase.rpc("quick_enroll_member_v1", {
+      p_gym_id: context.gymId,
+      p_branch_id: validated.branchId,
+      p_full_name: validated.fullName,
+      p_phone: normalizedPhone,
+      p_email: validated.email || null,
+      p_notes: validated.notes || null,
+      p_joining_date: resolvedJoiningDate,
+      p_plan_id: validated.planId || null,
+      p_start_date: validated.startDate || null,
+      p_discount: discount,
+      p_amount_paid: amountPaid,
+      p_payment_method: validated.paymentMethod,
+      p_token_hash: null,
+      p_allow_duplicate_phone: Boolean(validated.allowSharedPhone),
+      p_payment_idempotency_key: validated.paymentIdempotencyKey?.trim() || null,
+    });
+
+    if (rpcErr) {
+      return { success: false, error: `Failed to enroll member: ${rpcErr.message}` };
+    }
+
+    const rpcResult = (rpcRaw || {}) as {
+      success?: boolean;
+      code?: string;
+      error?: string;
+      is_duplicate?: boolean;
+      member_id?: string | null;
+      membership_id?: string | null;
+      payment_id?: string | null;
+      plan_name?: string | null;
+      plan_price?: number | null;
+      duration_days?: number | null;
+      start_date?: string | null;
+      end_date?: string | null;
+      pending_dues?: number | null;
+    };
+
+    if (!rpcResult.success || !rpcResult.member_id) {
+      return JSON.parse(
+        JSON.stringify({
+          success: false,
+          code: rpcResult.code || null,
+          error: rpcResult.error || "Failed to enroll member.",
+        })
+      );
+    }
+
+    const memberId = rpcResult.member_id;
+    const membershipId = rpcResult.membership_id || null;
+    const pendingDues = Number(rpcResult.pending_dues ?? 0);
+
+    const isDuplicateRetry = Boolean(rpcResult.is_duplicate);
+
+    let extendedFieldsPendingMigration = false;
+    if (!isDuplicateRetry) {
+      if (validated.avatarUrl?.trim()) {
+        await supabase
+          .from("members")
+          .update({
+            avatar_url: validated.avatarUrl.trim(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", memberId);
+      }
+
+      const extendedPayload: Record<string, string | null> = {};
+      if (validated.gender) extendedPayload.gender = validated.gender;
+      if (resolvedDob) extendedPayload.date_of_birth = resolvedDob;
+      if (validated.address?.trim()) extendedPayload.address = validated.address.trim();
+      if (validated.emergencyContactName?.trim()) {
+        extendedPayload.emergency_contact_name = validated.emergencyContactName.trim();
+      }
+      if (normalizedEmergencyPhone) {
+        extendedPayload.emergency_contact_phone = normalizedEmergencyPhone;
+      }
+
+      if (Object.keys(extendedPayload).length > 0) {
+        const { error: extError } = await supabase
+          .from("members")
+          .update(extendedPayload)
+          .eq("id", memberId);
+
+        if (extError && isMissingMemberExtendedColumnError(extError)) {
+          extendedFieldsPendingMigration = true;
+        }
+      }
+    }
+
     const { data: gymData } = await supabase
       .from("gyms")
       .select("name")
       .eq("id", context.gymId)
       .single();
     const gymName = gymData?.name || "the gym";
+    const inviteUrl = "";
 
-    // 2. Create member record with explicit gym_id
-    const { data: member, error: memberError } = await supabase
-      .from("members")
-      .insert({
-        gym_id: context.gymId,
-        branch_id: validated.branchId,
-        full_name: validated.fullName,
-        phone: normalizedPhone,
-        email: validated.email || null,
-        notes: validated.notes || null,
-        status: "active",
-      })
-      .select("id, full_name, phone")
-      .single();
-
-    if (memberError || !member) {
-      return { success: false, error: `Failed to create member: ${memberError?.message}` };
-    }
-
-    let membershipId: string | null = null;
-    let planData: { id: string; name: string; duration_days: number; price: number } | null = null;
-    let startDateStr = getTodayIST();
-    let endDateStr = getTodayIST();
-    let pendingDues = 0;
-    const discount = validated.discount || 0;
-    const amountPaid = validated.amountPaid !== undefined && validated.amountPaid !== null ? validated.amountPaid : 0;
-
-    // 3. If plan selected, create membership contract and initial payment (if amount > 0)
-    if (validated.planId) {
-      const { data: plan } = await supabase
-        .from("membership_plans")
-        .select("id, name, duration_days, price")
-        .eq("id", validated.planId)
-        .single();
-
-      if (plan) {
-        planData = plan;
-        const planPrice = Number(plan.price);
-        pendingDues = Math.max(0, planPrice - discount - amountPaid);
-
-        startDateStr = validated.startDate || getTodayIST();
-        const start = new Date(startDateStr + "T00:00:00+05:30");
-        const end = new Date(start);
-        end.setDate(end.getDate() + plan.duration_days - 1);
-        endDateStr = getISTDateString(end);
-
-        const { data: membership, error: memError } = await supabase
-          .from("memberships")
-          .insert({
-            member_id: member.id,
-            plan_id: plan.id,
-            start_date: startDateStr,
-            end_date: endDateStr,
-            status: "active",
-            notes: `Enrolled on ${plan.name}${discount > 0 ? ` (Discount: ₹${discount})` : ""}`,
-          })
-          .select("id")
-          .single();
-
-        if (!memError && membership) {
-          membershipId = membership.id;
-
-          // Only insert payment record if amount > 0 (database CHECK constraint: amount > 0)
-          if (amountPaid > 0) {
-            const isFull = amountPaid >= (planPrice - discount);
-            const isPartial = amountPaid > 0 && !isFull;
-            const paymentStatus = isFull ? "paid" : isPartial ? "partial" : "pending";
-
-            await supabase.from("payments").insert({
-              gym_id: context.gymId,
-              branch_id: validated.branchId,
-              member_id: member.id,
-              membership_id: membership.id,
-              amount: amountPaid,
-              payment_method: validated.paymentMethod,
-              payment_status: paymentStatus,
-              payment_date: startDateStr,
-              notes: `Enrollment fee for ${plan.name}${discount > 0 ? ` (Discount: ₹${discount})` : ""}`,
-              created_by: context.userId,
-            });
-          }
-        }
-      }
-    }
-
-    // 4. Generate Portal Invitation Token for 1-Click WhatsApp Self-Claim
-    const { rawToken, tokenHash } = generateInvitationToken();
-
-    await supabase.from("invitations").insert({
-      gym_id: context.gymId,
-      email: validated.email || `${normalizedPhone}@placeholder.gym`,
-      type: "member",
-      role: "member",
-      branch_ids: [validated.branchId],
-      member_id: member.id,
-      token_hash: tokenHash,
-      status: "pending",
-      invited_by: context.userId,
-    });
-
-    const links = buildInvitationLinks({
-      type: "member",
-      rawToken,
-      gymName,
-      recipientName: validated.fullName,
-      recipientPhone: normalizedPhone,
-    });
-    const inviteUrl = links.inviteUrl;
-
-    // Build rich, robust WhatsApp welcome and receipt message
     const waPhone = normalizedPhone.length === 10 ? `91${normalizedPhone}` : normalizedPhone;
-    let waMessage = `👋 Hello ${validated.fullName.trim()}!\n\n` +
+    let waMessage =
+      `👋 Hello ${validated.fullName.trim()}!\n\n` +
       `Welcome to *${gymName}*! 🎉\n` +
       `Your member profile has been registered successfully.\n`;
 
-    if (planData) {
-      waMessage += `\n📋 *Membership Details:*\n` +
-        `• Plan: ${planData.name}\n` +
-        `• Validity: ${startDateStr} to ${endDateStr} (${planData.duration_days} days)\n` +
-        `• Plan Fee: ₹${Number(planData.price).toFixed(2)}\n`;
+    if (rpcResult.plan_name && rpcResult.start_date && rpcResult.end_date) {
+      waMessage +=
+        `\n📋 *Membership Details:*\n` +
+        `• Plan: ${rpcResult.plan_name}\n` +
+        `• Validity: ${rpcResult.start_date} to ${rpcResult.end_date} (${rpcResult.duration_days ?? 30} days)\n` +
+        `• Plan Fee: ₹${Number(rpcResult.plan_price ?? 0).toFixed(2)}\n`;
 
       if (discount > 0) {
         waMessage += `• Discount: -₹${discount.toFixed(2)}\n`;
@@ -198,21 +274,29 @@ export async function quickEnrollMemberAction(input: QuickEnrollMemberInput) {
       }
     }
 
-    waMessage += `\n📲 *Member Portal & Digital Pass:*\n` +
-      `Track workouts, check-in history, and receipts here:\n` +
-      `${inviteUrl}\n\n` +
-      `See you at the gym! 💪`;
+    if (inviteUrl) {
+      waMessage +=
+        `\n📲 *Member Portal & Digital Pass:*\n` +
+        `Track workouts, check-in history, and receipts here:\n` +
+        `${inviteUrl}\n`;
+    }
+    waMessage += `\nSee you at the gym! 💪`;
 
     const waShareUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(waMessage)}`;
+
+    revalidateGymWorkflowPaths(context.gymId, memberId);
 
     return JSON.parse(
       JSON.stringify({
         success: true,
-        memberId: member.id,
-        membershipId: membershipId || null,
+        isDuplicate: isDuplicateRetry,
+        memberId,
+        membershipId,
+        paymentId: rpcResult.payment_id || null,
         inviteUrl: inviteUrl || null,
         waShareUrl: waShareUrl || null,
-        pendingDues: pendingDues !== undefined ? pendingDues : null,
+        pendingDues,
+        extendedFieldsPendingMigration,
       })
     );
   } catch (err: unknown) {
@@ -224,15 +308,32 @@ export async function quickEnrollMemberAction(input: QuickEnrollMemberInput) {
 const updateMemberSchema = z.object({
   gymId: z.string().uuid("Invalid gym ID"),
   memberId: z.string().uuid("Invalid member ID"),
-  fullName: z.string().min(2, "Full name must be at least 2 characters"),
-  phone: z.string().min(10, "Phone must be at least 10 digits"),
-  email: z.string().email("Invalid email").optional().or(z.literal("")),
+  fullName: z.string().trim().min(2, "Full name must be at least 2 characters"),
+  phone: z.string().trim().min(10, "Phone must be at least 10 digits"),
+  email: z.string().trim().email("Invalid email").optional().or(z.literal("")),
   branchId: z.string().uuid("Invalid branch ID"),
   status: z.enum(["active", "inactive", "suspended"]).default("active"),
-  notes: z.string().optional().nullable(),
+  notes: z.string().trim().max(500, "Notes too long").optional().nullable(),
+  joiningDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid joining date format")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  avatarUrl: z.string().trim().max(2048, "Invalid avatar URL").optional().nullable(),
+  gender: z.enum(["male", "female", "other"]).optional().nullable(),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date of birth format")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  address: z.string().trim().max(300, "Address cannot exceed 300 characters").optional().nullable(),
+  emergencyContactName: z.string().trim().max(100, "Emergency contact name too long").optional().nullable(),
+  emergencyContactPhone: z.string().trim().max(25, "Emergency contact phone too long").optional().nullable(),
 });
 
-export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
+export type UpdateMemberInput = z.input<typeof updateMemberSchema>;
 
 export async function updateMemberAction(input: UpdateMemberInput) {
   try {
@@ -249,16 +350,62 @@ export async function updateMemberAction(input: UpdateMemberInput) {
       return { success: false, error: phoneRes.error || "Please enter a valid phone number" };
     }
 
+    const todayIST = getTodayIST();
+    const resolvedJoiningDate =
+      validated.joiningDate === undefined
+        ? undefined
+        : validated.joiningDate?.trim() || null;
+    if (resolvedJoiningDate) {
+      if (!isValidCalendarISODate(resolvedJoiningDate)) {
+        return { success: false, error: "Invalid joining date" };
+      }
+      if (resolvedJoiningDate > todayIST) {
+        return { success: false, error: "Joining date cannot be in the future" };
+      }
+    }
+
+    const resolvedDob =
+      validated.dateOfBirth === undefined
+        ? undefined
+        : validated.dateOfBirth?.trim() || null;
+    if (resolvedDob) {
+      if (!isValidCalendarISODate(resolvedDob)) {
+        return { success: false, error: "Invalid date of birth" };
+      }
+      if (resolvedDob > todayIST) {
+        return { success: false, error: "Date of birth cannot be in the future" };
+      }
+    }
+
+    let resolvedEmergencyPhone: string | null | undefined =
+      validated.emergencyContactPhone === undefined
+        ? undefined
+        : validated.emergencyContactPhone?.trim() || null;
+    if (resolvedEmergencyPhone) {
+      const emPhoneRes = normalizeIndianPhone(resolvedEmergencyPhone);
+      if (!emPhoneRes.isValid) {
+        return {
+          success: false,
+          error: emPhoneRes.error || "Please enter a valid emergency contact phone number",
+        };
+      }
+      resolvedEmergencyPhone = emPhoneRes.phone;
+    }
+
     const supabase = await createClient();
 
     // Check for phone collision with another member in this gym
-    const { data: existingMember } = await supabase
+    const { data: existingMember, error: existingErr } = await supabase
       .from("members")
-      .select("id, full_name, phone, branches!inner(gym_id)")
+      .select("id, full_name, branches!inner(gym_id)")
       .eq("branches.gym_id", context.gymId)
       .eq("phone", phoneRes.phone)
       .neq("id", validated.memberId)
       .maybeSingle();
+
+    if (existingErr) {
+      return { success: false, error: `Failed to verify member phone: ${existingErr.message}` };
+    }
 
     if (existingMember) {
       return {
@@ -267,22 +414,76 @@ export async function updateMemberAction(input: UpdateMemberInput) {
       };
     }
 
+    const coreUpdate: Record<string, string | null> = {
+      full_name: validated.fullName,
+      phone: phoneRes.phone,
+      email: validated.email || null,
+      branch_id: validated.branchId,
+      status: validated.status,
+      notes: validated.notes || null,
+      updated_at: new Date().toISOString(),
+    };
+    if (resolvedJoiningDate !== undefined) {
+      coreUpdate.joining_date = resolvedJoiningDate;
+    }
+    if (validated.avatarUrl !== undefined) {
+      coreUpdate.avatar_url = validated.avatarUrl?.trim() || null;
+    }
+
+    const extendedUpdate: Record<string, string | null> = {};
+    if (validated.gender !== undefined) {
+      extendedUpdate.gender = validated.gender ?? null;
+    }
+    if (resolvedDob !== undefined) {
+      extendedUpdate.date_of_birth = resolvedDob;
+    }
+    if (validated.address !== undefined) {
+      extendedUpdate.address = validated.address?.trim() || null;
+    }
+    if (validated.emergencyContactName !== undefined) {
+      extendedUpdate.emergency_contact_name =
+        validated.emergencyContactName?.trim() || null;
+    }
+    if (resolvedEmergencyPhone !== undefined) {
+      extendedUpdate.emergency_contact_phone = resolvedEmergencyPhone;
+    }
+
+    const hasNonEmptyExtendedWrite = Object.values(extendedUpdate).some(
+      (val) => val !== null && val !== ""
+    );
+
     const { error } = await supabase
       .from("members")
-      .update({
-        full_name: validated.fullName,
-        phone: phoneRes.phone,
-        email: validated.email || null,
-        branch_id: validated.branchId,
-        status: validated.status,
-        notes: validated.notes || null,
-        updated_at: new Date().toISOString(),
-      })
+      .update({ ...coreUpdate, ...extendedUpdate })
       .eq("id", validated.memberId);
 
     if (error) {
-      return { success: false, error: error.message };
+      if (
+        Object.keys(extendedUpdate).length > 0 &&
+        isMissingMemberExtendedColumnError(error)
+      ) {
+        if (hasNonEmptyExtendedWrite) {
+          return {
+            success: false,
+            error:
+              "Gender, Date of Birth, Address, and Emergency Contact require the pending Supabase column migration before saving.",
+          };
+        }
+
+        const { error: fallbackErr } = await supabase
+          .from("members")
+          .update(coreUpdate)
+          .eq("id", validated.memberId);
+
+        if (fallbackErr) {
+          return { success: false, error: fallbackErr.message };
+        }
+      } else {
+        return { success: false, error: error.message };
+      }
     }
+
+    revalidateGymWorkflowPaths(context.gymId, validated.memberId);
 
     return JSON.parse(JSON.stringify({ success: true }));
   } catch (err: unknown) {
@@ -298,11 +499,13 @@ const renewMembershipSchema = z.object({
   planId: z.string().uuid("Invalid plan ID"),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format").optional(),
   amountPaid: z.number().min(0, "Amount paid cannot be negative").default(0),
+  discount: z.number().min(0, "Discount cannot be negative").optional().default(0),
   paymentMethod: z.enum(["cash", "upi", "card", "bank_transfer", "cheque", "other"]).default("cash"),
   notes: z.string().trim().max(500, "Notes too long").optional().nullable(),
+  paymentIdempotencyKey: z.string().trim().min(1).max(255),
 });
 
-export type RenewMembershipInput = z.infer<typeof renewMembershipSchema>;
+export type RenewMembershipInput = z.input<typeof renewMembershipSchema>;
 
 export async function renewMembershipAction(input: RenewMembershipInput) {
   try {
@@ -316,10 +519,25 @@ export async function renewMembershipAction(input: RenewMembershipInput) {
 
     const supabase = await createClient();
 
+    // 0. Verify member belongs to destination branch & gym
+    const { data: memberRow, error: memberErr } = await supabase
+      .from("members")
+      .select("id, branch_id, branches!inner(gym_id)")
+      .eq("id", validated.memberId)
+      .maybeSingle();
+
+    if (memberErr || !memberRow) {
+      return { success: false, error: "Member not found" };
+    }
+    const memberGymId = (memberRow.branches as unknown as { gym_id?: string } | null)?.gym_id;
+    if (memberRow.branch_id !== validated.branchId || (memberGymId && memberGymId !== context.gymId)) {
+      return { success: false, error: "Member does not belong to the selected branch" };
+    }
+
     // 1. Fetch plan
     const { data: plan, error: planErr } = await supabase
       .from("membership_plans")
-      .select("id, name, duration_days, price, is_active")
+      .select("id, name, duration_days, price, is_active, branch_id")
       .eq("id", validated.planId)
       .single();
 
@@ -331,119 +549,107 @@ export async function renewMembershipAction(input: RenewMembershipInput) {
       return { success: false, error: "Cannot renew with an inactive membership plan" };
     }
 
-    const todayIST = getTodayIST();
-
-    // 2. Fetch member's current active membership to compute rollover stacking
-    const { data: currentActiveMembership } = await supabase
-      .from("memberships")
-      .select("id, start_date, end_date, status")
-      .eq("member_id", validated.memberId)
-      .eq("status", "active")
-      .order("end_date", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    let computedStartDate: string;
-
-    if (currentActiveMembership && currentActiveMembership.end_date) {
-      const currentEndDateStr = currentActiveMembership.end_date;
-      if (currentEndDateStr >= todayIST) {
-        // Early or On-Time renewal (current_end_date >= Today IST):
-        // New start date must strictly stack onto current_end_date + 1 day!
-        const nextDay = new Date(currentEndDateStr + "T00:00:00+05:30");
-        nextDay.setDate(nextDay.getDate() + 1);
-        computedStartDate = getISTDateString(nextDay);
-      } else {
-        // Late renewal (current_end_date < Today IST):
-        // Defaults to Today IST (or custom validated.startDate if specified and >= Today IST)
-        computedStartDate = validated.startDate && validated.startDate >= todayIST
-          ? validated.startDate
-          : todayIST;
-      }
-    } else {
-      // No existing active membership: starts on validated.startDate or Today IST
-      computedStartDate = validated.startDate || todayIST;
+    if (plan.branch_id && plan.branch_id !== validated.branchId) {
+      return { success: false, error: "Selected plan does not belong to the member branch" };
     }
 
-    // Compute contract end date from computedStartDate + duration_days - 1
-    const startObj = new Date(computedStartDate + "T00:00:00+05:30");
-    const endObj = new Date(startObj);
-    endObj.setDate(endObj.getDate() + plan.duration_days - 1);
-
-    const startDateStr = computedStartDate;
-    const endDateStr = getISTDateString(endObj);
-
-    // 3. Transition prior active membership status
-    // If it was renewed before expiring -> 'renewed'
-    // If it was already past its end date -> 'completed'
-    if (currentActiveMembership) {
-      const priorStatus = currentActiveMembership.end_date >= todayIST ? "renewed" : "completed";
-      await supabase
-        .from("memberships")
-        .update({
-          status: priorStatus,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", currentActiveMembership.id);
+    const planPrice = Number(plan.price);
+    const discount = roundMoney(validated.discount || 0);
+    if (discount > planPrice) {
+      return { success: false, error: "Discount cannot exceed plan price" };
+    }
+    const agreedFee = Math.max(0, roundMoney(planPrice - discount));
+    const amountPaid = roundMoney(validated.amountPaid || 0);
+    if (amountPaid > 0 && !hasCapability(context.role, "payments:record")) {
+      return { success: false, error: "Permission denied: Missing 'payments:record' capability" };
+    }
+    if (amountPaid > agreedFee) {
+      return {
+        success: false,
+        error: `Amount paid (₹${amountPaid}) exceeds agreed renewal fee (₹${agreedFee})`,
+      };
     }
 
-    // 4. Create new membership contract as 'active'
-    const { data: newMembership, error: memErr } = await supabase
-      .from("memberships")
-      .insert({
-        member_id: validated.memberId,
-        plan_id: plan.id,
-        start_date: startDateStr,
-        end_date: endDateStr,
-        status: "active",
-        notes: validated.notes || `Renewed with ${plan.name} (${startDateStr} to ${endDateStr})`,
-      })
-      .select("id")
-      .single();
-
-    if (memErr || !newMembership) {
-      return { success: false, error: `Failed to create membership: ${memErr?.message}` };
+    if (typeof supabase.rpc !== "function") {
+      return {
+        success: false,
+        error: "Membership renewal service is temporarily unavailable.",
+      };
     }
 
-    // 5. If amount paid > 0, record initial payment (database CHECK constraint: amount > 0)
-    let paymentId: string | null = null;
-    const amountPaid = validated.amountPaid || 0;
-    if (amountPaid > 0) {
-      const planPrice = Number(plan.price);
-      const isFull = amountPaid >= planPrice;
-      const paymentStatus = isFull ? "paid" : "partial";
+    const renewalNote = validated.notes?.trim()
+      ? validated.notes.trim()
+      : discount > 0
+      ? `Renewed with ${plan.name} (Discount: ₹${discount})`
+      : null;
 
-      const { data: payment, error: payErr } = await supabase
-        .from("payments")
-        .insert({
-          gym_id: context.gymId,
-          branch_id: validated.branchId,
-          member_id: validated.memberId,
-          membership_id: newMembership.id,
-          amount: amountPaid,
-          payment_method: validated.paymentMethod,
-          payment_status: paymentStatus,
-          payment_date: todayIST,
-          notes: validated.notes || `Renewal fee for ${plan.name}`,
-          created_by: context.userId,
-        })
-        .select("id")
-        .single();
+    const { data: rpcRaw, error: rpcErr } = await supabase.rpc("renew_membership_v1", {
+      p_gym_id: context.gymId,
+      p_branch_id: validated.branchId,
+      p_member_id: validated.memberId,
+      p_plan_id: plan.id,
+      p_start_date: validated.startDate || null,
+      p_discount: discount,
+      p_amount_paid: amountPaid,
+      p_payment_method: validated.paymentMethod,
+      p_payment_date: null, // Let the RPC resolve IST today on the first attempt only.
+      p_notes: renewalNote,
+      p_idempotency_key: validated.paymentIdempotencyKey,
+    });
 
-      if (!payErr && payment) {
-        paymentId = payment.id;
-      }
+    if (rpcErr) {
+      return { success: false, error: `Failed to renew membership: ${rpcErr.message}` };
     }
+
+    if (!rpcRaw || typeof rpcRaw !== "object") {
+      return {
+        success: false,
+        error: "Membership renewal service returned an unexpected response.",
+      };
+    }
+
+    const rpcObj = rpcRaw as {
+      success?: boolean;
+      error?: string;
+      is_duplicate?: boolean;
+      membership_id?: string | null;
+      payment_id?: string | null;
+      payment_date?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
+      agreed_fee?: number | null;
+      plan_name?: string | null;
+      stacked?: boolean | null;
+    };
+
+    if (
+      rpcObj.success !== true ||
+      typeof rpcObj.membership_id !== "string" ||
+      !rpcObj.membership_id
+    ) {
+      return {
+        success: false,
+        error: rpcObj.error || "Failed to renew membership.",
+      };
+    }
+
+    revalidateGymWorkflowPaths(context.gymId, validated.memberId);
 
     return JSON.parse(
       JSON.stringify({
         success: true,
-        membershipId: newMembership.id,
-        paymentId: paymentId || null,
-        startDate: startDateStr,
-        endDate: endDateStr,
-        planName: plan.name,
-        stacked: Boolean(currentActiveMembership && currentActiveMembership.end_date >= todayIST),
+        isDuplicate: Boolean(rpcObj.is_duplicate),
+        membershipId: rpcObj.membership_id,
+        paymentId: rpcObj.payment_id || null,
+        paymentDate: rpcObj.payment_date || null,
+        startDate: rpcObj.start_date || null,
+        endDate: rpcObj.end_date || null,
+        agreedFee:
+          rpcObj.agreed_fee !== undefined && rpcObj.agreed_fee !== null
+            ? Number(rpcObj.agreed_fee)
+            : agreedFee,
+        planName: rpcObj.plan_name || plan.name,
+        stacked: Boolean(rpcObj.stacked),
       })
     );
   } catch (err: unknown) {
@@ -452,15 +658,32 @@ export async function renewMembershipAction(input: RenewMembershipInput) {
   }
 }
 
+// ============================================================================
+// Decision 04 / Batch QM-01: Quick Member Migration Actions
+// ============================================================================
+
 export type ImportRowStatus = "VALID" | "ALREADY_EXISTS" | "INVALID";
 
 export interface PreviewImportRow {
   rowIndex: number;
-  raw: Record<string, unknown>;
+  sourceRowNumber: number;
+  rowId: string;
+  raw: Record<MigrationFieldKey, string>;
   parsed: {
     fullName: string;
     phone: string;
     email: string | null;
+    joiningDate: string | null;
+    planId: string | null;
+    planName: string | null;
+    matchedPlanPrice: number | null;
+    startDate: string | null;
+    endDate: string | null;
+    effectiveStatus: "active" | "expired" | "upcoming" | "unassigned";
+    agreedFee: number | null;
+    openingPaidAmount: number | null;
+    openingDueAmount: number | null;
+    isFinancialUnknown: boolean;
     notes: string | null;
   };
   status: ImportRowStatus;
@@ -469,106 +692,286 @@ export interface PreviewImportRow {
 
 export interface BulkImportPreviewResult {
   success: boolean;
+  requiresPlanCreation?: boolean;
   summary: {
     totalRows: number;
     validCount: number;
     alreadyExistsCount: number;
     invalidCount: number;
+    unmatchedPlanCount: number;
+    expiredCount: number;
+    upcomingCount: number;
+    unknownFinancialCount: number;
   };
   rows: PreviewImportRow[];
   canProceed: boolean;
   error?: string;
 }
 
+export interface BulkImportRowPayload {
+  rowId: string;
+  rowIndex: number;
+  sourceRowNumber: number;
+  raw: Record<MigrationFieldKey, string>;
+  full_name: string;
+  phone: string;
+  email: string | null;
+  notes: string | null;
+  joining_date: string | null;
+  plan_id: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  agreed_fee: number | null;
+  opening_paid_amount: number | null;
+  opening_due_amount: number | null;
+}
+
+export interface BulkImportRowExecutionOutcome {
+  rowIndex: number;
+  sourceRowNumber: number;
+  rowId: string;
+  status: "imported" | "already_imported" | "skipped" | "failed";
+  memberId?: string;
+  reason?: string;
+  code?: string;
+  raw: Record<MigrationFieldKey, string>;
+}
+
 export interface BulkImportExecutionResult {
   success: boolean;
   importedCount: number;
+  alreadyImportedCount: number;
   skippedCount: number;
   failedCount: number;
+  durationMs: number;
+  payloadBytes?: number;
+  rowResults: BulkImportRowExecutionOutcome[];
+  failedRows: Array<{
+    rowIndex: number;
+    sourceRowNumber: number;
+    rowId: string;
+    phone: string;
+    reason: string;
+    raw: Record<MigrationFieldKey, string>;
+  }>;
   errors?: Array<{ row: number; phone: string; error: string }>;
   error?: string;
+}
+
+function emptyPreviewSummary(): BulkImportPreviewResult["summary"] {
+  return {
+    totalRows: 0,
+    validCount: 0,
+    alreadyExistsCount: 0,
+    invalidCount: 0,
+    unmatchedPlanCount: 0,
+    expiredCount: 0,
+    upcomingCount: 0,
+    unknownFinancialCount: 0,
+  };
+}
+
+function normalizeIncomingPreviewInput(
+  input: unknown,
+  fallbackIndex: number
+): ParsedMigrationRowInput {
+  if (
+    input &&
+    typeof input === "object" &&
+    "raw" in input &&
+    "rowId" in input &&
+    typeof (input as { raw: unknown }).raw === "object" &&
+    (input as { raw: unknown }).raw !== null
+  ) {
+    const typed = input as ParsedMigrationRowInput;
+    return {
+      rowId:
+        typeof typed.rowId === "string" && typed.rowId.trim()
+          ? typed.rowId.trim()
+          : crypto.randomUUID(),
+      sourceRowNumber: Number(typed.sourceRowNumber) || fallbackIndex + 2,
+      raw: {
+        full_name: String(typed.raw.full_name ?? "").trim(),
+        phone: String(typed.raw.phone ?? "").trim(),
+        email: String(typed.raw.email ?? "").trim(),
+        joining_date: String(typed.raw.joining_date ?? "").trim(),
+        plan_name: String(typed.raw.plan_name ?? "").trim(),
+        start_date: String(typed.raw.start_date ?? "").trim(),
+        expiry_date: String(typed.raw.expiry_date ?? "").trim(),
+        agreed_fee: String(typed.raw.agreed_fee ?? "").trim(),
+        opening_paid_amount: String(typed.raw.opening_paid_amount ?? "").trim(),
+        opening_due_amount: String(typed.raw.opening_due_amount ?? "").trim(),
+        notes: String(typed.raw.notes ?? "").trim(),
+      },
+      dateErrors: typed.dateErrors,
+      amountErrors: typed.amountErrors,
+    };
+  }
+
+  // Fallback mapping for generic keyed records (e.g., direct server tests)
+  const rawRecord =
+    input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const mapped: Record<MigrationFieldKey, string> = {
+    full_name: "",
+    phone: "",
+    email: "",
+    joining_date: "",
+    plan_name: "",
+    start_date: "",
+    expiry_date: "",
+    agreed_fee: "",
+    opening_paid_amount: "",
+    opening_due_amount: "",
+    notes: "",
+  };
+
+  for (const [k, v] of Object.entries(rawRecord)) {
+    const field = resolveMigrationHeaderField(k);
+    if (!field) continue;
+    if (v === null || v === undefined) continue;
+    if (typeof v === "number" && field === "phone") {
+      mapped[field] = Number.isFinite(v) ? String(v) : "";
+    } else if (!mapped[field]) {
+      mapped[field] = String(v).trim();
+    }
+  }
+
+  return {
+    rowId: crypto.randomUUID(),
+    sourceRowNumber: fallbackIndex + 2,
+    raw: mapped,
+  };
+}
+
+function formatPlanLookupKey(planName: string): string {
+  return planName.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 export async function previewBulkImportMembersAction(
   gymId: string,
   branchId: string,
-  rawRows: Array<Record<string, unknown>>
+  rawRows: Array<ParsedMigrationRowInput | Record<string, unknown>>
 ): Promise<BulkImportPreviewResult> {
   try {
     if (!gymId || !branchId) {
       return {
         success: false,
-        summary: { totalRows: 0, validCount: 0, alreadyExistsCount: 0, invalidCount: 0 },
+        summary: emptyPreviewSummary(),
         rows: [],
         canProceed: false,
-        error: "Gym ID and Branch ID are required",
+        error: "Gym ID and destination Branch ID are required.",
       };
     }
 
-    const context = await getAuthorizedActionContext({
-      gymId,
-      capability: "members:manage",
-      targetBranchId: branchId,
-    });
+    const context = await getAuthorizedActionContext({ gymId });
+    assertQuickMigrationBranchAccess(context, branchId);
 
-    if (!Array.isArray(rawRows)) {
+    if (!Array.isArray(rawRows) || rawRows.length === 0) {
       return {
         success: false,
-        summary: { totalRows: 0, validCount: 0, alreadyExistsCount: 0, invalidCount: 0 },
+        summary: emptyPreviewSummary(),
         rows: [],
         canProceed: false,
-        error: "Invalid input: rawRows must be an array",
+        error: "Upload a spreadsheet with at least one member record.",
       };
     }
 
-    if (rawRows.length > 500) {
+    if (rawRows.length > MAX_IMPORT_ROWS) {
       return {
         success: false,
-        summary: { totalRows: rawRows.length, validCount: 0, alreadyExistsCount: 0, invalidCount: rawRows.length },
+        summary: {
+          ...emptyPreviewSummary(),
+          totalRows: rawRows.length,
+          invalidCount: rawRows.length,
+        },
         rows: [],
         canProceed: false,
-        error: "Maximum batch limit is 500 rows per import.",
+        error: `Maximum batch limit is ${MAX_IMPORT_ROWS} rows per import.`,
       };
     }
 
+    const supabase = await createClient();
+
+    // 1. Verify active destination branch and fetch active membership plans
+    const [{ data: branchRow, error: branchErr }, { data: plansData, error: plansErr }] =
+      await Promise.all([
+        supabase
+          .from("branches")
+          .select("id, name, is_active")
+          .eq("id", branchId)
+          .eq("gym_id", context.gymId)
+          .eq("is_active", true)
+          .maybeSingle(),
+        supabase
+          .from("membership_plans")
+          .select("id, name, price, duration_days, is_active")
+          .eq("branch_id", branchId)
+          .eq("is_active", true),
+      ]);
+
+    if (branchErr || !branchRow) {
+      return {
+        success: false,
+        summary: emptyPreviewSummary(),
+        rows: [],
+        canProceed: false,
+        error: branchErr?.message || "Destination branch is inactive or not permitted.",
+      };
+    }
+
+    if (plansErr) {
+      return {
+        success: false,
+        summary: emptyPreviewSummary(),
+        rows: [],
+        canProceed: false,
+        error: `Failed to verify destination branch membership plans: ${plansErr.message}`,
+      };
+    }
+
+    const activePlans = plansData || [];
+    if (activePlans.length === 0) {
+      return {
+        success: false,
+        requiresPlanCreation: true,
+        summary: emptyPreviewSummary(),
+        rows: [],
+        canProceed: false,
+        error:
+          "Create at least one active membership plan for this branch before importing members.",
+      };
+    }
+
+    // Build case-insensitive trimmed plan dictionary and flag duplicate active names safely
+    const plansByKey = new Map<
+      string,
+      Array<{ id: string; name: string; price: number; duration_days: number }>
+    >();
+    for (const p of activePlans) {
+      const key = formatPlanLookupKey(p.name || "");
+      const arr = plansByKey.get(key) || [];
+      arr.push({
+        id: p.id,
+        name: p.name,
+        price: Number(p.price),
+        duration_days: Number(p.duration_days),
+      });
+      plansByKey.set(key, arr);
+    }
+
+    const todayIST = getTodayIST();
     const seenPhonesInFile = new Map<string, number>();
     const previewRows: PreviewImportRow[] = [];
     const validCandidatePhones: string[] = [];
 
     for (let i = 0; i < rawRows.length; i++) {
-      const row = rawRows[i] || {};
+      const normalizedInput = normalizeIncomingPreviewInput(rawRows[i], i);
+      const raw = normalizedInput.raw;
       const reasons: string[] = [];
 
-      // Flexible column key extraction
-      const rawFullName =
-        row["Full Name"] ??
-        row["fullName"] ??
-        row["full_name"] ??
-        row["Name"] ??
-        row["name"] ??
-        "";
-      const rawPhone =
-        row["Phone"] ??
-        row["phone"] ??
-        row["Mobile"] ??
-        row["mobile"] ??
-        row["Contact"] ??
-        "";
-      const rawEmail =
-        row["Email"] ??
-        row["email"] ??
-        row["Email Address"] ??
-        "";
-      const rawNotes =
-        row["Notes"] ??
-        row["notes"] ??
-        row["Note"] ??
-        row["note"] ??
-        "";
-
-      const fullName = typeof rawFullName === "string" ? rawFullName.trim() : String(rawFullName || "").trim();
-      const email = typeof rawEmail === "string" && rawEmail.trim() ? rawEmail.trim().toLowerCase() : null;
-      const notes = typeof rawNotes === "string" && rawNotes.trim() ? rawNotes.trim() : null;
+      const fullName = raw.full_name.trim();
+      const email = raw.email.trim() ? raw.email.trim().toLowerCase() : null;
+      const notes = raw.notes.trim() ? raw.notes.trim() : null;
 
       if (!fullName || fullName.length < 2) {
         reasons.push("Full Name must be at least 2 characters");
@@ -576,29 +979,188 @@ export async function previewBulkImportMembersAction(
         reasons.push("Full Name cannot exceed 100 characters");
       }
 
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        reasons.push("Invalid email address format");
+      if (email) {
+        if (email.length > 254) {
+          reasons.push("Email address cannot exceed 254 characters");
+        } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          reasons.push("Invalid email address format");
+        }
       }
 
       if (notes && notes.length > 500) {
         reasons.push("Notes cannot exceed 500 characters");
       }
 
-      const phoneRes = normalizeIndianPhone(rawPhone);
+      const phoneRes = normalizeIndianPhone(raw.phone);
       let normalizedPhone = "";
-
       if (!phoneRes.isValid) {
         reasons.push(phoneRes.error || "Invalid phone number format");
       } else {
         normalizedPhone = phoneRes.phone;
-        // Check intra-file duplicate
         if (seenPhonesInFile.has(normalizedPhone)) {
           const prevRow = seenPhonesInFile.get(normalizedPhone);
-          reasons.push(`Duplicate phone number within this import file (matches row ${prevRow})`);
+          reasons.push(
+            `Duplicate phone number within this import file (matches row ${prevRow})`
+          );
         } else {
           seenPhonesInFile.set(normalizedPhone, i + 1);
         }
       }
+
+      // Dates
+      let joiningDate: string | null = null;
+      if (normalizedInput.dateErrors?.joining_date) {
+        reasons.push(`Joining Date: ${normalizedInput.dateErrors.joining_date}`);
+      } else if (raw.joining_date) {
+        const jRes = parseStrictMigrationDate(raw.joining_date);
+        if (!jRes.valid) {
+          reasons.push(`Joining Date: ${jRes.error}`);
+        } else {
+          joiningDate = jRes.isoDate;
+          if (joiningDate && joiningDate > todayIST) {
+            reasons.push("Joining Date cannot be in the future");
+          }
+        }
+      }
+
+      let startDate: string | null = null;
+      if (normalizedInput.dateErrors?.start_date) {
+        reasons.push(`Start Date: ${normalizedInput.dateErrors.start_date}`);
+      } else if (raw.start_date) {
+        const sRes = parseStrictMigrationDate(raw.start_date);
+        if (!sRes.valid) {
+          reasons.push(`Start Date: ${sRes.error}`);
+        } else {
+          startDate = sRes.isoDate;
+        }
+      }
+
+      let endDate: string | null = null;
+      if (normalizedInput.dateErrors?.expiry_date) {
+        reasons.push(`Expiry Date: ${normalizedInput.dateErrors.expiry_date}`);
+      } else if (raw.expiry_date) {
+        const eRes = parseStrictMigrationDate(raw.expiry_date);
+        if (!eRes.valid) {
+          reasons.push(`Expiry Date: ${eRes.error}`);
+        } else {
+          endDate = eRes.isoDate;
+        }
+      }
+
+      // Financial amounts — preserve blank as null
+      let agreedFee: number | null = null;
+      if (normalizedInput.amountErrors?.agreed_fee) {
+        reasons.push(`Amount to Pay: ${normalizedInput.amountErrors.agreed_fee}`);
+      } else if (raw.agreed_fee) {
+        const feeRes = parseStrictMigrationMoney(raw.agreed_fee);
+        if (!feeRes.valid) {
+          reasons.push(`Amount to Pay: ${feeRes.error}`);
+        } else {
+          agreedFee = feeRes.amount;
+        }
+      }
+
+      let openingPaidAmount: number | null = null;
+      if (normalizedInput.amountErrors?.opening_paid_amount) {
+        reasons.push(`Previously Paid: ${normalizedInput.amountErrors.opening_paid_amount}`);
+      } else if (raw.opening_paid_amount) {
+        const paidRes = parseStrictMigrationMoney(raw.opening_paid_amount);
+        if (!paidRes.valid) {
+          reasons.push(`Previously Paid: ${paidRes.error}`);
+        } else {
+          openingPaidAmount = paidRes.amount;
+        }
+      }
+
+      let openingDueAmount: number | null = null;
+      if (normalizedInput.amountErrors?.opening_due_amount) {
+        reasons.push(`Pending Dues: ${normalizedInput.amountErrors.opening_due_amount}`);
+      } else if (raw.opening_due_amount) {
+        const dueRes = parseStrictMigrationMoney(raw.opening_due_amount);
+        if (!dueRes.valid) {
+          reasons.push(`Pending Dues: ${dueRes.error}`);
+        } else {
+          openingDueAmount = dueRes.amount;
+        }
+      }
+
+      // Reconcile opening amounts strictly matching quick_import_members_v1
+      if (agreedFee !== null && openingPaidAmount !== null && openingPaidAmount > agreedFee) {
+        reasons.push("Previously Paid cannot exceed Amount to Pay");
+      }
+      if (agreedFee !== null && openingDueAmount !== null && openingDueAmount > agreedFee) {
+        reasons.push("Pending Dues cannot exceed Amount to Pay");
+      }
+      if (
+        agreedFee !== null &&
+        openingPaidAmount !== null &&
+        openingDueAmount !== null &&
+        roundMoney(agreedFee) !== roundMoney(openingPaidAmount + openingDueAmount)
+      ) {
+        reasons.push(
+          `Opening amounts do not reconcile (Amount to Pay ₹${agreedFee} must equal Previously Paid ₹${openingPaidAmount} + Pending Dues ₹${openingDueAmount})`
+        );
+      }
+
+      // Plan matching & date prerequisites matching quick_import_members_v1
+      const rawPlanName = raw.plan_name.trim();
+      let planId: string | null = null;
+      let matchedPlanName: string | null = null;
+      let matchedPlanPrice: number | null = null;
+      let effectiveStatus: "active" | "expired" | "upcoming" | "unassigned" = "unassigned";
+
+      if (rawPlanName) {
+        const matches = plansByKey.get(formatPlanLookupKey(rawPlanName)) || [];
+        if (matches.length === 0) {
+          reasons.push(
+            `Membership Plan '${rawPlanName}' not found in destination branch active plans`
+          );
+        } else if (matches.length > 1) {
+          reasons.push(
+            `Multiple active plans match '${rawPlanName}' in this branch; ensure plan names are unique`
+          );
+        } else {
+          planId = matches[0].id;
+          matchedPlanName = matches[0].name;
+          matchedPlanPrice = matches[0].price;
+        }
+
+        if (!startDate && !normalizedInput.dateErrors?.start_date) {
+          reasons.push("Start Date is required when Membership Plan is provided");
+        }
+        if (!endDate && !normalizedInput.dateErrors?.expiry_date) {
+          reasons.push("Expiry Date is required when Membership Plan is provided");
+        }
+        if (startDate && endDate) {
+          if (endDate < startDate) {
+            reasons.push("Expiry Date cannot be earlier than Start Date");
+          } else {
+            effectiveStatus =
+              endDate < todayIST
+                ? "expired"
+                : startDate > todayIST
+                  ? "upcoming"
+                  : "active";
+          }
+        }
+      } else {
+        const hasMembershipDataWithoutPlan =
+          Boolean(raw.start_date) ||
+          Boolean(raw.expiry_date) ||
+          Boolean(raw.agreed_fee) ||
+          Boolean(raw.opening_paid_amount) ||
+          Boolean(raw.opening_due_amount);
+        if (hasMembershipDataWithoutPlan) {
+          reasons.push(
+            "Membership Plan is required when membership dates or fee amounts are entered"
+          );
+        }
+      }
+
+      const isFinancialUnknown =
+        Boolean(planId) &&
+        openingDueAmount === null &&
+        (agreedFee === null || openingPaidAmount === null);
 
       const status: ImportRowStatus = reasons.length > 0 ? "INVALID" : "VALID";
       if (status === "VALID") {
@@ -607,11 +1169,24 @@ export async function previewBulkImportMembersAction(
 
       previewRows.push({
         rowIndex: i + 1,
-        raw: row,
+        sourceRowNumber: normalizedInput.sourceRowNumber,
+        rowId: normalizedInput.rowId,
+        raw,
         parsed: {
           fullName,
           phone: normalizedPhone,
           email,
+          joiningDate,
+          planId,
+          planName: matchedPlanName || (rawPlanName || null),
+          matchedPlanPrice,
+          startDate,
+          endDate,
+          effectiveStatus,
+          agreedFee,
+          openingPaidAmount,
+          openingDueAmount,
+          isFinancialUnknown,
           notes,
         },
         status,
@@ -619,59 +1194,76 @@ export async function previewBulkImportMembersAction(
       });
     }
 
-    // 4. Batch Database Existence Check against Gym
+    // 2. Non-disclosing database duplicate check (never ignore dbErr, never expose sibling branch details)
     if (validCandidatePhones.length > 0) {
-      const supabase = await createClient();
-      const uniqueCandidatePhones = Array.from(new Set(validCandidatePhones));
-
+      const candidateSet = new Set(validCandidatePhones);
       const { data: existingMembers, error: dbErr } = await supabase
         .from("members")
-        .select("id, full_name, phone, branch_id, branches!inner(id, name, gym_id)")
-        .eq("branches.gym_id", context.gymId)
-        .in("phone", uniqueCandidatePhones);
+        .select("phone, branch_id, branches!inner(gym_id)")
+        .eq("branches.gym_id", context.gymId);
 
-      if (!dbErr && existingMembers && existingMembers.length > 0) {
-        const existingMap = new Map<string, { fullName: string; branchName: string }>();
-        for (const m of existingMembers) {
-          const branch = m.branches as unknown as { name?: string };
-          existingMap.set(m.phone, {
-            fullName: m.full_name,
-            branchName: branch?.name || "Main Branch",
-          });
+      if (dbErr) {
+        return {
+          success: false,
+          summary: emptyPreviewSummary(),
+          rows: [],
+          canProceed: false,
+          error: `Could not verify existing member phones: ${dbErr.message}`,
+        };
+      }
+
+      const existingBranchByPhone = new Map<string, string>();
+      for (const m of existingMembers || []) {
+        const norm = normalizeStoredPhoneDigits(m.phone);
+        if (candidateSet.has(norm)) {
+          existingBranchByPhone.set(norm, m.branch_id);
         }
+      }
 
-        for (const row of previewRows) {
-          if (row.status === "VALID" && existingMap.has(row.parsed.phone)) {
-            const existing = existingMap.get(row.parsed.phone)!;
-            row.status = "ALREADY_EXISTS";
-            row.reasons.push(
-              `Phone already registered to ${existing.fullName} in branch ${existing.branchName}`
-            );
-          }
+      for (const row of previewRows) {
+        if (row.status === "VALID" && existingBranchByPhone.has(row.parsed.phone)) {
+          const matchedBranchId = existingBranchByPhone.get(row.parsed.phone);
+          row.status = "ALREADY_EXISTS";
+          row.reasons.push(
+            matchedBranchId === branchId
+              ? "Member with this phone number already exists in this branch"
+              : "Possible duplicate in gym; review manually"
+          );
         }
       }
     }
 
-    const validCount = previewRows.filter((r) => r.status === "VALID").length;
-    const alreadyExistsCount = previewRows.filter((r) => r.status === "ALREADY_EXISTS").length;
-    const invalidCount = previewRows.filter((r) => r.status === "INVALID").length;
+    const validRows = previewRows.filter((r) => r.status === "VALID");
+    const alreadyExistsRows = previewRows.filter((r) => r.status === "ALREADY_EXISTS");
+    const invalidRows = previewRows.filter((r) => r.status === "INVALID");
+    const unmatchedPlanCount = invalidRows.filter((r) =>
+      r.reasons.some((msg) => msg.includes("Membership Plan"))
+    ).length;
 
-    return {
-      success: true,
-      summary: {
-        totalRows: previewRows.length,
-        validCount,
-        alreadyExistsCount,
-        invalidCount,
-      },
-      rows: previewRows,
-      canProceed: validCount > 0,
+    const summary = {
+      totalRows: previewRows.length,
+      validCount: validRows.length,
+      alreadyExistsCount: alreadyExistsRows.length,
+      invalidCount: invalidRows.length,
+      unmatchedPlanCount,
+      expiredCount: validRows.filter((r) => r.parsed.effectiveStatus === "expired").length,
+      upcomingCount: validRows.filter((r) => r.parsed.effectiveStatus === "upcoming").length,
+      unknownFinancialCount: validRows.filter((r) => r.parsed.isFinancialUnknown).length,
     };
+
+    return JSON.parse(
+      JSON.stringify({
+        success: true,
+        summary,
+        rows: previewRows,
+        canProceed: validRows.length > 0,
+      })
+    );
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to preview member import";
+    const message = err instanceof Error ? err.message : String(err);
     return {
       success: false,
-      summary: { totalRows: 0, validCount: 0, alreadyExistsCount: 0, invalidCount: 0 },
+      summary: emptyPreviewSummary(),
       rows: [],
       canProceed: false,
       error: message,
@@ -679,177 +1271,300 @@ export async function previewBulkImportMembersAction(
   }
 }
 
-export interface RowToImport {
-  fullName: string;
-  phone: string;
-  email?: string | null;
-  notes?: string | null;
-}
-
 export async function bulkImportMembersAction(
   gymId: string,
   branchId: string,
-  rowsToImport: RowToImport[]
+  rowsToImport: BulkImportRowPayload[]
 ): Promise<BulkImportExecutionResult> {
+  const startedAt = Date.now();
   try {
     if (!gymId || !branchId) {
       return {
         success: false,
         importedCount: 0,
+        alreadyImportedCount: 0,
         skippedCount: 0,
         failedCount: 0,
-        error: "Gym ID and Branch ID are required",
+        durationMs: Date.now() - startedAt,
+        rowResults: [],
+        failedRows: [],
+        error: "Gym ID and destination Branch ID are required.",
       };
     }
 
-    const context = await getAuthorizedActionContext({
-      gymId,
-      capability: "members:manage",
-      targetBranchId: branchId,
-    });
+    const context = await getAuthorizedActionContext({ gymId });
+    assertQuickMigrationBranchAccess(context, branchId);
 
     if (!Array.isArray(rowsToImport) || rowsToImport.length === 0) {
       return {
         success: false,
         importedCount: 0,
+        alreadyImportedCount: 0,
         skippedCount: 0,
         failedCount: 0,
-        error: "No rows provided for import",
+        durationMs: Date.now() - startedAt,
+        rowResults: [],
+        failedRows: [],
+        error: "No valid rows provided for import.",
       };
     }
 
-    if (rowsToImport.length > 500) {
+    if (rowsToImport.length > MAX_IMPORT_ROWS) {
       return {
         success: false,
         importedCount: 0,
+        alreadyImportedCount: 0,
         skippedCount: 0,
         failedCount: rowsToImport.length,
-        error: "Cannot import more than 500 rows at once",
+        durationMs: Date.now() - startedAt,
+        rowResults: [],
+        failedRows: [],
+        error: `Cannot import more than ${MAX_IMPORT_ROWS} rows at once.`,
       };
     }
 
-    // 1. Zero-Trust Server Re-validation
-    const seenPhonesInBatch = new Set<string>();
-    const sanitizedRows: Array<{
-      fullName: string;
-      phone: string;
-      email: string | null;
-      notes: string | null;
-    }> = [];
-
-    let skippedCount = 0;
-
-    for (const item of rowsToImport) {
-      const fullName = (item.fullName || "").trim();
-      const phoneRes = normalizeIndianPhone(item.phone);
-
-      if (!fullName || fullName.length < 2 || !phoneRes.isValid) {
-        skippedCount++;
-        continue;
-      }
-
-      if (seenPhonesInBatch.has(phoneRes.phone)) {
-        skippedCount++;
-        continue;
-      }
-      seenPhonesInBatch.add(phoneRes.phone);
-
-      const email = item.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.email.trim())
-        ? item.email.trim().toLowerCase()
-        : null;
-      const notes = item.notes && item.notes.trim() ? item.notes.trim().slice(0, 500) : null;
-
-      sanitizedRows.push({
-        fullName: fullName.slice(0, 100),
-        phone: phoneRes.phone,
-        email,
-        notes,
-      });
-    }
-
-    if (sanitizedRows.length === 0) {
-      return {
-        success: true,
-        importedCount: 0,
-        skippedCount,
-        failedCount: 0,
-      };
-    }
-
-    // 2. Concurrency Check: Filter out phones already in DB to prevent duplicates
     const supabase = await createClient();
-    const candidatePhones = sanitizedRows.map((r) => r.phone);
 
-    const { data: existingMembers } = await supabase
-      .from("members")
-      .select("phone, branches!inner(gym_id)")
-      .eq("branches.gym_id", context.gymId)
-      .in("phone", candidatePhones);
+    // Ensure destination branch has an active plan before RPC call
+    const { data: branchPlans, error: planErr } = await supabase
+      .from("membership_plans")
+      .select("id")
+      .eq("branch_id", branchId)
+      .eq("is_active", true)
+      .limit(1);
 
-    const existingSet = new Set((existingMembers || []).map((m) => m.phone));
-    const recordsToInsert = sanitizedRows
-      .filter((r) => !existingSet.has(r.phone))
-      .map((r) => ({
-        gym_id: context.gymId,
-        branch_id: branchId,
-        full_name: r.fullName,
-        phone: r.phone,
-        email: r.email,
-        notes: r.notes,
-        status: "active" as const,
-      }));
-
-    skippedCount += sanitizedRows.length - recordsToInsert.length;
-
-    if (recordsToInsert.length === 0) {
+    if (planErr) {
       return {
-        success: true,
+        success: false,
         importedCount: 0,
-        skippedCount,
-        failedCount: 0,
+        alreadyImportedCount: 0,
+        skippedCount: 0,
+        failedCount: rowsToImport.length,
+        durationMs: Date.now() - startedAt,
+        rowResults: [],
+        failedRows: [],
+        error: `Could not verify destination branch plans: ${planErr.message}`,
       };
     }
 
-    // 3. Batch Insertion in chunks of 100
-    // Invariant: Writes strictly to 'members' table only.
+    if (!branchPlans || branchPlans.length === 0) {
+      return {
+        success: false,
+        importedCount: 0,
+        alreadyImportedCount: 0,
+        skippedCount: 0,
+        failedCount: rowsToImport.length,
+        durationMs: Date.now() - startedAt,
+        rowResults: [],
+        failedRows: [],
+        error: "Create an active membership plan for this branch first.",
+      };
+    }
+
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    const canonicalInputRows = rowsToImport.map((item, idx) => {
+      const stableRowId =
+        typeof item.rowId === "string" && uuidRegex.test(item.rowId.trim())
+          ? item.rowId.trim()
+          : crypto.randomUUID();
+      const phoneRes = normalizeIndianPhone(item.phone);
+      return {
+        original: item,
+        rpcPayload: {
+          row_id: stableRowId,
+          full_name: String(item.full_name || "").trim(),
+          phone: phoneRes.isValid ? phoneRes.phone : String(item.phone || "").trim(),
+          email: item.email ? item.email.trim().toLowerCase() : null,
+          notes: item.notes ? item.notes.trim() : null,
+          joining_date: item.joining_date || null,
+          plan_id: item.plan_id || null,
+          start_date: item.start_date || null,
+          end_date: item.end_date || null,
+          agreed_fee:
+            item.agreed_fee !== null && item.agreed_fee !== undefined
+              ? String(item.agreed_fee)
+              : null,
+          opening_paid_amount:
+            item.opening_paid_amount !== null && item.opening_paid_amount !== undefined
+              ? String(item.opening_paid_amount)
+              : null,
+          opening_due_amount:
+            item.opening_due_amount !== null && item.opening_due_amount !== undefined
+              ? String(item.opening_due_amount)
+              : null,
+        },
+        fallbackIndex: idx + 1,
+      };
+    });
+
+    const rpcRows = canonicalInputRows.map((entry) => entry.rpcPayload);
+    const payloadBytes = new TextEncoder().encode(JSON.stringify(rpcRows)).byteLength;
+    if (payloadBytes > MAX_IMPORT_JSON_BYTES) {
+      return {
+        success: false,
+        importedCount: 0,
+        alreadyImportedCount: 0,
+        skippedCount: 0,
+        failedCount: rowsToImport.length,
+        durationMs: Date.now() - startedAt,
+        payloadBytes,
+        rowResults: [],
+        failedRows: [],
+        error: "Serialized import payload exceeds the 950 KB safety limit. Split the file into smaller batches.",
+      };
+    }
+
+    const { data: rpcData, error: rpcError } = await supabase.rpc(
+      "quick_import_members_v1",
+      {
+        p_gym_id: context.gymId,
+        p_branch_id: branchId,
+        p_rows: rpcRows,
+      }
+    );
+
+    if (rpcError) {
+      return {
+        success: false,
+        importedCount: 0,
+        alreadyImportedCount: 0,
+        skippedCount: 0,
+        failedCount: rowsToImport.length,
+        durationMs: Date.now() - startedAt,
+        payloadBytes,
+        rowResults: [],
+        failedRows: [],
+        error: rpcError.message || "Quick migration database RPC failed.",
+      };
+    }
+
+    const outcomesRaw = Array.isArray(rpcData)
+      ? (rpcData as Array<{
+          row_index?: number;
+          row_id?: string;
+          status?: string;
+          member_id?: string;
+          reason?: string;
+          code?: string;
+        }>)
+      : [];
+
     let importedCount = 0;
+    let alreadyImportedCount = 0;
+    let skippedCount = 0;
     let failedCount = 0;
 
-    for (let i = 0; i < recordsToInsert.length; i += 100) {
-      const chunk = recordsToInsert.slice(i, i + 100);
-      const { error: insertErr } = await supabase.from("members").insert(chunk);
+    const rowResults: BulkImportRowExecutionOutcome[] = [];
+    const failedRows: BulkImportExecutionResult["failedRows"] = [];
+    const errors: Array<{ row: number; phone: string; error: string }> = [];
 
-      if (insertErr) {
-        // If PostgreSQL error 23505 (unique_violation) occurs concurrently, retry per-row to save valid ones
-        if (insertErr.code === "23505") {
-          for (const singleRecord of chunk) {
-            const { error: singleErr } = await supabase.from("members").insert(singleRecord);
-            if (!singleErr) {
-              importedCount++;
-            } else {
-              failedCount++;
-            }
-          }
-        } else {
-          return {
-            success: false,
-            importedCount,
-            skippedCount,
-            failedCount: failedCount + chunk.length,
-            error: `Database insertion error: ${insertErr.message}`,
-          };
-        }
+    for (const outcome of outcomesRaw) {
+      const oneBasedIdx = Number(outcome.row_index) || 0;
+      const sourceItem =
+        oneBasedIdx >= 1 && oneBasedIdx <= canonicalInputRows.length
+          ? canonicalInputRows[oneBasedIdx - 1]
+          : null;
+
+      const rowId =
+        outcome.row_id ||
+        sourceItem?.rpcPayload.row_id ||
+        crypto.randomUUID();
+      const rowIndex = sourceItem?.original.rowIndex ?? oneBasedIdx;
+      const sourceRowNumber =
+        sourceItem?.original.sourceRowNumber ?? oneBasedIdx + 1;
+      const raw =
+        sourceItem?.original.raw || {
+          full_name: sourceItem?.rpcPayload.full_name || "",
+          phone: sourceItem?.rpcPayload.phone || "",
+          email: sourceItem?.rpcPayload.email || "",
+          joining_date: sourceItem?.rpcPayload.joining_date || "",
+          plan_name: "",
+          start_date: sourceItem?.rpcPayload.start_date || "",
+          expiry_date: sourceItem?.rpcPayload.end_date || "",
+          agreed_fee: sourceItem?.rpcPayload.agreed_fee || "",
+          opening_paid_amount: sourceItem?.rpcPayload.opening_paid_amount || "",
+          opening_due_amount: sourceItem?.rpcPayload.opening_due_amount || "",
+          notes: sourceItem?.rpcPayload.notes || "",
+        };
+
+      const st = outcome.status;
+      if (st === "imported") {
+        importedCount++;
+        rowResults.push({
+          rowIndex,
+          sourceRowNumber,
+          rowId,
+          status: "imported",
+          memberId: outcome.member_id,
+          raw,
+        });
+      } else if (st === "already_imported") {
+        alreadyImportedCount++;
+        rowResults.push({
+          rowIndex,
+          sourceRowNumber,
+          rowId,
+          status: "already_imported",
+          memberId: outcome.member_id,
+          reason: "Already imported in previous attempt",
+          raw,
+        });
+      } else if (st === "skipped") {
+        skippedCount++;
+        rowResults.push({
+          rowIndex,
+          sourceRowNumber,
+          rowId,
+          status: "skipped",
+          reason: outcome.reason || "Skipped during import",
+          raw,
+        });
       } else {
-        importedCount += chunk.length;
+        failedCount++;
+        const reason = outcome.reason || "Row could not be imported";
+        rowResults.push({
+          rowIndex,
+          sourceRowNumber,
+          rowId,
+          status: "failed",
+          reason,
+          code: outcome.code,
+          raw,
+        });
+        failedRows.push({
+          rowIndex,
+          sourceRowNumber,
+          rowId,
+          phone: raw.phone || sourceItem?.rpcPayload.phone || "",
+          reason,
+          raw,
+        });
+        errors.push({
+          row: sourceRowNumber,
+          phone: raw.phone || sourceItem?.rpcPayload.phone || "",
+          error: reason,
+        });
       }
+    }
+
+    if (importedCount > 0) {
+      revalidateGymWorkflowPaths(context.gymId);
     }
 
     return JSON.parse(
       JSON.stringify({
         success: true,
         importedCount,
+        alreadyImportedCount,
         skippedCount,
         failedCount,
+        durationMs: Date.now() - startedAt,
+        payloadBytes,
+        rowResults,
+        failedRows,
+        ...(errors.length > 0 ? { errors } : {}),
       })
     );
   } catch (err: unknown) {
@@ -858,8 +1573,12 @@ export async function bulkImportMembersAction(
       JSON.stringify({
         success: false,
         importedCount: 0,
+        alreadyImportedCount: 0,
         skippedCount: 0,
-        failedCount: rowsToImport.length,
+        failedCount: Array.isArray(rowsToImport) ? rowsToImport.length : 0,
+        durationMs: Date.now() - startedAt,
+        rowResults: [],
+        failedRows: [],
         error: message,
       })
     );

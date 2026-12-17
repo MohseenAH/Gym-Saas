@@ -1,23 +1,61 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedUser } from "@/lib/supabase/server";
 import { Bell, Flame, AlertTriangle, Info, Calendar } from "lucide-react";
+import { formatDate } from "@/lib/utils";
+import { isNoticeExpired } from "@/lib/validations/notices";
 
 interface NoticesPageProps {
   params: Promise<{ gymId: string }>;
 }
 
+function getCurrentTimeSnapshot() {
+  const now = new Date();
+  return { nowMs: now.getTime(), nowIso: now.toISOString() };
+}
+
 export default async function MemberNoticesPage({ params }: NoticesPageProps) {
   const { gymId } = await params;
-  const supabase = await createClient();
+  const [user, supabase] = await Promise.all([getCachedUser(), createClient()]);
 
-  // Fetch notices for gym (and specific branch or gym-wide)
+  if (!user) {
+    return (
+      <div className="p-8 text-center text-xs text-muted-foreground font-medium">
+        Please sign in to view gym notices.
+      </div>
+    );
+  }
+
+  const { data: member } = await supabase
+    .from("members")
+    .select("id, branch_id, branches!inner(gym_id, name)")
+    .eq("user_id", user.id)
+    .eq("status", "active")
+    .eq("branches.gym_id", gymId)
+    .maybeSingle();
+
+  if (!member) {
+    return (
+      <div className="p-8 text-center text-xs text-muted-foreground font-medium">
+        Member notice board is unavailable for this workspace.
+      </div>
+    );
+  }
+
+  const { nowMs, nowIso } = getCurrentTimeSnapshot();
+
   const { data: notices } = await supabase
     .from("notices")
-    .select("id, title, content, priority, published_at, expires_at")
+    .select("id, branch_id, title, content, priority, published_at, expires_at, branches(name)")
     .eq("gym_id", gymId)
     .eq("is_active", true)
+    .lte("published_at", nowIso)
+    .or(`branch_id.is.null,branch_id.eq.${member.branch_id}`)
     .order("published_at", { ascending: false });
 
-  const allNotices = notices || [];
+  const allNotices = (notices || []).filter((n) => {
+    const branchMatch = !n.branch_id || n.branch_id === member.branch_id;
+    const publishedMatch = new Date(n.published_at).getTime() <= nowMs;
+    return branchMatch && publishedMatch && !isNoticeExpired(n.expires_at, nowMs);
+  });
 
   return (
     <div className="space-y-6">
@@ -43,26 +81,27 @@ export default async function MemberNoticesPage({ params }: NoticesPageProps) {
           allNotices.map((n) => {
             const isUrgent = n.priority === "urgent";
             const isImportant = n.priority === "important";
+            const branchRel = n.branches as unknown as { name?: string } | null;
 
             return (
               <div
                 key={n.id}
                 className={`bg-card p-5 rounded-3xl border shadow-xs transition-all ${
                   isUrgent
-                    ? "border-rose-500/30 bg-rose-500/5 dark:bg-rose-500/10"
+                    ? "border-destructive-border bg-destructive-bg"
                     : isImportant
-                    ? "border-amber-500/30 bg-amber-500/5 dark:bg-amber-500/10"
-                    : "border-border"
+                      ? "border-warning-border bg-warning-bg"
+                      : "border-border"
                 }`}
               >
                 <div className="flex items-start gap-3.5">
                   <div
-                    className={`p-2.5 rounded-2xl shrink-0 mt-0.5 ${
+                    className={`p-2.5 rounded-2xl shrink-0 mt-0.5 border ${
                       isUrgent
-                        ? "bg-rose-500/15 text-rose-500"
+                        ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
                         : isImportant
-                        ? "bg-amber-500/15 text-amber-500"
-                        : "bg-primary/10 text-primary"
+                          ? "bg-warning-bg text-warning-foreground border-warning-border"
+                          : "bg-accent text-accent-foreground border-border"
                     }`}
                   >
                     {isUrgent ? (
@@ -74,35 +113,37 @@ export default async function MemberNoticesPage({ params }: NoticesPageProps) {
                     )}
                   </div>
 
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-base font-bold text-foreground">{n.title}</h3>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
                           isUrgent
-                            ? "bg-rose-500/15 text-rose-500 border border-rose-500/20"
+                            ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
                             : isImportant
-                            ? "bg-amber-500/15 text-amber-500 border border-amber-500/20"
-                            : "bg-muted text-muted-foreground border border-border"
+                              ? "bg-warning-bg text-warning-foreground border-warning-border"
+                              : "bg-muted text-muted-foreground border-border"
                         }`}
                       >
                         {n.priority}
                       </span>
+                      <span className="px-2.5 py-0.5 bg-muted text-muted-foreground border border-border rounded-full text-[10px] font-semibold">
+                        {branchRel?.name || "All Branches"}
+                      </span>
                     </div>
 
-                    <p className="text-xs text-muted-foreground mt-2 leading-relaxed whitespace-pre-line">
+                    <p className="text-xs text-muted-foreground mt-2 leading-relaxed whitespace-pre-line break-words">
                       {n.content}
                     </p>
 
-                    <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-3">
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground mt-3">
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3 h-3" />
-                        {new Date(n.published_at).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
+                        Posted {formatDate(n.published_at)}
                       </span>
+                      {n.expires_at && (
+                        <span>Valid until {formatDate(n.expires_at)}</span>
+                      )}
                     </div>
                   </div>
                 </div>

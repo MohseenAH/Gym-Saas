@@ -1,0 +1,33 @@
+"use client";
+import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { recordPaymentAction, submitMemberUpiPaymentAction } from "@/lib/actions/payments";
+import { createExpenseAction } from "@/lib/actions/expenses";
+import { staffCheckInAction } from "@/lib/actions/attendance";
+import { bulkAssignMembershipsAction } from "@/lib/actions/memberships";
+import { createMemberInvitationAction, acceptMemberClaimAction } from "@/lib/actions/invitations";
+
+export default function Control({server}: {server: boolean}) {
+  const [valid, setValid] = useState(false);
+  const [result, setResult] = useState("");
+  useEffect(() => {
+    const client = createClient();
+    const key = Reflect.get(client, "supabaseKey");
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)).then(hash =>
+      setValid(server && Reflect.get(client, "supabaseUrl") === "STAGING_ORIGIN" &&
+        Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("") === "STAGING_HASH"));
+  }, [server]);
+  if (!valid) return <p>Checking clients</p>;
+  return <><p>Both clients verified</p>
+    <form onSubmit={async e => {
+      e.preventDefault();
+      const { action, args } = JSON.parse(String(new FormData(e.currentTarget).get("request")));
+      const actions = { payment: recordPaymentAction, expense: createExpenseAction,
+        attendance: staffCheckInAction, bulk: bulkAssignMembershipsAction, claim: acceptMemberClaimAction,
+        invite: createMemberInvitationAction, upi: submitMemberUpiPaymentAction };
+      setResult(JSON.stringify(await actions[action as keyof typeof actions](args)));
+    }}>
+      <textarea name="request" aria-label="Action request" />
+      <button>Submit action</button>
+    </form><output>{result}</output></>;
+}

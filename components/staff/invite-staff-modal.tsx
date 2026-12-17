@@ -338,7 +338,7 @@ function InviteStaffModalInner({
               </label>
             </div>
             <div className="relative">
-              <WhatsAppIcon className="w-4 h-4 text-[#25D366] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <WhatsAppIcon className="w-4 h-4 text-success-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="invite-staff-whatsapp"
                 type="tel"
@@ -504,7 +504,7 @@ function InviteStaffModalInner({
               href={generatedLinks.whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold text-sm shadow-xs transition-colors"
+              className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm shadow-xs transition-colors"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Send via WhatsApp</span>

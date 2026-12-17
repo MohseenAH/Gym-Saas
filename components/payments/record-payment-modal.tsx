@@ -37,6 +37,13 @@ interface RecordPaymentModalProps {
   branches: { id: string; name: string }[];
   members: RecordPaymentMemberOption[];
   renderTrigger?: (open: () => void) => React.ReactNode;
+  controlledOpen?: boolean;
+  onControlledClose?: () => void;
+  hideTrigger?: boolean;
+  initialMemberId?: string;
+  initialMembershipId?: string | null;
+  initialAmount?: string;
+  onSuccess?: (result: { memberId: string; amount: number }) => void;
 }
 
 type PaymentMethodValue =
@@ -67,24 +74,45 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export function RecordPaymentModal({
+export function RecordPaymentModal(props: RecordPaymentModalProps) {
+  const instanceKey =
+    props.controlledOpen !== undefined
+      ? `${props.initialMemberId || "none"}-${props.initialMembershipId || "none"}-${props.initialAmount || ""}-${props.controlledOpen}`
+      : "uncontrolled";
+  return <RecordPaymentModalInner key={instanceKey} {...props} />;
+}
+
+function RecordPaymentModalInner({
   gymId,
   branches,
   members,
   renderTrigger,
+  controlledOpen,
+  onControlledClose,
+  hideTrigger = false,
+  initialMemberId,
+  initialMembershipId = null,
+  initialAmount = "",
+  onSuccess,
 }: RecordPaymentModalProps) {
   const router = useRouter();
-  const [isOpen, setIsOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = isControlled ? controlledOpen : internalOpen;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waReceiptUrl, setWaReceiptUrl] = useState<string | null>(null);
 
-  const [memberId, setMemberId] = useState(members[0]?.id || "");
+  const [memberId, setMemberId] = useState(
+    initialMemberId || members[0]?.id || ""
+  );
   const [memberQuery, setMemberQuery] = useState("");
   const [memberDropdownOpen, setMemberDropdownOpen] = useState(false);
   const memberPickerRef = useRef<HTMLDivElement>(null);
+  const paymentIdemKeyRef = useRef<string | null>(null);
+  const paymentIdemDraftRef = useRef<string | null>(null);
 
-  const [amount, setAmount] = useState<string>("");
+  const [amount, setAmount] = useState<string>(initialAmount);
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethodValue>("cash");
   const [paymentDate, setPaymentDate] = useState<string>(getTodayIST());
@@ -150,6 +178,8 @@ export function RecordPaymentModal({
   }, [memberDropdownOpen]);
 
   function handleOpen() {
+    paymentIdemKeyRef.current = null;
+    paymentIdemDraftRef.current = null;
     setError(null);
     setWaReceiptUrl(null);
     setMemberQuery("");
@@ -157,12 +187,20 @@ export function RecordPaymentModal({
     if (!memberId && members[0]?.id) {
       setMemberId(members[0].id);
     }
-    setIsOpen(true);
+    if (!isControlled) {
+      setInternalOpen(true);
+    }
   }
 
   function handleClose() {
     if (loading) return;
-    setIsOpen(false);
+    paymentIdemKeyRef.current = null;
+    paymentIdemDraftRef.current = null;
+    if (isControlled) {
+      onControlledClose?.();
+    } else {
+      setInternalOpen(false);
+    }
     setWaReceiptUrl(null);
     setMemberDropdownOpen(false);
     setMemberQuery("");
@@ -193,6 +231,20 @@ export function RecordPaymentModal({
       return;
     }
 
+    const scopedMembershipId =
+      initialMembershipId && memberId === initialMemberId
+        ? initialMembershipId
+        : null;
+
+    const draftSignature = `${memberId}|${scopedMembershipId || ""}|${numAmount}|${paymentMethod}|${paymentDate}|${notes.trim()}`;
+    if (!paymentIdemKeyRef.current || paymentIdemDraftRef.current !== draftSignature) {
+      paymentIdemKeyRef.current =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `pay-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      paymentIdemDraftRef.current = draftSignature;
+    }
+
     setLoading(true);
 
     let res;
@@ -201,11 +253,13 @@ export function RecordPaymentModal({
         gymId,
         branchId,
         memberId,
+        membershipId: scopedMembershipId,
         amount: numAmount,
         paymentMethod,
         paymentDate,
         notes: notes || null,
         paymentStatus: "paid",
+        idempotencyKey: paymentIdemKeyRef.current,
       });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to record payment");
@@ -219,12 +273,19 @@ export function RecordPaymentModal({
       return;
     }
 
+    paymentIdemKeyRef.current = null;
+    paymentIdemDraftRef.current = null;
     setLoading(false);
+    onSuccess?.({ memberId, amount: numAmount });
 
     if (res.receiptUrl) {
       setWaReceiptUrl(res.receiptUrl);
     } else {
-      setIsOpen(false);
+      if (isControlled) {
+        onControlledClose?.();
+      } else {
+        setInternalOpen(false);
+      }
       setAmount("");
       setNotes("");
       setTimeout(() => {
@@ -323,7 +384,7 @@ export function RecordPaymentModal({
                       href={waReceiptUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="h-11 flex items-center justify-center gap-2 w-full px-4 bg-[#25D366] hover:bg-[#20bd5a] text-white rounded-xl text-sm font-bold transition-all shadow-xs cursor-pointer"
+                      className="h-11 flex items-center justify-center gap-2 w-full px-4 bg-[#15803D] hover:bg-[#166534] text-white rounded-xl text-sm font-bold transition-all shadow-xs cursor-pointer"
                     >
                       <WhatsAppIcon className="w-4 h-4 shrink-0" />
                       Send Receipt via WhatsApp
@@ -661,18 +722,19 @@ export function RecordPaymentModal({
 
   return (
     <>
-      {renderTrigger ? (
-        renderTrigger(handleOpen)
-      ) : (
-        <button
-          type="button"
-          onClick={handleOpen}
-          className="h-10 sm:h-11 flex items-center justify-center gap-2 px-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-sm font-bold shadow-xs transition-all active:scale-[0.98] w-full sm:w-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Record Payment
-        </button>
-      )}
+      {!hideTrigger &&
+        (renderTrigger ? (
+          renderTrigger(handleOpen)
+        ) : (
+          <button
+            type="button"
+            onClick={handleOpen}
+            className="h-10 sm:h-11 flex items-center justify-center gap-2 px-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-sm font-bold shadow-xs transition-all active:scale-[0.98] w-full sm:w-auto cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Record Payment
+          </button>
+        ))}
       {modalContent}
     </>
   );

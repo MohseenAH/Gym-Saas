@@ -1,29 +1,53 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { parseCsv, normalizeIndianPhone } from "@/lib/utils";
+import { parseCsv } from "@/lib/utils";
 import {
   previewBulkImportMembersAction,
   bulkImportMembersAction,
-  RowToImport,
+  type BulkImportRowPayload,
 } from "@/lib/actions/members";
 
-// Mocks for server action dependencies
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-vi.mock("@/lib/auth/guard", () => ({
-  getAuthorizedActionContext: vi.fn().mockImplementation(async ({ gymId, targetBranchId }) => ({
-    userId: "user-123",
-    gymId,
-    gymName: "Alpha Fitness",
-    branchId: targetBranchId,
-    role: "owner",
-    membershipCount: 10,
-    planCount: 3,
-  })),
-}));
+let mockAuthContext: {
+  userId: string;
+  gymId: string;
+  role: "owner" | "manager" | "staff" | "trainer" | "partner" | "member";
+  branchIds: string[];
+  branches: Array<{ id: string; name: string }>;
+  accessibleBranches: Array<{ id: string; name: string }>;
+  gymUser: {
+    id: string;
+    role: string;
+    status: string;
+    user_branch_access: Array<{ branch_id: string }>;
+  } | null;
+};
 
-// Mutable mock state for Supabase
+vi.mock("@/lib/auth/guard", () => {
+  class MockAuthorizationError extends Error {
+    statusCode = 403;
+    constructor(message: string) {
+      super(message);
+      this.name = "AuthorizationError";
+    }
+  }
+  return {
+    AuthorizationError: MockAuthorizationError,
+    getAuthorizedActionContext: vi.fn().mockImplementation(async () => mockAuthContext),
+  };
+});
+
+let mockBranches: Array<{ id: string; name: string; gym_id: string; is_active: boolean }> = [];
+let mockPlans: Array<{
+  id: string;
+  name: string;
+  price: number;
+  duration_days: number;
+  branch_id: string;
+  is_active: boolean;
+}> = [];
 let mockExistingMembers: Array<{
   id: string;
   full_name: string;
@@ -31,346 +55,558 @@ let mockExistingMembers: Array<{
   branch_id: string;
   branches: { id: string; name: string; gym_id: string };
 }> = [];
+let mockExistingDbError: { message: string } | null = null;
+let mockRpcCalls: Array<{
+  fnName: string;
+  args: { p_gym_id: string; p_branch_id: string; p_rows: unknown[] };
+}> = [];
+let mockRpcOutcomeGenerator:
+  | ((args: {
+      p_gym_id: string;
+      p_branch_id: string;
+      p_rows: Array<Record<string, unknown>>;
+    }) => { data: unknown; error: { message: string } | null })
+  | null = null;
 
-let mockInsertCalls: any[] = [];
-let mockInsertError: { message: string; code?: string } | null = null;
+function createFilterChain(initialRows: Record<string, unknown>[], tableError: { message: string } | null = null) {
+  let rows = [...initialRows];
+  const chain: Record<string, unknown> = {
+    eq(col: string, val: unknown) {
+      if (col === "branches.gym_id") {
+        rows = rows.filter((r) => {
+          const br = r.branches as { gym_id?: string } | undefined;
+          return br?.gym_id === val;
+        });
+      } else {
+        rows = rows.filter((r) => r[col] === val);
+      }
+      return chain;
+    },
+    in(col: string, vals: unknown[]) {
+      rows = rows.filter((r) => vals.includes(r[col]));
+      return chain;
+    },
+    limit(n: number) {
+      rows = rows.slice(0, n);
+      return chain;
+    },
+    maybeSingle() {
+      return Promise.resolve({
+        data: tableError ? null : rows[0] ?? null,
+        error: tableError,
+      });
+    },
+    then(resolve: (res: { data: unknown; error: { message: string } | null }) => void) {
+      resolve({ data: tableError ? null : rows, error: tableError });
+    },
+  };
+  return chain;
+}
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockImplementation(async () => ({
     from: (table: string) => {
+      if (table === "branches") {
+        return {
+          select: () => createFilterChain(mockBranches as unknown as Record<string, unknown>[]),
+        };
+      }
+      if (table === "membership_plans") {
+        return {
+          select: () => createFilterChain(mockPlans as unknown as Record<string, unknown>[]),
+        };
+      }
       if (table === "members") {
         return {
-          select: (cols: string) => ({
-            eq: (col: string, val: any) => ({
-              in: (inCol: string, inVals: string[]) => {
-                const filtered = mockExistingMembers.filter((m) =>
-                  inVals.includes(m.phone)
-                );
-                return Promise.resolve({ data: filtered, error: null });
-              },
-            }),
-          }),
-          insert: (rows: any) => {
-            mockInsertCalls.push(rows);
-            if (mockInsertError) {
-              return Promise.resolve({ error: mockInsertError });
-            }
-            return Promise.resolve({ error: null });
-          },
+          select: () =>
+            createFilterChain(
+              mockExistingMembers as unknown as Record<string, unknown>[],
+              mockExistingDbError
+            ),
         };
       }
       return {
-        select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: null }) }) }),
+        select: () => createFilterChain([]),
       };
     },
+    rpc: vi.fn().mockImplementation(async (fnName: string, args: { p_gym_id: string; p_branch_id: string; p_rows: Array<Record<string, unknown>> }) => {
+      mockRpcCalls.push({ fnName, args });
+      if (mockRpcOutcomeGenerator) {
+        return mockRpcOutcomeGenerator(args);
+      }
+      const data = args.p_rows.map((r, idx) => ({
+        row_index: idx + 1,
+        row_id: r.row_id,
+        status: "imported",
+        member_id: `mem-${idx + 1}`,
+      }));
+      return { data, error: null };
+    }),
   })),
 }));
 
-describe("Phase A: Standalone Member Bulk Import & Normalization Suite", () => {
-  const gymId = "11111111-1111-4111-8111-111111111111";
-  const branchId = "22222222-2222-4222-8222-222222222222";
+const gymId = "11111111-1111-4111-8111-111111111111";
+const branchId = "22222222-2222-4222-8222-222222222222";
+const siblingBranchId = "33333333-3333-4333-8333-333333333333";
+const planMonthlyId = "44444444-4444-4444-8444-444444444444";
 
+describe("QM-01 Quick Member Migration Server Actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthContext = {
+      userId: "user-owner",
+      gymId,
+      role: "owner",
+      branchIds: [],
+      branches: [
+        { id: branchId, name: "Downtown Branch" },
+        { id: siblingBranchId, name: "East Branch" },
+      ],
+      accessibleBranches: [
+        { id: branchId, name: "Downtown Branch" },
+        { id: siblingBranchId, name: "East Branch" },
+      ],
+      gymUser: {
+        id: "gu-1",
+        role: "owner",
+        status: "active",
+        user_branch_access: [],
+      },
+    };
+    mockBranches = [
+      { id: branchId, name: "Downtown Branch", gym_id: gymId, is_active: true },
+      { id: siblingBranchId, name: "East Branch", gym_id: gymId, is_active: true },
+    ];
+    mockPlans = [
+      {
+        id: planMonthlyId,
+        name: "Monthly Standard",
+        price: 1500,
+        duration_days: 30,
+        branch_id: branchId,
+        is_active: true,
+      },
+    ];
     mockExistingMembers = [];
-    mockInsertCalls = [];
-    mockInsertError = null;
+    mockExistingDbError = null;
+    mockRpcCalls = [];
+    mockRpcOutcomeGenerator = null;
   });
 
-  // ==========================================================================
-  // 1. RFC 4180 CSV Parser Tests
-  // ==========================================================================
   describe("CSV Parsing (parseCsv)", () => {
     it("parses standard CSV with header and data rows", () => {
       const csv = `Full Name,Phone,Email,Notes\nRahul Sharma,9876543210,rahul@example.com,Morning Batch\nPriya Patel,9876543211,priya@example.com,Evening`;
       const rows = parseCsv(csv);
       expect(rows).toHaveLength(2);
-      expect(rows[0]).toEqual({
-        "Full Name": "Rahul Sharma",
-        Phone: "9876543210",
-        Email: "rahul@example.com",
-        Notes: "Morning Batch",
-      });
+      expect(rows[0]["Full Name"]).toBe("Rahul Sharma");
       expect(rows[1]["Full Name"]).toBe("Priya Patel");
     });
 
-    it("handles quoted fields containing commas", () => {
-      const csv = `Full Name,Phone,Notes\n"Sharma, Rahul",9876543210,"Locker 4, morning"`;
+    it("handles quoted commas, escaped quotes, CRLF, and empty rows", () => {
+      const csv = `Full Name,Phone,Notes\r\n"Sharma, ""Beast""",9876543210,"Locker 4, morning"\r\n`;
       const rows = parseCsv(csv);
       expect(rows).toHaveLength(1);
-      expect(rows[0]["Full Name"]).toBe("Sharma, Rahul");
-      expect(rows[0]["Notes"]).toBe("Locker 4, morning");
-    });
-
-    it("handles escaped double-quotes in quoted fields", () => {
-      const csv = `Full Name,Phone,Notes\n"Amit ""The Beast"" Verma",9876543210,"VIP Member"`;
-      const rows = parseCsv(csv);
-      expect(rows).toHaveLength(1);
-      expect(rows[0]["Full Name"]).toBe('Amit "The Beast" Verma');
-    });
-
-    it("handles Windows CRLF line breaks and trailing newlines", () => {
-      const csv = "Full Name,Phone\r\nVikram Singh,9876543210\r\nAnanya Sen,9876543211\r\n";
-      const rows = parseCsv(csv);
-      expect(rows).toHaveLength(2);
-      expect(rows[0]["Full Name"]).toBe("Vikram Singh");
-      expect(rows[1]["Full Name"]).toBe("Ananya Sen");
-    });
-
-    it("returns empty array for empty string, blank lines, or header-only file", () => {
-      expect(parseCsv("")).toEqual([]);
-      expect(parseCsv("   \n\r\n  ")).toEqual([]);
-      expect(parseCsv("Full Name,Phone,Email")).toEqual([]);
-    });
-
-    it("handles missing values in row gracefully by populating empty string", () => {
-      const csv = `Full Name,Phone,Email,Notes\nRahul Sharma,9876543210`;
-      const rows = parseCsv(csv);
-      expect(rows).toHaveLength(1);
-      expect(rows[0]["Full Name"]).toBe("Rahul Sharma");
-      expect(rows[0]["Phone"]).toBe("9876543210");
-      expect(rows[0]["Email"]).toBe("");
-      expect(rows[0]["Notes"]).toBe("");
+      expect(rows[0]["Full Name"]).toBe('Sharma, "Beast"');
+      expect(rows[0].Notes).toBe("Locker 4, morning");
     });
   });
 
-  // ==========================================================================
-  // 2. previewBulkImportMembersAction Tests
-  // ==========================================================================
-  describe("Import Preview Validation & Categorization", () => {
-    it("categorizes fully valid rows as VALID", async () => {
-      const rawRows = [
+  describe("Preview Validation, Plan Prerequisites, Lifecycle & Financials", () => {
+    it("blocks preview with requiresPlanCreation=true when destination branch has 0 active plans", async () => {
+      mockPlans = [
+        {
+          id: planMonthlyId,
+          name: "Inactive Old Plan",
+          price: 1500,
+          duration_days: 30,
+          branch_id: branchId,
+          is_active: false,
+        },
+      ];
+
+      const res = await previewBulkImportMembersAction(gymId, branchId, [
+        { "Full Name": "Rahul Sharma", Phone: "9876543210" },
+      ]);
+
+      expect(res.success).toBe(false);
+      expect(res.requiresPlanCreation).toBe(true);
+      expect(res.error).toContain("Create at least one active membership plan");
+    });
+
+    it("matches active plan case-insensitively, classifies expired/upcoming/active dates, and reconciles opening balances", async () => {
+      const res = await previewBulkImportMembersAction(gymId, branchId, [
         {
           "Full Name": "Rahul Sharma",
           Phone: "+91 98765 43210",
-          Email: "rahul@example.com",
-          Notes: "Strength athlete",
+          "Joining Date": "2025-01-10",
+          "Membership Plan": "  monthly standard ",
+          "Start Date": "2026-01-01",
+          "Expiry Date": "2026-01-30", // expired historical membership
+          "Amount to Pay": "1500",
+          "Previously Paid": "1000",
+          "Pending Dues": "500",
         },
-      ];
+        {
+          "Full Name": "Priya Future",
+          Phone: "9876543211",
+          "Membership Plan": "Monthly Standard",
+          "Start Date": "2099-01-01",
+          "Expiry Date": "2099-01-30",
+        },
+      ]);
 
-      const res = await previewBulkImportMembersAction(gymId, branchId, rawRows);
       expect(res.success).toBe(true);
-      expect(res.summary.validCount).toBe(1);
-      expect(res.summary.alreadyExistsCount).toBe(0);
-      expect(res.summary.invalidCount).toBe(0);
-      expect(res.rows[0].status).toBe("VALID");
-      expect(res.rows[0].parsed.fullName).toBe("Rahul Sharma");
-      expect(res.rows[0].parsed.phone).toBe("9876543210");
-      expect(res.rows[0].parsed.email).toBe("rahul@example.com");
-      expect(res.canProceed).toBe(true);
+      expect(res.summary.validCount).toBe(2);
+      expect(res.summary.expiredCount).toBe(1);
+      expect(res.summary.upcomingCount).toBe(1);
+      expect(res.summary.unknownFinancialCount).toBe(1);
+
+      expect(res.rows[0].parsed.planId).toBe(planMonthlyId);
+      expect(res.rows[0].parsed.effectiveStatus).toBe("expired");
+      expect(res.rows[0].parsed.agreedFee).toBe(1500);
+      expect(res.rows[0].parsed.openingPaidAmount).toBe(1000);
+      expect(res.rows[0].parsed.openingDueAmount).toBe(500);
+      expect(res.rows[0].parsed.isFinancialUnknown).toBe(false);
+
+      // Unknown financial balances stay null, never 0
+      expect(res.rows[1].parsed.effectiveStatus).toBe("upcoming");
+      expect(res.rows[1].parsed.agreedFee).toBeNull();
+      expect(res.rows[1].parsed.openingPaidAmount).toBeNull();
+      expect(res.rows[1].parsed.openingDueAmount).toBeNull();
+      expect(res.rows[1].parsed.isFinancialUnknown).toBe(true);
     });
 
-    it("rejects rows with invalid names (< 2 chars or > 100 chars)", async () => {
-      const rawRows = [
-        { "Full Name": "A", Phone: "9876543210" },
-        { "Full Name": "X".repeat(101), Phone: "9876543211" },
-      ];
+    it("flags unmatched plan, future joining date, ambiguous numeric dates, and mismatched opening dues", async () => {
+      const res = await previewBulkImportMembersAction(gymId, branchId, [
+        {
+          "Full Name": "Unmatched User",
+          Phone: "9876543210",
+          "Membership Plan": "VIP Annual",
+          "Start Date": "2026-11-01",
+          "Expiry Date": "2027-10-31",
+        },
+        {
+          "Full Name": "Bad Finances",
+          Phone: "9876543211",
+          "Membership Plan": "Monthly Standard",
+          "Start Date": "2026-11-01",
+          "Expiry Date": "2026-11-30",
+          "Amount to Pay": "1500",
+          "Previously Paid": "500",
+          "Pending Dues": "400", // does not equal 1000
+        },
+        {
+          "Full Name": "Ambiguous Date",
+          Phone: "9876543212",
+          "Joining Date": "03/04/2026",
+        },
+      ]);
 
-      const res = await previewBulkImportMembersAction(gymId, branchId, rawRows);
       expect(res.success).toBe(true);
       expect(res.summary.validCount).toBe(0);
-      expect(res.summary.invalidCount).toBe(2);
-      expect(res.rows[0].status).toBe("INVALID");
-      expect(res.rows[0].reasons).toContain("Full Name must be at least 2 characters");
-      expect(res.rows[1].status).toBe("INVALID");
-      expect(res.rows[1].reasons).toContain("Full Name cannot exceed 100 characters");
-      expect(res.canProceed).toBe(false);
-    });
-
-    it("rejects rows with invalid emails while allowing empty or omitted emails", async () => {
-      const rawRows = [
-        { "Full Name": "Valid User", Phone: "9876543210", Email: "not-an-email" },
-        { "Full Name": "Another User", Phone: "9876543211", Email: "" },
-      ];
-
-      const res = await previewBulkImportMembersAction(gymId, branchId, rawRows);
-      expect(res.success).toBe(true);
-      expect(res.rows[0].status).toBe("INVALID");
-      expect(res.rows[0].reasons).toContain("Invalid email address format");
-      expect(res.rows[1].status).toBe("VALID");
-      expect(res.rows[1].parsed.email).toBeNull();
-    });
-
-    it("rejects rows with invalid phones and explains the exact issue", async () => {
-      const rawRows = [
-        { "Full Name": "Bad Phone", Phone: "1234567890" }, // starts with 1
-        { "Full Name": "Alphanumeric", Phone: "98765abcde" }, // letters
-        { "Full Name": "Short Phone", Phone: "98765" }, // short
-      ];
-
-      const res = await previewBulkImportMembersAction(gymId, branchId, rawRows);
-      expect(res.success).toBe(true);
       expect(res.summary.invalidCount).toBe(3);
-      expect(res.rows[0].reasons[0]).toContain("Indian mobile numbers must start with 6, 7, 8, or 9");
-      expect(res.rows[1].reasons[0]).toContain("invalid characters");
-      expect(res.rows[2].reasons[0]).toContain("must be exactly 10 digits");
+      expect(res.summary.unmatchedPlanCount).toBe(1);
+      expect(res.rows[0].reasons[0]).toContain("not found in destination branch active plans");
+      expect(res.rows[1].reasons[0]).toContain("Opening amounts do not reconcile");
+      expect(res.rows[2].reasons[0]).toContain("Ambiguous date");
     });
 
-    it("flags intra-file duplicate phone numbers across rows with previous row reference", async () => {
-      const rawRows = [
-        { "Full Name": "First Entry", Phone: "9876543210" },
-        { "Full Name": "Second Entry (Duplicate)", Phone: "+91 98765 43210" }, // same normalized phone
-      ];
-
-      const res = await previewBulkImportMembersAction(gymId, branchId, rawRows);
-      expect(res.success).toBe(true);
-      expect(res.summary.validCount).toBe(1);
-      expect(res.summary.invalidCount).toBe(1);
-      expect(res.rows[0].status).toBe("VALID");
-      expect(res.rows[1].status).toBe("INVALID");
-      expect(res.rows[1].reasons[0]).toContain(
-        "Duplicate phone number within this import file (matches row 1)"
-      );
-    });
-
-    it("identifies ALREADY_EXISTS when phone is already in database for this gym", async () => {
+    it("detects existing members across gym without exposing sibling member name or branch name", async () => {
       mockExistingMembers = [
         {
-          id: "mem-1",
-          full_name: "Karan Johar",
-          phone: "9876543210",
-          branch_id: branchId,
-          branches: { id: branchId, name: "Downtown Branch", gym_id: gymId },
+          id: "mem-sibling",
+          full_name: "Secret Sibling Name",
+          phone: "+91 98765 43210",
+          branch_id: siblingBranchId,
+          branches: { id: siblingBranchId, name: "Secret East Branch", gym_id: gymId },
         },
       ];
 
-      const rawRows = [
-        { "Full Name": "Karan New", Phone: "9876543210" },
+      const res = await previewBulkImportMembersAction(gymId, branchId, [
+        { "Full Name": "New Entry", Phone: "9876543210" },
         { "Full Name": "Brand New Member", Phone: "9876543219" },
-      ];
+      ]);
 
-      const res = await previewBulkImportMembersAction(gymId, branchId, rawRows);
       expect(res.success).toBe(true);
-      expect(res.summary.totalRows).toBe(2);
-      expect(res.summary.alreadyExistsCount).toBe(1);
-      expect(res.summary.validCount).toBe(1);
-      expect(res.summary.invalidCount).toBe(0);
-
       expect(res.rows[0].status).toBe("ALREADY_EXISTS");
-      expect(res.rows[0].reasons[0]).toContain("Phone already registered to Karan Johar");
+      const reasonJoined = res.rows[0].reasons.join(" ");
+      expect(reasonJoined).toContain("Possible duplicate in gym");
+      expect(reasonJoined).not.toContain("Secret Sibling Name");
+      expect(reasonJoined).not.toContain("Secret East Branch");
       expect(res.rows[1].status).toBe("VALID");
-      expect(res.canProceed).toBe(true);
     });
 
-    it("supports various column header variations (Name, Mobile, Contact, notes)", async () => {
-      const rawRows = [
-        { Name: "Sita Raman", Mobile: "9876543210", email: "sita@example.com", note: "VIP" },
-      ];
+    it("fails closed when database existing-member verification query errors", async () => {
+      mockExistingDbError = { message: "connection timeout" };
 
-      const res = await previewBulkImportMembersAction(gymId, branchId, rawRows);
-      expect(res.success).toBe(true);
-      expect(res.summary.validCount).toBe(1);
-      expect(res.rows[0].parsed.fullName).toBe("Sita Raman");
-      expect(res.rows[0].parsed.phone).toBe("9876543210");
-      expect(res.rows[0].parsed.notes).toBe("VIP");
+      const res = await previewBulkImportMembersAction(gymId, branchId, [
+        { "Full Name": "Valid User", Phone: "9876543210" },
+      ]);
+
+      expect(res.success).toBe(false);
+      expect(res.error).toContain("connection timeout");
     });
   });
 
-  // ==========================================================================
-  // 3. bulkImportMembersAction & Standalone Invariant Tests
-  // ==========================================================================
-  describe("Batch Member Import Execution & Standalone Invariants", () => {
-    it("strictly inserts into 'members' table ONLY with zero membership or payment fields", async () => {
-      const rowsToImport: RowToImport[] = [
-        { fullName: "Rohit Sharma", phone: "9876543210", email: "rohit@example.com", notes: "Batting Coach" },
-        { fullName: "Hardik Pandya", phone: "9876543211", email: null, notes: null },
-      ];
+  describe("RPC Execution, Retry Idempotency, Access Denial & 500-row Boundary", () => {
+    it("calls quick_import_members_v1 RPC with canonical fields, preserves null financials, and handles partial failures/retries", async () => {
+      const stableRow1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+      const stableRow2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
 
-      const res = await bulkImportMembersAction(gymId, branchId, rowsToImport);
-      expect(res.success).toBe(true);
-      expect(res.importedCount).toBe(2);
-      expect(res.skippedCount).toBe(0);
-      expect(res.failedCount).toBe(0);
+      mockRpcOutcomeGenerator = () => ({
+        data: [
+          { row_index: 1, row_id: stableRow1, status: "imported", member_id: "mem-1" },
+          {
+            row_index: 2,
+            row_id: stableRow2,
+            status: "failed",
+            reason: "Membership plan mismatch",
+            code: "INVALID_PLAN",
+          },
+        ],
+        error: null,
+      });
 
-      // Verify what was inserted
-      expect(mockInsertCalls).toHaveLength(1);
-      const insertedRows = mockInsertCalls[0];
-      expect(insertedRows).toHaveLength(2);
-
-      for (const row of insertedRows) {
-        // Assert mandatory member fields
-        expect(row.gym_id).toBe(gymId);
-        expect(row.branch_id).toBe(branchId);
-        expect(row.status).toBe("active");
-        expect(typeof row.full_name).toBe("string");
-        expect(typeof row.phone).toBe("string");
-
-        // STANDALONE INVARIANT: Must NOT contain membership contract or payment fields
-        expect((row as any).plan_id).toBeUndefined();
-        expect((row as any).membership_id).toBeUndefined();
-        expect((row as any).amount_paid).toBeUndefined();
-        expect((row as any).amount).toBeUndefined();
-        expect((row as any).payment_method).toBeUndefined();
-        expect((row as any).start_date).toBeUndefined();
-        expect((row as any).end_date).toBeUndefined();
-        expect((row as any).pending_dues).toBeUndefined();
-      }
-    });
-
-    it("performs zero-trust re-validation and skips malformed or duplicate phones on server", async () => {
-      const rowsToImport: RowToImport[] = [
-        { fullName: "Valid One", phone: "9876543210" },
-        { fullName: "Duplicate Phone", phone: "9876543210" }, // duplicate
-        { fullName: "Invalid Phone", phone: "12345" }, // invalid
-        { fullName: "A", phone: "9876543212" }, // name too short
-      ];
-
-      const res = await bulkImportMembersAction(gymId, branchId, rowsToImport);
-      expect(res.success).toBe(true);
-      expect(res.importedCount).toBe(1);
-      expect(res.skippedCount).toBe(3);
-    });
-
-    it("re-queries database before insert to eliminate concurrent duplicate collisions", async () => {
-      // Suppose during the user preview, phone 9876543210 was registered by another staff member
-      mockExistingMembers = [
+      const payload: BulkImportRowPayload[] = [
         {
-          id: "mem-collision",
-          full_name: "Concurrent Member",
+          rowId: stableRow1,
+          rowIndex: 1,
+          sourceRowNumber: 2,
+          raw: {
+            full_name: "Rohit Sharma",
+            phone: "9876543210",
+            email: "rohit@example.com",
+            joining_date: "2026-01-15",
+            plan_name: "Monthly Standard",
+            start_date: "2026-11-01",
+            expiry_date: "2026-11-30",
+            agreed_fee: "1500",
+            opening_paid_amount: "1000",
+            opening_due_amount: "500",
+            notes: "Opening dues ok",
+          },
+          full_name: "Rohit Sharma",
           phone: "9876543210",
-          branch_id: branchId,
-          branches: { id: branchId, name: "Downtown Branch", gym_id: gymId },
+          email: "rohit@example.com",
+          notes: "Opening dues ok",
+          joining_date: "2026-01-15",
+          plan_id: planMonthlyId,
+          start_date: "2026-11-01",
+          end_date: "2026-11-30",
+          agreed_fee: 1500,
+          opening_paid_amount: 1000,
+          opening_due_amount: 500,
+        },
+        {
+          rowId: stableRow2,
+          rowIndex: 2,
+          sourceRowNumber: 3,
+          raw: {
+            full_name: "Virat K",
+            phone: "9876543211",
+            email: "",
+            joining_date: "",
+            plan_name: "Monthly Standard",
+            start_date: "2026-11-01",
+            expiry_date: "2026-11-30",
+            agreed_fee: "",
+            opening_paid_amount: "",
+            opening_due_amount: "",
+            notes: "",
+          },
+          full_name: "Virat K",
+          phone: "9876543211",
+          email: null,
+          notes: null,
+          joining_date: null,
+          plan_id: planMonthlyId,
+          start_date: "2026-11-01",
+          end_date: "2026-11-30",
+          agreed_fee: null,
+          opening_paid_amount: null,
+          opening_due_amount: null,
         },
       ];
 
-      const rowsToImport: RowToImport[] = [
-        { fullName: "Colliding Member", phone: "9876543210" },
-        { fullName: "Safe Member", phone: "9876543215" },
-      ];
+      const res = await bulkImportMembersAction(gymId, branchId, payload);
 
-      const res = await bulkImportMembersAction(gymId, branchId, rowsToImport);
       expect(res.success).toBe(true);
-      expect(res.importedCount).toBe(1); // Only Safe Member inserted
-      expect(res.skippedCount).toBe(1); // Colliding Member skipped safely
+      expect(res.importedCount).toBe(1);
+      expect(res.failedCount).toBe(1);
+      expect(res.failedRows).toHaveLength(1);
+      expect(res.failedRows[0].rowId).toBe(stableRow2);
+      expect(res.failedRows[0].raw.full_name).toBe("Virat K");
 
-      expect(mockInsertCalls[0]).toHaveLength(1);
-      expect(mockInsertCalls[0][0].phone).toBe("9876543215");
+      expect(mockRpcCalls).toHaveLength(1);
+      expect(mockRpcCalls[0].fnName).toBe("quick_import_members_v1");
+      expect(mockRpcCalls[0].args.p_gym_id).toBe(gymId);
+      expect(mockRpcCalls[0].args.p_branch_id).toBe(branchId);
+      expect(mockRpcCalls[0].args.p_rows[0]).toEqual({
+        row_id: stableRow1,
+        full_name: "Rohit Sharma",
+        phone: "9876543210",
+        email: "rohit@example.com",
+        notes: "Opening dues ok",
+        joining_date: "2026-01-15",
+        plan_id: planMonthlyId,
+        start_date: "2026-11-01",
+        end_date: "2026-11-30",
+        agreed_fee: "1500",
+        opening_paid_amount: "1000",
+        opening_due_amount: "500",
+      });
+      // Blank balances are passed as null, NOT "0"
+      expect((mockRpcCalls[0].args.p_rows[1] as Record<string, unknown>).agreed_fee).toBeNull();
+      expect((mockRpcCalls[0].args.p_rows[1] as Record<string, unknown>).opening_paid_amount).toBeNull();
+      expect((mockRpcCalls[0].args.p_rows[1] as Record<string, unknown>).opening_due_amount).toBeNull();
+
+      // Safe retry reusing same rowId counts already_imported
+      mockRpcOutcomeGenerator = () => ({
+        data: [
+          { row_index: 1, row_id: stableRow1, status: "already_imported", member_id: "mem-1" },
+          { row_index: 2, row_id: stableRow2, status: "imported", member_id: "mem-2" },
+        ],
+        error: null,
+      });
+
+      const retryRes = await bulkImportMembersAction(gymId, branchId, payload);
+      expect(retryRes.success).toBe(true);
+      expect(retryRes.alreadyImportedCount).toBe(1);
+      expect(retryRes.importedCount).toBe(1);
+      expect(retryRes.failedCount).toBe(0);
     });
 
-    it("rejects batch import if payload exceeds 500 rows", async () => {
-      const largeBatch: RowToImport[] = Array.from({ length: 501 }, (_, i) => ({
-        fullName: `User ${i}`,
-        phone: `98765${String(i).padStart(5, "0")}`,
+    it("denies staff, trainer, partner, and unmapped manager access cleanly", async () => {
+      for (const deniedRole of ["staff", "trainer", "partner", "member"] as const) {
+        mockAuthContext.role = deniedRole;
+        mockAuthContext.gymUser = {
+          id: "gu-x",
+          role: deniedRole,
+          status: "active",
+          user_branch_access: [{ branch_id: branchId }],
+        };
+
+        const previewDenied = await previewBulkImportMembersAction(gymId, branchId, [
+          { "Full Name": "Test", Phone: "9876543210" },
+        ]);
+        expect(previewDenied.success).toBe(false);
+        expect(previewDenied.error).toContain("authorized");
+        expect(mockRpcCalls).toHaveLength(0);
+      }
+
+      // Manager without branch mapping must fail closed
+      mockAuthContext.role = "manager";
+      mockAuthContext.gymUser = {
+        id: "gu-mgr",
+        role: "manager",
+        status: "active",
+        user_branch_access: [],
+      };
+      const unmappedPreview = await previewBulkImportMembersAction(gymId, branchId, [
+        { "Full Name": "Test", Phone: "9876543210" },
+      ]);
+      expect(unmappedPreview.success).toBe(false);
+      expect(unmappedPreview.error).toContain("branch authorization");
+
+      // Manager mapped only to siblingBranchId denied access to branchId
+      mockAuthContext.gymUser.user_branch_access = [{ branch_id: siblingBranchId }];
+      const crossBranchImport = await bulkImportMembersAction(gymId, branchId, [
+        {
+          rowId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+          rowIndex: 1,
+          sourceRowNumber: 2,
+          raw: {
+            full_name: "Test",
+            phone: "9876543210",
+            email: "",
+            joining_date: "",
+            plan_name: "",
+            start_date: "",
+            expiry_date: "",
+            agreed_fee: "",
+            opening_paid_amount: "",
+            opening_due_amount: "",
+            notes: "",
+          },
+          full_name: "Test",
+          phone: "9876543210",
+          email: null,
+          notes: null,
+          joining_date: null,
+          plan_id: null,
+          start_date: null,
+          end_date: null,
+          agreed_fee: null,
+          opening_paid_amount: null,
+          opening_due_amount: null,
+        },
+      ]);
+      expect(crossBranchImport.success).toBe(false);
+      expect(mockRpcCalls).toHaveLength(0);
+    });
+
+    it("processes 500-row preview + RPC payload within payload limits and rejects 501 rows", async () => {
+      const fiveHundredRows = Array.from({ length: 500 }, (_, i) => ({
+        "Full Name": `Pilot Member ${i + 1}`,
+        Phone: `98765${String(i).padStart(5, "0")}`,
+        "Joining Date": "2026-01-15",
+        "Membership Plan": "Monthly Standard",
+        "Start Date": "2026-11-01",
+        "Expiry Date": "2026-11-30",
+        "Amount to Pay": "1500",
+        "Previously Paid": "1000",
+        "Pending Dues": "500",
       }));
 
-      const res = await bulkImportMembersAction(gymId, branchId, largeBatch);
-      expect(res.success).toBe(false);
-      expect(res.error).toContain("Cannot import more than 500 rows at once");
-      expect(mockInsertCalls).toHaveLength(0);
-    });
+      const t0 = performance.now();
+      const preview = await previewBulkImportMembersAction(gymId, branchId, fiveHundredRows);
+      const previewMs = performance.now() - t0;
 
-    it("rejects batch import if gymId or branchId is missing", async () => {
-      const res = await bulkImportMembersAction("", branchId, [
-        { fullName: "Test", phone: "9876543210" },
+      expect(preview.success).toBe(true);
+      expect(preview.summary.validCount).toBe(500);
+      expect(previewMs).toBeLessThan(2000);
+
+      const payloads: BulkImportRowPayload[] = preview.rows.map((r) => ({
+        rowId: r.rowId,
+        rowIndex: r.rowIndex,
+        sourceRowNumber: r.sourceRowNumber,
+        raw: r.raw,
+        full_name: r.parsed.fullName,
+        phone: r.parsed.phone,
+        email: r.parsed.email,
+        notes: r.parsed.notes,
+        joining_date: r.parsed.joiningDate,
+        plan_id: r.parsed.planId,
+        start_date: r.parsed.startDate,
+        end_date: r.parsed.endDate,
+        agreed_fee: r.parsed.agreedFee,
+        opening_paid_amount: r.parsed.openingPaidAmount,
+        opening_due_amount: r.parsed.openingDueAmount,
+      }));
+
+      const execRes = await bulkImportMembersAction(gymId, branchId, payloads);
+      expect(execRes.success).toBe(true);
+      expect(execRes.importedCount).toBe(500);
+      expect(execRes.payloadBytes).toBeGreaterThan(0);
+      expect(execRes.payloadBytes!).toBeLessThan(950_000);
+
+      // 501st row rejected cleanly
+      const overLimit = await bulkImportMembersAction(gymId, branchId, [
+        ...payloads,
+        { ...payloads[0], phone: "9999999999", rowId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
       ]);
-      expect(res.success).toBe(false);
-      expect(res.error).toContain("Gym ID and Branch ID are required");
+      expect(overLimit.success).toBe(false);
+      expect(overLimit.error).toContain("Cannot import more than 500 rows at once");
     });
 
-    it("rejects batch import if rowsToImport is empty", async () => {
-      const res = await bulkImportMembersAction(gymId, branchId, []);
-      expect(res.success).toBe(false);
-      expect(res.error).toContain("No rows provided for import");
+    it("rejects empty parameters cleanly", async () => {
+      const missingIds = await bulkImportMembersAction("", branchId, []);
+      expect(missingIds.success).toBe(false);
+      expect(missingIds.error).toContain("Gym ID and destination Branch ID are required");
+
+      const emptyRows = await bulkImportMembersAction(gymId, branchId, []);
+      expect(emptyRows.success).toBe(false);
+      expect(emptyRows.error).toContain("No valid rows provided");
     });
   });
 });

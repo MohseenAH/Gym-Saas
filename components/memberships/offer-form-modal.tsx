@@ -14,7 +14,12 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
-import { OfferItem } from "@/lib/validations/offers";
+import {
+  OfferItem,
+  createOfferSchema,
+  updateOfferSchema,
+} from "@/lib/validations/offers";
+import { getTodayIST } from "@/lib/utils";
 
 interface AvailablePlanOption {
   id: string;
@@ -22,9 +27,15 @@ interface AvailablePlanOption {
   price: number;
 }
 
+interface AvailableBranchOption {
+  id: string;
+  name: string;
+}
+
 interface OfferFormBaseProps {
   gymId: string;
   availablePlans: AvailablePlanOption[];
+  availableBranches?: AvailableBranchOption[];
   isOpen: boolean;
   onClose: () => void;
 }
@@ -43,7 +54,7 @@ type OfferFormModalProps =
     });
 
 function OfferFormBody(props: OfferFormModalProps) {
-  const { gymId, availablePlans, isOpen, onClose, mode } = props;
+  const { gymId, availablePlans, availableBranches = [], isOpen, onClose, mode } = props;
   const editOffer = mode === "edit" ? props.offer : null;
 
   const [title, setTitle] = useState(editOffer ? editOffer.title : "");
@@ -62,12 +73,19 @@ function OfferFormBody(props: OfferFormModalProps) {
   const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>(
     editOffer?.applicablePlanIds || []
   );
+  const [applyToAllBranches, setApplyToAllBranches] = useState(
+    editOffer ? !editOffer.applicableBranchIds || editOffer.applicableBranchIds.length === 0 : true
+  );
+  const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>(
+    editOffer?.applicableBranchIds || []
+  );
   const [targetAudience, setTargetAudience] = useState<"all" | "new_members" | "renewals">(
     editOffer?.targetAudience || "all"
   );
   const [usageLimit, setUsageLimit] = useState(
     editOffer?.usageLimit ? String(editOffer.usageLimit) : ""
   );
+  const [validFrom, setValidFrom] = useState(editOffer?.validFrom || "");
   const [validUntil, setValidUntil] = useState(editOffer?.validUntil || "");
   const [isActive, setIsActive] = useState(editOffer ? editOffer.isActive : true);
 
@@ -96,6 +114,23 @@ function OfferFormBody(props: OfferFormModalProps) {
       setSelectedPlanIds(next);
     } else {
       setSelectedPlanIds([...selectedPlanIds, planId]);
+    }
+  }
+
+  function toggleBranch(branchId: string) {
+    if (applyToAllBranches) {
+      setApplyToAllBranches(false);
+      setSelectedBranchIds([branchId]);
+      return;
+    }
+    if (selectedBranchIds.includes(branchId)) {
+      const next = selectedBranchIds.filter((id) => id !== branchId);
+      if (next.length === 0) {
+        setApplyToAllBranches(true);
+      }
+      setSelectedBranchIds(next);
+    } else {
+      setSelectedBranchIds([...selectedBranchIds, branchId]);
     }
   }
 
@@ -149,8 +184,40 @@ function OfferFormBody(props: OfferFormModalProps) {
       : availablePlans
           .filter((p) => selectedPlanIds.includes(p.id))
           .map((p) => p.name);
+    const applicableBranchIds = applyToAllBranches ? [] : selectedBranchIds;
+    const applicableBranchNames = applyToAllBranches
+      ? ["All Branches"]
+      : availableBranches
+          .filter((b) => selectedBranchIds.includes(b.id))
+          .map((b) => b.name);
+
+    const trimmedFrom = validFrom.trim() || null;
+    const trimmedUntil = validUntil.trim() || null;
+    if (trimmedUntil && trimmedUntil < getTodayIST() && mode === "create") {
+      setError("End date cannot be in the past");
+      return;
+    }
 
     if (mode === "create") {
+      const parsed = createOfferSchema.safeParse({
+        gymId,
+        title: cleanTitle,
+        discountType,
+        discountValue: val,
+        maxDiscountAmount: maxCap,
+        applicablePlanIds: applicableIds,
+        applicableBranchIds,
+        targetAudience,
+        usageLimit: parsedUsageLimit,
+        validFrom: trimmedFrom,
+        validUntil: trimmedUntil,
+        isActive: true,
+      });
+      if (!parsed.success) {
+        setError(parsed.error.issues[0]?.message || "Invalid offer details");
+        return;
+      }
+
       const newOffer: OfferItem = {
         id: "offer_" + Date.now().toString(36) + Math.random().toString(36).substring(2, 6),
         gymId,
@@ -160,15 +227,38 @@ function OfferFormBody(props: OfferFormModalProps) {
         maxDiscountAmount: maxCap,
         applicablePlanIds: applicableIds,
         applicablePlanNames: applicableNames,
+        applicableBranchIds,
+        applicableBranchNames,
         targetAudience,
         usageCount: 0,
         usageLimit: parsedUsageLimit,
-        validUntil: validUntil.trim() ? validUntil.trim() : null,
+        validFrom: parsed.data.validFrom ?? null,
+        validUntil: parsed.data.validUntil ?? null,
         isActive: true,
         createdAt: new Date().toISOString(),
       };
       props.onSuccess(newOffer);
       onClose();
+      return;
+    }
+
+    const parsedUpdate = updateOfferSchema.safeParse({
+      id: editOffer!.id,
+      gymId,
+      title: cleanTitle,
+      discountType,
+      discountValue: val,
+      maxDiscountAmount: maxCap,
+      applicablePlanIds: applicableIds,
+      applicableBranchIds,
+      targetAudience,
+      usageLimit: parsedUsageLimit,
+      validFrom: trimmedFrom,
+      validUntil: trimmedUntil,
+      isActive,
+    });
+    if (!parsedUpdate.success) {
+      setError(parsedUpdate.error.issues[0]?.message || "Invalid offer details");
       return;
     }
 
@@ -180,9 +270,12 @@ function OfferFormBody(props: OfferFormModalProps) {
       maxDiscountAmount: maxCap,
       applicablePlanIds: applicableIds,
       applicablePlanNames: applicableNames,
+      applicableBranchIds,
+      applicableBranchNames,
       targetAudience,
       usageLimit: parsedUsageLimit,
-      validUntil: validUntil.trim() ? validUntil.trim() : null,
+      validFrom: parsedUpdate.data.validFrom ?? null,
+      validUntil: parsedUpdate.data.validUntil ?? null,
       isActive,
     };
     props.onUpdate(updatedOffer);
@@ -468,7 +561,52 @@ function OfferFormBody(props: OfferFormModalProps) {
           </div>
         </section>
 
-        {/* Section 3: Offer Validity */}
+        {/* Section 3: Eligible Branches (Multi-branch gyms) */}
+        {availableBranches.length > 1 && (
+          <section className="space-y-2.5">
+            <div className="border-b border-border/70 pb-1.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Eligible Branches
+              </h3>
+            </div>
+
+            <div className="rounded-xl border border-border bg-muted/25 divide-y divide-border/70 overflow-hidden">
+              <label className="flex items-center gap-2.5 p-3 cursor-pointer text-xs font-semibold text-foreground hover:bg-muted/40 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={applyToAllBranches}
+                  onChange={(e) => {
+                    setApplyToAllBranches(e.target.checked);
+                    if (e.target.checked) setSelectedBranchIds([]);
+                  }}
+                  className="w-4 h-4 rounded border-input accent-primary cursor-pointer"
+                />
+                <span>All Authorized Branches</span>
+              </label>
+
+              {!applyToAllBranches && (
+                <div className="max-h-32 overflow-y-auto divide-y divide-border/50">
+                  {availableBranches.map((branch) => (
+                    <label
+                      key={branch.id}
+                      className="flex items-center gap-2.5 p-3 hover:bg-muted/40 cursor-pointer text-xs text-foreground font-medium transition-colors"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedBranchIds.includes(branch.id)}
+                        onChange={() => toggleBranch(branch.id)}
+                        className="w-4 h-4 rounded border-input accent-primary cursor-pointer"
+                      />
+                      <span>{branch.name}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Section 4: Offer Validity */}
         <section className="space-y-2.5">
           <div className="border-b border-border/70 pb-1.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -476,27 +614,49 @@ function OfferFormBody(props: OfferFormModalProps) {
             </h3>
           </div>
 
-          <div>
-            <label
-              htmlFor={`${formId}-valid-until`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Valid until <span className="text-muted-foreground font-normal">(optional)</span>
-            </label>
-            <div className="relative">
-              <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-3.5 pointer-events-none" />
-              <input
-                id={`${formId}-valid-until`}
-                type="date"
-                value={validUntil}
-                onChange={(e) => setValidUntil(e.target.value)}
-                className="w-full h-11 pl-10 pr-3.5 bg-muted/40 border border-input rounded-xl text-sm font-medium text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-              />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor={`${formId}-valid-from`}
+                className="block text-xs font-semibold text-foreground mb-1.5"
+              >
+                Start date <span className="text-muted-foreground font-normal">(optional)</span>
+              </label>
+              <div className="relative">
+                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-3.5 pointer-events-none" />
+                <input
+                  id={`${formId}-valid-from`}
+                  type="date"
+                  value={validFrom}
+                  onChange={(e) => setValidFrom(e.target.value)}
+                  className="w-full h-11 pl-10 pr-3.5 bg-muted/40 border border-input rounded-xl text-sm font-medium text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
+                />
+              </div>
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Leave empty for an ongoing promotional offer.
-            </p>
+
+            <div>
+              <label
+                htmlFor={`${formId}-valid-until`}
+                className="block text-xs font-semibold text-foreground mb-1.5"
+              >
+                Valid until <span className="text-muted-foreground font-normal">(optional)</span>
+              </label>
+              <div className="relative">
+                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-3.5 pointer-events-none" />
+                <input
+                  id={`${formId}-valid-until`}
+                  type="date"
+                  value={validUntil}
+                  min={validFrom || undefined}
+                  onChange={(e) => setValidUntil(e.target.value)}
+                  className="w-full h-11 pl-10 pr-3.5 bg-muted/40 border border-input rounded-xl text-sm font-medium text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
+                />
+              </div>
+            </div>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Promotional reference only — offers do not automatically alter membership fees or payment ledgers.
+          </p>
         </section>
 
         {/* Progressive Disclosure: Optional / Advanced Settings */}

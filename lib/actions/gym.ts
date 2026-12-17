@@ -1,13 +1,34 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 
 const updateGymProfileSchema = z.object({
   gymId: z.string().uuid("Invalid gym ID"),
-  name: z.string().min(2, "Gym name must be at least 2 characters"),
-  phone: z.string().optional().nullable(),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Gym name must be at least 2 characters")
+    .max(120, "Gym name cannot exceed 120 characters"),
+  phone: z.string().trim().max(30, "Phone number too long").optional().nullable(),
+  email: z
+    .string()
+    .trim()
+    .max(160, "Email address too long")
+    .refine(
+      (val) => val === "" || z.string().email().safeParse(val).success,
+      "Enter a valid email address"
+    )
+    .optional()
+    .nullable(),
+  address: z
+    .string()
+    .trim()
+    .max(300, "Address cannot exceed 300 characters")
+    .optional()
+    .nullable(),
 });
 
 export async function updateGymProfileAction(input: z.infer<typeof updateGymProfileSchema>) {
@@ -21,18 +42,43 @@ export async function updateGymProfileAction(input: z.infer<typeof updateGymProf
 
     const supabase = await createClient();
 
-    const { error } = await supabase
-      .from("gyms")
-      .update({
-        name: validated.name.trim(),
-        phone: validated.phone?.trim() || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", validated.gymId);
+    const updatePayload: {
+      name: string;
+      phone: string | null;
+      updated_at: string;
+      email?: string | null;
+      address?: string | null;
+    } = {
+      name: validated.name.trim(),
+      phone: validated.phone?.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
 
-    if (error) {
-      return { success: false, error: error.message };
+    if (validated.email !== undefined) {
+      updatePayload.email = validated.email?.trim() || null;
     }
+    if (validated.address !== undefined) {
+      updatePayload.address = validated.address?.trim() || null;
+    }
+
+    const { data: updatedGym, error } = await supabase
+      .from("gyms")
+      .update(updatePayload)
+      .eq("id", context.gymId)
+      .select("id")
+      .single();
+
+    if (error || !updatedGym) {
+      return {
+        success: false,
+        error: error?.message || "Gym workspace not found or update denied",
+      };
+    }
+
+    revalidatePath(`/app/${context.gymId}/settings`);
+    revalidatePath(`/app/${context.gymId}/dashboard`);
+    revalidatePath(`/app/${context.gymId}/payments`);
+    revalidatePath(`/app/${context.gymId}/notices`);
 
     return { success: true };
   } catch (err: unknown) {
@@ -58,30 +104,21 @@ export async function createPlanAction(input: z.infer<typeof createPlanSchema>) 
   try {
     const validated = createPlanSchema.parse(input);
 
-    let branchId = validated.branchId;
-    if (!branchId) {
-      const supabase = await createClient();
-      const { data: defaultBranch } = await supabase
-        .from("branches")
-        .select("id")
-        .eq("gym_id", validated.gymId)
-        .eq("is_active", true)
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
+    const context = await getAuthorizedActionContext({
+      gymId: validated.gymId,
+      capability: "plans:manage",
+      targetBranchId: validated.branchId,
+    });
 
-      if (!defaultBranch?.id) {
-        return { success: false, error: "No active branch found to associate plan with" };
-      }
-      branchId = defaultBranch.id;
-    }
+    const branchId =
+      validated.branchId || context.accessibleBranches[0]?.id;
 
     if (!branchId) {
-      return { success: false, error: "Target branch ID is required" };
+      return { success: false, error: "No active branch found to associate plan with" };
     }
 
     return await baseCreatePlanAction({
-      gymId: validated.gymId,
+      gymId: context.gymId,
       branchId,
       name: validated.name,
       durationDays: validated.durationDays,
@@ -134,17 +171,22 @@ export async function redeemPilotCodeAction(params: {
     // Extend trial to 60 days from now
     const pilotEndsAt = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString();
 
-    const { error: accErr } = await supabase
+    const { data: updatedAccount, error: accErr } = await supabase
       .from("accounts")
       .update({
         trial_ends_at: pilotEndsAt,
         subscription_tier: "pro",
       })
-      .eq("id", gym.account_id);
+      .eq("id", gym.account_id)
+      .select("id")
+      .single();
 
-    if (accErr) {
-      return { success: false, error: accErr.message };
+    if (accErr || !updatedAccount) {
+      return { success: false, error: accErr?.message || "Failed to update subscription tier" };
     }
+
+    revalidatePath(`/app/${context.gymId}/settings`);
+    revalidatePath(`/app/${context.gymId}/dashboard`);
 
     return {
       success: true,

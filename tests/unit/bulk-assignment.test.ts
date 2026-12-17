@@ -75,6 +75,43 @@ let mockPayments: any[] = [];
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockImplementation(async () => ({
+    rpc: vi.fn().mockImplementation(async (fnName: string, args: Record<string, unknown>) => {
+      if (fnName !== "assign_membership_v1") {
+        return { data: null, error: { code: "PGRST202", message: `Unknown RPC ${fnName}` } };
+      }
+      const plan = mockPlans.find((p) => p.id === args.p_plan_id);
+      if (!plan) {
+        return { data: null, error: { message: "Plan not found" } };
+      }
+      const endDate = calculateMembershipEndDate(
+        String(args.p_start_date),
+        plan.duration_days
+      );
+      const id = `membership-auto-${mockMemberships.length + 1}`;
+      mockMemberships.push({
+        id,
+        gym_id: String(args.p_gym_id),
+        branch_id: String(args.p_branch_id),
+        member_id: String(args.p_member_id),
+        plan_id: String(args.p_plan_id),
+        start_date: String(args.p_start_date),
+        end_date: endDate,
+        status: "active",
+        notes: String(args.p_notes || ""),
+      });
+      return {
+        data: {
+          success: true,
+          is_duplicate: false,
+          membership_id: id,
+          payment_id: null,
+          start_date: args.p_start_date,
+          end_date: endDate,
+          plan_name: plan.name,
+        },
+        error: null,
+      };
+    }),
     from: (table: string) => {
       if (table === "membership_plans") {
         return {

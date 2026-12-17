@@ -157,3 +157,88 @@ export function getMemberAccountStatusMeta(status: string | null | undefined): {
       };
   }
 }
+
+export type MemberGender = "male" | "female" | "other";
+
+export const MEMBER_GENDER_OPTIONS: readonly {
+  value: MemberGender;
+  label: string;
+}[] = [
+  { value: "male", label: "Male" },
+  { value: "female", label: "Female" },
+  { value: "other", label: "Other" },
+];
+
+export function formatGenderLabel(gender: string | null | undefined): string {
+  switch (gender) {
+    case "male":
+      return "Male";
+    case "female":
+      return "Female";
+    case "other":
+      return "Other";
+    default:
+      return "Not provided";
+  }
+}
+
+export function isValidCalendarISODate(dateStr: string | null | undefined): boolean {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  return (
+    utc.getUTCFullYear() === y &&
+    utc.getUTCMonth() === m - 1 &&
+    utc.getUTCDate() === d
+  );
+}
+
+/**
+ * Calculates whole years from an ISO YYYY-MM-DD date of birth against IST today
+ * (or optional referenceDateIST). Never persists age separately.
+ */
+export function calculateAgeFromDOB(
+  dobStr: string | null | undefined,
+  referenceDateIST?: string
+): number | null {
+  if (!isValidCalendarISODate(dobStr)) return null;
+  const refStr =
+    referenceDateIST && isValidCalendarISODate(referenceDateIST)
+      ? referenceDateIST
+      : getTodayIST();
+
+  const [by, bm, bd] = (dobStr as string).split("-").map(Number);
+  const [ry, rm, rd] = refStr.split("-").map(Number);
+
+  let age = ry - by;
+  if (rm < bm || (rm === bm && rd < bd)) {
+    age -= 1;
+  }
+
+  if (age < 0 || age > 120) return null;
+  return age;
+}
+
+const MISSING_EXTENDED_MEMBER_COLUMNS = [
+  "gender",
+  "date_of_birth",
+  "address",
+  "emergency_contact_name",
+  "emergency_contact_phone",
+] as const;
+
+export function isMissingMemberExtendedColumnError(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  const msg = String(error.message || "").toLowerCase();
+  const code = String(error.code || "").toUpperCase();
+  const looksLikeMissingCol =
+    code === "42703" ||
+    code === "PGRST204" ||
+    msg.includes("does not exist") ||
+    msg.includes("schema cache");
+  if (!looksLikeMissingCol) return false;
+  return MISSING_EXTENDED_MEMBER_COLUMNS.some((col) => msg.includes(col));
+}

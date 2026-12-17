@@ -2,210 +2,365 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, X, Bell, Loader2 } from "lucide-react";
-import { createNoticeAction } from "@/lib/actions/notices";
+import { Plus, Bell, Loader2, CheckCircle2 } from "lucide-react";
+import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import {
+  createNoticeAction,
+  updateNoticeAction,
+} from "@/lib/actions/notices";
+import {
+  createNoticeSchema,
+  updateNoticeSchema,
+  toNoticeDateInputValue,
+} from "@/lib/validations/notices";
+import { getTodayIST } from "@/lib/utils";
 
-interface CreateNoticeModalProps {
-  gymId: string;
-  branches: { id: string; name: string }[];
+export interface NoticeBranchOption {
+  id: string;
+  name: string;
 }
 
-export function CreateNoticeModal({ gymId, branches }: CreateNoticeModalProps) {
+export interface EditableNoticeItem {
+  id: string;
+  branchId: string | null;
+  title: string;
+  content: string;
+  priority: "normal" | "important" | "urgent";
+  expiresAt?: string | null;
+}
+
+interface NoticeFormModalProps {
+  gymId: string;
+  branches: NoticeBranchOption[];
+  allowGymWide?: boolean;
+  isOpen: boolean;
+  onClose: () => void;
+  mode: "create" | "edit";
+  notice?: EditableNoticeItem | null;
+  onSaved?: (message: string) => void;
+}
+
+function NoticeFormBody({
+  gymId,
+  branches,
+  allowGymWide = true,
+  isOpen,
+  onClose,
+  mode,
+  notice,
+  onSaved,
+}: NoticeFormModalProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
-  const [isOpen, setIsOpen] = useState(false);
+  const todayIST = getTodayIST();
+
+  const defaultBranchId =
+    mode === "edit" && notice
+      ? notice.branchId || (allowGymWide ? "" : branches[0]?.id || "")
+      : allowGymWide
+        ? ""
+        : branches[0]?.id || "";
+
+  const [title, setTitle] = useState(
+    mode === "edit" && notice ? notice.title : ""
+  );
+  const [content, setContent] = useState(
+    mode === "edit" && notice ? notice.content : ""
+  );
+  const [priority, setPriority] = useState<"normal" | "important" | "urgent">(
+    mode === "edit" && notice ? notice.priority : "normal"
+  );
+  const [branchId, setBranchId] = useState<string>(defaultBranchId);
+  const [expiresAt, setExpiresAt] = useState<string>(
+    mode === "edit" && notice ? toNoticeDateInputValue(notice.expiresAt) : ""
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [priority, setPriority] = useState<"normal" | "important" | "urgent">("normal");
-  const [branchId, setBranchId] = useState<string>(""); // empty = all branches
-  const [expiresAt, setExpiresAt] = useState<string>("");
+  const formId = mode === "create" ? "create-notice-form" : "edit-notice-form";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError(null);
 
-    if (!title.trim() || !content.trim()) {
-      setError("Please fill in both title and announcement message");
+    if (!allowGymWide && !branchId) {
+      setError("Please select an assigned branch");
       return;
     }
 
-    setLoading(true);
+    if (expiresAt.trim() && expiresAt.trim() < todayIST) {
+      setError("Expiry date cannot be in the past");
+      return;
+    }
 
-    let res;
-    try {
-      res = await createNoticeAction({
+    if (mode === "create") {
+      const parsed = createNoticeSchema.safeParse({
         gymId,
         branchId: branchId || null,
         title: title.trim(),
         content: content.trim(),
         priority,
-        expiresAt: expiresAt || null,
+        expiresAt: expiresAt.trim() || null,
       });
+      if (!parsed.success) {
+        setError(parsed.error.issues[0]?.message || "Invalid notice details");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const res = await createNoticeAction(parsed.data);
+        if (!res || !res.success) {
+          setError(res?.error || "Failed to publish notice");
+          setLoading(false);
+          return;
+        }
+        setLoading(false);
+        onClose();
+        onSaved?.("Notice published successfully.");
+        startTransition(() => router.refresh());
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to publish notice");
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (!notice) return;
+    const parsedUpdate = updateNoticeSchema.safeParse({
+      gymId,
+      noticeId: notice.id,
+      branchId: branchId || null,
+      title: title.trim(),
+      content: content.trim(),
+      priority,
+      expiresAt: expiresAt.trim() || null,
+    });
+    if (!parsedUpdate.success) {
+      setError(parsedUpdate.error.issues[0]?.message || "Invalid notice details");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await updateNoticeAction(parsedUpdate.data);
+      if (!res || !res.success) {
+        setError(res?.error || "Failed to update notice");
+        setLoading(false);
+        return;
+      }
+      setLoading(false);
+      onClose();
+      onSaved?.("Notice updated successfully.");
+      startTransition(() => router.refresh());
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to publish notice");
+      setError(err instanceof Error ? err.message : "Failed to update notice");
       setLoading(false);
-      return;
     }
-
-    if (!res || !res.success) {
-      setError(res?.error || "Failed to publish notice");
-      setLoading(false);
-      return;
-    }
-
-    setLoading(false);
-    setIsOpen(false);
-    setTitle("");
-    setContent("");
-    setPriority("normal");
-    setExpiresAt("");
-
-    setTimeout(() => {
-      startTransition(() => {
-        router.refresh();
-      });
-    }, 200);
   }
+
+  return (
+    <ResponsiveMemberDialog
+      isOpen={isOpen}
+      onRequestClose={onClose}
+      title={mode === "create" ? "New Announcement" : "Edit Announcement"}
+      subtitle={
+        mode === "create"
+          ? "Broadcast operational updates to the member portal"
+          : "Update notice text, branch scope, or expiry date"
+      }
+      icon={<Bell className="w-5 h-5" />}
+      maxWidthClass="md:max-w-[520px]"
+      footer={
+        <div className="flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 px-4 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form={formId}
+            disabled={loading}
+            className="h-10 inline-flex items-center gap-2 px-5 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {loading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {mode === "create" ? "Broadcast Notice" : "Save Changes"}
+            </span>
+          </button>
+        </div>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div
+            role="alert"
+            className="p-3 bg-destructive-bg border border-destructive-border text-destructive-foreground rounded-xl text-xs font-semibold"
+          >
+            {error}
+          </div>
+        )}
+
+        <div>
+          <label
+            htmlFor={`${formId}-title`}
+            className="block text-xs font-semibold text-foreground mb-1.5"
+          >
+            Announcement Title
+          </label>
+          <input
+            id={`${formId}-title`}
+            type="text"
+            required
+            minLength={3}
+            maxLength={120}
+            placeholder="e.g. Gym Maintenance Hours this Sunday"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor={`${formId}-content`}
+            className="block text-xs font-semibold text-foreground mb-1.5"
+          >
+            Message Details
+          </label>
+          <textarea
+            id={`${formId}-content`}
+            rows={4}
+            required
+            minLength={5}
+            maxLength={2000}
+            placeholder="Write message details for members..."
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            className="w-full p-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor={`${formId}-priority`}
+              className="block text-xs font-semibold text-foreground mb-1.5"
+            >
+              Priority Level
+            </label>
+            <select
+              id={`${formId}-priority`}
+              value={priority}
+              onChange={(e) =>
+                setPriority(e.target.value as "normal" | "important" | "urgent")
+              }
+              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+            >
+              <option value="normal">Normal (Informational)</option>
+              <option value="important">Important (Highlighted)</option>
+              <option value="urgent">Urgent (High Alert)</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor={`${formId}-branch`}
+              className="block text-xs font-semibold text-foreground mb-1.5"
+            >
+              Target Branch
+            </label>
+            <select
+              id={`${formId}-branch`}
+              value={branchId}
+              onChange={(e) => setBranchId(e.target.value)}
+              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+            >
+              {allowGymWide && (
+                <option value="">All Branches (Gym-Wide)</option>
+              )}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor={`${formId}-expires`}
+            className="block text-xs font-semibold text-foreground mb-1.5"
+          >
+            Expiry Date (Optional, IST end of day)
+          </label>
+          <input
+            id={`${formId}-expires`}
+            type="date"
+            min={todayIST}
+            value={expiresAt}
+            onChange={(e) => setExpiresAt(e.target.value)}
+            className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+          />
+          <p className="text-xs text-muted-foreground mt-1">
+            After expiry, members no longer see the announcement on their portal.
+          </p>
+        </div>
+      </form>
+    </ResponsiveMemberDialog>
+  );
+}
+
+export function NoticeFormModal(props: NoticeFormModalProps) {
+  if (!props.isOpen) return null;
+  const resetKey = `${props.mode}-${props.notice?.id || "new"}-${props.isOpen ? "open" : "closed"}`;
+  return <NoticeFormBody key={resetKey} {...props} />;
+}
+
+interface CreateNoticeModalProps {
+  gymId: string;
+  branches: NoticeBranchOption[];
+  allowGymWide?: boolean;
+  onCreated?: (message: string) => void;
+}
+
+export function CreateNoticeModal({
+  gymId,
+  branches,
+  allowGymWide = true,
+  onCreated,
+}: CreateNoticeModalProps) {
+  const [isOpen, setIsOpen] = useState(false);
 
   return (
     <>
       <button
+        type="button"
         onClick={() => setIsOpen(true)}
-        className="h-11 flex items-center gap-2 px-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-sm font-bold shadow-xs transition-all active:scale-[0.98]"
+        className="min-h-10 inline-flex items-center gap-2 px-4 bg-primary hover:bg-primary-hover text-primary-foreground rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer"
       >
-        <Plus className="w-4 h-4" />
-        Post Announcement
+        <Plus className="w-4 h-4 shrink-0" />
+        <span>Post Announcement</span>
       </button>
 
-      {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-card text-card-foreground rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 text-primary rounded-xl">
-                  <Bell className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-card-foreground">New Gym Announcement</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Broadcast notices instantly to the member portal
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsOpen(false)}
-                className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-xs font-medium">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Announcement Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Gym Maintenance Hours this Sunday"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium transition-all"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Message Details
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="Write message details for members..."
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  className="w-full p-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium transition-all"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Priority Level
-                  </label>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as "normal" | "important" | "urgent")}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 capitalize font-medium transition-all"
-                  >
-                    <option value="normal">Normal (Informational)</option>
-                    <option value="important">Important (Highlighted)</option>
-                    <option value="urgent">Urgent (Red Banner)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Target Branch
-                  </label>
-                  <select
-                    value={branchId}
-                    onChange={(e) => setBranchId(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium transition-all"
-                  >
-                    <option value="">All Branches (Gym-Wide)</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Expiry Date (Optional)
-                </label>
-                <input
-                  type="date"
-                  value={expiresAt}
-                  onChange={(e) => setExpiresAt(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 font-medium transition-all"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(false)}
-                  className="h-11 px-4 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="h-11 flex items-center gap-2 px-5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 active:scale-[0.98]"
-                >
-                  {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Broadcast Notice
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <NoticeFormModal
+        gymId={gymId}
+        branches={branches}
+        allowGymWide={allowGymWide}
+        mode="create"
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        onSaved={onCreated}
+      />
     </>
   );
 }

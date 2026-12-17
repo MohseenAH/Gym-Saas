@@ -1,4 +1,5 @@
 import { verifyInvitationTokenAction } from "@/lib/actions/invitations";
+import { getCachedUser } from "@/lib/supabase/server";
 import { StaffAcceptanceClient } from "./client";
 import { AlertTriangle } from "lucide-react";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
@@ -8,9 +9,33 @@ interface PageProps {
   params: Promise<{ token: string }>;
 }
 
+function getRealInviteEmail(email?: string | null): string | undefined {
+  if (!email) return undefined;
+  const trimmed = email.trim();
+  if (!trimmed || trimmed.endsWith("@wa.invite") || trimmed.endsWith("@invite.local")) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function getResolvedInvitePhone(
+  phone?: string | null,
+  email?: string | null
+): string | undefined {
+  if (phone && phone.trim()) return phone.trim();
+  if (email && email.endsWith("@wa.invite")) {
+    const raw = email.replace("@wa.invite", "").trim();
+    return raw || undefined;
+  }
+  return undefined;
+}
+
 export default async function StaffInvitePage({ params }: PageProps) {
   const { token } = await params;
-  const verification = await verifyInvitationTokenAction(token);
+  const [verification, currentUser] = await Promise.all([
+    verifyInvitationTokenAction(token),
+    getCachedUser(),
+  ]);
 
   if (!verification || !verification.valid || verification.type !== "staff") {
     return (
@@ -55,7 +80,14 @@ export default async function StaffInvitePage({ params }: PageProps) {
           token={token}
           gymName={verification.gym_name}
           role={verification.role}
-          invitedEmail={verification.email}
+          invitedEmail={getRealInviteEmail(verification.email)}
+          invitedPhone={getResolvedInvitePhone(verification.phone, verification.email)}
+          signedInEmail={currentUser?.email || undefined}
+          signedInName={
+            typeof currentUser?.user_metadata?.full_name === "string"
+              ? currentUser.user_metadata.full_name
+              : undefined
+          }
         />
       </div>
     </div>

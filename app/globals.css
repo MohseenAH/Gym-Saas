@@ -131,6 +131,24 @@ input, select, textarea {
   font-family: inherit;
 }
 
+/* Scoped flex-shrink protection for Lucide UI icons inside interactive controls */
+:where(button, a, [role="button"], label) svg.lucide {
+  flex-shrink: 0;
+}
+
+/* Token-consistent browser autofill override for all light and dark themes */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--foreground);
+  -webkit-box-shadow: 0 0 0 1000px var(--input-bg) inset;
+  box-shadow: 0 0 0 1000px var(--input-bg) inset;
+  caret-color: var(--foreground);
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 @media (max-width: 768px) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   select,
@@ -171,7 +189,9 @@ input, select, textarea {
 :root,
 html[data-theme="titanium-chalk"],
 html[data-theme="emerald-mist"],
-html[data-theme="alpine-jade"] {
+html[data-theme="alpine-jade"],
+html[data-theme="glacier-frost"] [data-auth-surface],
+html[data-theme="glacier-slate"] [data-auth-surface] {
   color-scheme: light;
   --background: #F4F5F7;
   --canvas: #F7F8FA;
@@ -408,7 +428,8 @@ html[data-theme="obsidian-champagne"] {
 /* 4. Dark — Obsidian Ember (Aliases: electric-sapphire, arctic-titanium) */
 html[data-theme="obsidian-ember"],
 html[data-theme="electric-sapphire"],
-html[data-theme="arctic-titanium"] {
+html[data-theme="arctic-titanium"],
+html[data-theme="obsidian-champagne"] [data-auth-surface] {
   color-scheme: dark;
   --background: #0E0E10;
   --canvas: #121214;

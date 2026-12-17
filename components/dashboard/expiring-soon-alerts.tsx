@@ -135,7 +135,7 @@ export function ExpiringSoonAlerts({
                   href={waReminderUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#15803D] hover:bg-[#166534] text-white rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
                   title="Send WhatsApp Renewal Reminder"
                 >
                   <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />

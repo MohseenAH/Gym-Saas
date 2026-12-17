@@ -18,7 +18,7 @@ import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import {
   ExpandableMemberCard,
   MemberCardGrid,
-  type MemberStatusTone,
+  type ExpandableMemberFact,
 } from "@/components/ui/expandable-member-card";
 import { QuickEnrollModal } from "@/components/members/quick-enroll-modal";
 import { BulkImportModal } from "@/components/members/bulk-import-modal";
@@ -28,21 +28,26 @@ export interface MemberListItem {
   fullName: string;
   phone: string;
   email?: string | null;
+  avatarUrl?: string | null;
   status: "active" | "inactive" | "suspended";
   notes?: string | null;
   createdAt: string;
   userId?: string | null;
   branchId?: string;
   branchName: string;
+  joiningDate?: string | null;
   activePlan?: {
     name: string;
+    startDate?: string;
     endDate: string;
     daysLeft: number;
     isExpired: boolean;
     isExpiringSoon: boolean;
+    isUpcoming?: boolean;
     isTrial?: boolean;
   } | null;
-  outstandingDues?: number;
+  outstandingDues?: number | null;
+  isBalanceKnown?: boolean;
   lastVisit?: string | null;
   hasPendingInvite: boolean;
 }
@@ -52,14 +57,17 @@ interface MembersTableClientProps {
   branchId?: string;
   members: MemberListItem[];
   branches: { id: string; name: string }[];
+  quickImportBranches?: { id: string; name: string }[];
   plans?: Array<{
     id: string;
     name: string;
     price: number;
     durationDays: number;
+    branchId?: string | null;
   }>;
   permissions?: {
     canManageMembers?: boolean;
+    canQuickImport?: boolean;
     canViewFinancials?: boolean;
   };
 }
@@ -94,7 +102,7 @@ function formatEndDateLabel(dateStr: string): string {
 }
 
 function getMemberCardPresentation(m: MemberListItem): {
-  status: MemberStatusTone;
+  status: React.ComponentProps<typeof ExpandableMemberCard>["status"];
   expiryLabel?: string;
   expiryValue?: string;
   expiryTone: "default" | "warning" | "danger" | "success";
@@ -110,7 +118,9 @@ function getMemberCardPresentation(m: MemberListItem): {
 
   const formattedEnd = formatEndDateLabel(m.activePlan.endDate);
   const pendingBalance =
-    typeof m.outstandingDues === "number" ? m.outstandingDues : undefined;
+    m.isBalanceKnown !== false && typeof m.outstandingDues === "number"
+      ? m.outstandingDues
+      : undefined;
 
   if (m.activePlan.isExpired) {
     return {
@@ -118,6 +128,18 @@ function getMemberCardPresentation(m: MemberListItem): {
       expiryLabel: "Expired on",
       expiryValue: formattedEnd,
       expiryTone: "danger",
+      pendingBalance,
+    };
+  }
+
+  if (m.activePlan.isUpcoming) {
+    return {
+      status: "upcoming",
+      expiryLabel: "Starts on",
+      expiryValue: m.activePlan.startDate
+        ? formatEndDateLabel(m.activePlan.startDate)
+        : formattedEnd,
+      expiryTone: "default",
       pendingBalance,
     };
   }
@@ -156,10 +178,12 @@ export function MembersTableClient({
   branchId = "",
   members,
   branches,
+  quickImportBranches,
   plans = [],
   permissions,
 }: MembersTableClientProps) {
   const canManageMembers = permissions?.canManageMembers ?? true;
+  const canQuickImport = permissions?.canQuickImport ?? canManageMembers;
   const canViewFinancials = permissions?.canViewFinancials ?? true;
 
   const [search, setSearch] = useState("");
@@ -197,7 +221,7 @@ export function MembersTableClient({
         unassigned++;
       } else if (m.activePlan.isExpired) {
         expired++;
-      } else {
+      } else if (!m.activePlan.isUpcoming) {
         active++;
         if (m.activePlan.isExpiringSoon) expiring++;
         if (m.activePlan.isTrial) trial++;
@@ -237,15 +261,15 @@ export function MembersTableClient({
       }
 
       if (activeFilterType === "active") {
-        if (!m.activePlan || m.activePlan.isExpired) return false;
+        if (!m.activePlan || m.activePlan.isExpired || m.activePlan.isUpcoming) return false;
       } else if (activeFilterType === "expiring") {
-        if (!m.activePlan || m.activePlan.isExpired || !m.activePlan.isExpiringSoon) {
+        if (!m.activePlan || m.activePlan.isExpired || m.activePlan.isUpcoming || !m.activePlan.isExpiringSoon) {
           return false;
         }
       } else if (activeFilterType === "expired") {
         if (!m.activePlan || !m.activePlan.isExpired) return false;
       } else if (activeFilterType === "trial") {
-        if (!m.activePlan || m.activePlan.isExpired || !m.activePlan.isTrial) {
+        if (!m.activePlan || m.activePlan.isExpired || m.activePlan.isUpcoming || !m.activePlan.isTrial) {
           return false;
         }
       } else if (activeFilterType === "unassigned") {
@@ -324,6 +348,11 @@ export function MembersTableClient({
 
   const effectiveBranchId = branchId || branches[0]?.id || "";
   const isMultiBranch = branches.length > 1;
+  const resolvedQuickImportBranches = quickImportBranches ?? branches;
+  const quickImportInitialBranchId =
+    resolvedQuickImportBranches.length === 1
+      ? resolvedQuickImportBranches[0]?.id || ""
+      : branchId;
 
   return (
     <div className="space-y-3.5 sm:space-y-4 text-foreground">
@@ -333,27 +362,32 @@ export function MembersTableClient({
           Members
         </h1>
 
-        {canManageMembers && (
+        {(canManageMembers || canQuickImport) && (
           <div className="flex items-center gap-2 shrink-0">
-            <QuickEnrollModal
-              gymId={gymId}
-              branchId={effectiveBranchId}
-              branches={branches}
-              plans={plans}
-              compactIconOnMobile
-              triggerLabel="Add member"
-              triggerAriaLabel="Add member"
-              triggerClassName="min-h-[44px] min-w-[44px] w-11 md:w-auto px-0 md:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground border border-primary text-xs sm:text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <BulkImportModal
-              gymId={gymId}
-              branchId={effectiveBranchId}
-              branches={branches}
-              compactIconOnMobile
-              triggerLabel="Bulk import"
-              triggerAriaLabel="Bulk import members"
-              triggerClassName="min-h-[44px] min-w-[44px] w-11 md:w-auto px-0 md:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-card hover:bg-hover text-foreground border border-border-strong text-xs sm:text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
+            {canManageMembers && (
+              <QuickEnrollModal
+                gymId={gymId}
+                branchId={effectiveBranchId}
+                branches={branches}
+                plans={plans}
+                compactIconOnMobile
+                triggerLabel="Add member"
+                triggerAriaLabel="Add member"
+                triggerClassName="min-h-[44px] min-w-[44px] w-11 md:w-auto px-0 md:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground border border-primary text-xs sm:text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            )}
+            {canQuickImport && (
+              <BulkImportModal
+                gymId={gymId}
+                branchId={quickImportInitialBranchId}
+                branches={resolvedQuickImportBranches}
+                plans={plans.map((p) => ({ ...p, isActive: true }))}
+                compactIconOnMobile
+                triggerLabel="Bulk import"
+                triggerAriaLabel="Bulk import members"
+                triggerClassName="min-h-[44px] min-w-[44px] w-11 md:w-auto px-0 md:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-card hover:bg-hover text-foreground border border-border-strong text-xs sm:text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            )}
           </div>
         )}
       </div>
@@ -615,10 +649,26 @@ export function MembersTableClient({
             {paginatedMembers.map((m) => {
               const cardProps = getMemberCardPresentation(m);
               const isExpanded = expandedMemberId === m.id;
+              const extraFacts: ExpandableMemberFact[] = [];
+              if (m.joiningDate) {
+                extraFacts.push({
+                  label: "Joined",
+                  value: formatEndDateLabel(m.joiningDate),
+                  tone: "default",
+                });
+              }
+              if (canViewFinancials && m.isBalanceKnown === false && m.activePlan) {
+                extraFacts.push({
+                  label: "Pending fees",
+                  value: "Not recorded",
+                  tone: "default",
+                });
+              }
               return (
                 <ExpandableMemberCard
                   key={m.id}
                   fullName={m.fullName}
+                  avatarUrl={m.avatarUrl}
                   status={cardProps.status}
                   planName={m.activePlan?.name ?? null}
                   branchName={m.branchName}
@@ -630,6 +680,7 @@ export function MembersTableClient({
                   lastVisit={m.lastVisit}
                   pendingBalance={cardProps.pendingBalance}
                   showFinancials={canViewFinancials}
+                  extraFacts={extraFacts.length > 0 ? extraFacts : undefined}
                   profileHref={`/app/${gymId}/members/${m.id}`}
                   expanded={isExpanded}
                   onToggleExpand={(next) =>

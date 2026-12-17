@@ -2,7 +2,7 @@ import { createClient, getCachedUser } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, LogOut, Plus, MapPin } from "lucide-react";
+import { ArrowRight, LogOut, Plus, MapPin, ShieldCheck, User } from "lucide-react";
 import { logoutAction } from "@/lib/actions/auth";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
 
@@ -205,7 +205,9 @@ export default async function SelectWorkspacePage() {
           {staffRoles.map((item) => {
             const thumb = THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
             const isOwner = item.role.toLowerCase() === "owner";
-            const roleLabel = isOwner ? "👑 Owner" : `👤 ${item.role.charAt(0).toUpperCase() + item.role.slice(1)}`;
+            const roleLabel = isOwner
+              ? "Owner"
+              : `${item.role.charAt(0).toUpperCase() + item.role.slice(1)}`;
 
             return (
               <Link
@@ -232,11 +234,16 @@ export default async function SelectWorkspacePage() {
                     </h3>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B] truncate">
-                        <MapPin className="w-3 h-3 text-[#94A3B8] shrink-0" />
+                        <MapPin className="w-3 h-3 text-[#94A3B8] shrink-0" aria-hidden="true" />
                         {item.gyms?.address || "Main Branch"}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#2563EB] border border-blue-200/60 shrink-0">
-                        {roleLabel}
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#2563EB] border border-blue-200/60 shrink-0">
+                        {isOwner ? (
+                          <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{roleLabel}</span>
                       </span>
                     </div>
                   </div>
@@ -278,11 +285,12 @@ export default async function SelectWorkspacePage() {
                     </h3>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B] truncate">
-                        <MapPin className="w-3 h-3 text-[#94A3B8] shrink-0" />
+                        <MapPin className="w-3 h-3 text-[#94A3B8] shrink-0" aria-hidden="true" />
                         {branchName}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 shrink-0">
-                        👤 Member
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 shrink-0">
+                        <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>Member</span>
                       </span>
                     </div>
                   </div>

@@ -260,6 +260,7 @@ interface ProfileAccountMenuProps {
   userName?: string;
   planLabel: string;
   branches?: ShellBranch[];
+  currentBranchId?: string | null;
   compact?: boolean;
 }
 
@@ -271,6 +272,7 @@ function AccountPanelContent({
   userName,
   planLabel,
   branches = [],
+  currentBranchId = null,
   showBranchSelector = false,
   onNavigate,
 }: {
@@ -281,6 +283,7 @@ function AccountPanelContent({
   userName?: string;
   planLabel: string;
   branches?: ShellBranch[];
+  currentBranchId?: string | null;
   showBranchSelector?: boolean;
   onNavigate: () => void;
 }) {
@@ -325,6 +328,7 @@ function AccountPanelContent({
             gymId={gymId}
             branches={branches}
             role={role}
+            currentBranchId={currentBranchId}
             compact
           />
         </div>
@@ -450,6 +454,7 @@ export function ProfileAccountMenu({
   userName,
   planLabel,
   branches = [],
+  currentBranchId = null,
   compact = false,
 }: ProfileAccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -512,6 +517,7 @@ export function ProfileAccountMenu({
             userName={userName}
             planLabel={planLabel}
             branches={branches}
+            currentBranchId={currentBranchId}
             showBranchSelector={compact}
             onNavigate={() => setOpen(false)}
           />
@@ -534,6 +540,7 @@ export function MyProfileModal({
   userName,
   planLabel,
   branches = [],
+  currentBranchId = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -544,6 +551,7 @@ export function MyProfileModal({
   userName?: string;
   planLabel: string;
   branches?: ShellBranch[];
+  currentBranchId?: string | null;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -596,6 +604,7 @@ export function MyProfileModal({
           userName={userName}
           planLabel={planLabel}
           branches={branches}
+          currentBranchId={currentBranchId}
           showBranchSelector
           onNavigate={onClose}
         />

@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
     root: __dirname,
   },
   experimental: {
+    serverActions: {
+      bodySizeLimit: "2mb",
+    },
     staleTimes: {
       dynamic: 30,
       static: 180,

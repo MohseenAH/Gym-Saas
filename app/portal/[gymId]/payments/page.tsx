@@ -2,6 +2,12 @@ import { createClient, getCachedUser } from "@/lib/supabase/server";
 import { Calendar } from "lucide-react";
 import { PayDuesModal } from "@/components/portal/pay-dues-modal";
 import { PortalPaymentsClient } from "@/components/portal/portal-payments-client";
+import { getTodayIST } from "@/lib/utils";
+import {
+  classifyMembershipLifecycle,
+  computeMembershipFinancials,
+  roundMoney,
+} from "@/lib/utils/membership-dues";
 
 interface BranchRelation {
   name: string;
@@ -32,7 +38,7 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
   const { data: member } = await supabase
     .from("members")
     .select(
-      "id, full_name, phone, email, avatar_url, branch_id, branches(name, address, city, gyms(name, phone, email, address))"
+      "id, full_name, phone, email, avatar_url, branch_id, imported_at, branches(name, address, city, gyms(name, phone, email, address))"
     )
     .eq("user_id", user?.id)
     .single();
@@ -53,36 +59,122 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
     branchData?.gyms?.address || branchData?.address || undefined;
   const branchName = branchData?.name || "Main Branch";
 
-  // Parallel fetch: active membership and payment receipts
-  const [membershipRes, paymentsRes] = await Promise.all([
+  // Parallel fetch: member contracts and payment receipts
+  const todayIST = getTodayIST();
+  const [membershipsRes, paymentsRes] = await Promise.all([
     supabase
       .from("memberships")
-      .select("id, start_date, end_date, pending_dues, status, membership_plans(name, price)")
+      .select(
+        "id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price)"
+      )
       .eq("member_id", member.id)
-      .eq("status", "active")
-      .maybeSingle(),
+      .in("status", ["active", "expired"])
+      .order("end_date", { ascending: false }),
     supabase
       .from("payments")
       .select(
-        "id, amount, payment_method, payment_status, payment_date, notes, created_at, memberships(start_date, end_date, pending_dues, membership_plans(name))"
+        "id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_at, memberships(id, start_date, end_date, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price))"
       )
       .eq("member_id", member.id)
       .order("payment_date", { ascending: false }),
   ]);
 
-  const membership = membershipRes.data;
+  const candidateMemberships = membershipsRes.data || [];
+  const membership =
+    candidateMemberships.find(
+      (m) => m.status === "active" && (!m.start_date || m.start_date <= todayIST) && m.end_date >= todayIST
+    ) ||
+    candidateMemberships.find((m) => m.status === "active" && m.start_date > todayIST) ||
+    candidateMemberships[0] ||
+    null;
   const allPayments = paymentsRes.data || [];
+
+  const verifiedPaidByMembership = new Map<string, number>();
+  for (const p of allPayments) {
+    if (
+      p.membership_id &&
+      (p.payment_status === "paid" || p.payment_status === "partial")
+    ) {
+      verifiedPaidByMembership.set(
+        p.membership_id,
+        (verifiedPaidByMembership.get(p.membership_id) || 0) + Number(p.amount || 0)
+      );
+    }
+  }
+
   const planData = membership?.membership_plans as unknown as PlanRelation | null;
   const planName = planData?.name;
-  const planPrice = Number(planData?.price || 0);
+  const memberImportedAt = (member as { imported_at?: string | null }).imported_at;
+
+  const hasPortalBillingError = Boolean(membershipsRes.error || paymentsRes.error);
+  let knownPositiveDuesSum = 0;
+  let hasKnownContract = false;
+  let hasUnknownContract = false;
+  if (!hasPortalBillingError) {
+    for (const contract of candidateMemberships) {
+      const cPlan = contract.membership_plans as unknown as PlanRelation | null;
+      const f = computeMembershipFinancials({
+        isMigrated: contract.is_imported,
+        agreedFee: (contract as { agreed_fee?: number | string | null }).agreed_fee,
+        openingPaidAmount: (contract as { opening_paid_amount?: number | string | null }).opening_paid_amount,
+        openingDueAmount: (contract as { opening_due_amount?: number | string | null }).opening_due_amount,
+        planPrice: cPlan?.price ?? null,
+        verifiedPaymentsTotal: verifiedPaidByMembership.get(contract.id) || 0,
+        memberImportedAt,
+        membershipCreatedAt: (contract as { created_at?: string | null }).created_at,
+        membershipNotes: (contract as { notes?: string | null }).notes,
+      });
+      if (f.isBalanceKnown && f.currentDue !== null) {
+        hasKnownContract = true;
+        knownPositiveDuesSum += f.currentDue;
+      } else {
+        hasUnknownContract = true;
+      }
+    }
+  }
+  const isPortalBalanceKnown =
+    !hasPortalBillingError &&
+    ((hasKnownContract && knownPositiveDuesSum > 0) || !hasUnknownContract);
+  const payDueAmount =
+    !hasPortalBillingError && hasKnownContract && knownPositiveDuesSum > 0
+      ? roundMoney(knownPositiveDuesSum)
+      : null;
+  const activeLifecycle = membership
+    ? classifyMembershipLifecycle({
+        status: membership.status,
+        startDate: membership.start_date,
+        endDate: membership.end_date,
+        todayIST,
+      })
+    : null;
 
   const formattedPayments = allPayments.map((p) => {
     const pMem = p.memberships as unknown as {
+      id?: string;
       start_date?: string | null;
       end_date?: string | null;
-      pending_dues?: number | null;
-      membership_plans?: { name?: string } | null;
+      agreed_fee?: number | string | null;
+      is_imported: boolean;
+      opening_paid_amount?: number | string | null;
+      opening_due_amount?: number | string | null;
+      notes?: string | null;
+      created_at?: string | null;
+      membership_plans?: { name?: string; price?: number | string } | null;
     } | null;
+    const derivedFinancials =
+      pMem && p.membership_id
+        ? computeMembershipFinancials({
+            isMigrated: pMem.is_imported,
+            agreedFee: pMem.agreed_fee,
+            openingPaidAmount: pMem.opening_paid_amount,
+            openingDueAmount: pMem.opening_due_amount,
+            planPrice: pMem.membership_plans?.price ?? null,
+            verifiedPaymentsTotal: verifiedPaidByMembership.get(p.membership_id) || 0,
+            memberImportedAt,
+            membershipCreatedAt: pMem.created_at,
+            membershipNotes: pMem.notes,
+          })
+        : null;
     const utrMatch = p.notes?.match(/utr[:\s#-]+([A-Za-z0-9_-]+)/i);
     return {
       id: p.id,
@@ -92,12 +184,12 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
       paymentDate: p.payment_date,
       createdAt: p.created_at,
       utr: utrMatch?.[1]?.trim() || undefined,
-      planName: pMem?.membership_plans?.name || planName,
+      planName: pMem?.membership_plans?.name || undefined,
       membershipStartDate: pMem?.start_date || undefined,
       membershipEndDate: pMem?.end_date || undefined,
       outstandingDues:
-        pMem?.pending_dues !== undefined && pMem?.pending_dues !== null
-          ? Number(pMem.pending_dues)
+        derivedFinancials && derivedFinancials.currentDue !== null
+          ? derivedFinancials.currentDue
           : undefined,
       notes: p.notes,
     };
@@ -105,6 +197,14 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
 
   return (
     <div className="space-y-6">
+      {hasPortalBillingError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+        >
+          Unable to load your complete billing or payment history right now. Please refresh or check with the gym front desk.
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-foreground tracking-tight">Payments & Invoices</h1>
@@ -119,7 +219,8 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
           membershipId={membership?.id || null}
           gymName={gymName}
           planName={planName}
-          amount={planPrice > 0 ? planPrice : 1500}
+          amount={payDueAmount}
+          isBalanceKnown={isPortalBalanceKnown}
         />
       </div>
 
@@ -133,13 +234,21 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
             <div>
               <div className="text-sm font-bold text-foreground">{planName}</div>
               <div className="text-xs text-muted-foreground mt-0.5">
-                Active until {membership.end_date}
+                {activeLifecycle?.isUpcoming
+                  ? `Starts ${membership.start_date} · Valid until ${membership.end_date}`
+                  : activeLifecycle?.isExpired
+                    ? `Expired on ${membership.end_date}`
+                    : `Active until ${membership.end_date}`}
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <span className="px-3 py-1 bg-emerald-500/10 text-emerald-500 rounded-full text-xs font-bold border border-emerald-500/20 uppercase tracking-wider">
-              Active Plan
+              {activeLifecycle?.isUpcoming
+                ? "Upcoming Plan"
+                : activeLifecycle?.isExpired
+                  ? "Expired Plan"
+                  : "Active Plan"}
             </span>
           </div>
         </div>

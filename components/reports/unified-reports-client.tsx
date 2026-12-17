@@ -40,6 +40,12 @@ import {
   type UnifiedReportPeriod,
 } from "@/lib/reports/report-utils";
 import { APP_TIMEZONE } from "@/lib/config/timezone";
+import {
+  deduplicateById,
+  sumNetConfirmedCollections,
+  summarizeOperationalSnapshot,
+  summarizePeriodFinancials,
+} from "@/lib/analytics/shared-metrics";
 
 export type UnifiedReportTab = "overview" | "financial" | "members" | "attendance";
 
@@ -49,6 +55,8 @@ export interface UnifiedReportMember {
   status: string;
   branchId: string;
   createdDateIST: string;
+  joiningDateIST?: string;
+  isMigrated?: boolean;
 }
 
 export interface UnifiedReportMembership {
@@ -56,6 +64,7 @@ export interface UnifiedReportMembership {
   memberId: string;
   planId?: string | null;
   planName: string;
+  planPrice?: number | null;
   startDate: string;
   endDate: string;
   status: string;
@@ -87,6 +96,7 @@ export interface UnifiedReportExpense {
   expenseDate: string;
   paymentMethod: string;
   branchId: string;
+  status?: string | null;
 }
 
 export interface UnifiedReportsProps {
@@ -153,18 +163,6 @@ function addDaysLocal(baseDateStr: string, deltaDays: number): string {
   return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
 }
 
-function sumConfirmedPayments(rows: UnifiedReportPayment[]): number {
-  let total = 0;
-  for (const p of rows) {
-    if (p.paymentStatus === "paid" || p.paymentStatus === "partial") {
-      total += p.amount;
-    } else if (p.paymentStatus === "refunded") {
-      total -= p.amount;
-    }
-  }
-  return Math.max(0, total);
-}
-
 export function UnifiedReportsClient({
   gymId,
   activeBranchName,
@@ -172,7 +170,7 @@ export function UnifiedReportsClient({
   isMultiBranchScope,
   todayStr: initialTodayStr,
   initialTab = "overview",
-  canViewFinancials,
+  canViewFinancials: authorized,
   members,
   memberships,
   attendance,
@@ -187,15 +185,7 @@ export function UnifiedReportsClient({
     [initialTodayStr]
   );
 
-  const authorizedPayments = useMemo(
-    () => (canViewFinancials && Array.isArray(payments) ? payments : []),
-    [canViewFinancials, payments]
-  );
-  const authorizedExpenses = useMemo(
-    () => (canViewFinancials && Array.isArray(expenses) ? expenses : []),
-    [canViewFinancials, expenses]
-  );
-
+  const canViewFinancials = authorized && payments !== null && expenses !== null;
   const availableTabs = useMemo(() => {
     const tabs: Array<{
       id: UnifiedReportTab;
@@ -203,13 +193,13 @@ export function UnifiedReportsClient({
       icon: typeof LayoutDashboard;
     }> = [{ id: "overview", label: "Overview", icon: LayoutDashboard }];
 
-    if (canViewFinancials) {
+    if (authorized) {
       tabs.push({ id: "financial", label: "Financial", icon: Wallet });
     }
     tabs.push({ id: "members", label: "Members", icon: Users });
     tabs.push({ id: "attendance", label: "Attendance", icon: CalendarCheck });
     return tabs;
-  }, [canViewFinancials]);
+  }, [authorized]);
 
   const safeInitialTab: UnifiedReportTab = useMemo(() => {
     if (availableTabs.some((t) => t.id === initialTab)) {
@@ -296,44 +286,44 @@ export function UnifiedReportsClient({
     setActiveTab(availableTabs[nextIdx].id);
   };
 
-  // Filtered datasets for selected period
-  const periodPayments = useMemo(
+  // Filtered & deduplicated datasets for selected period (reusing shared financial & operational contracts)
+  const financialSummary = useMemo(
     () =>
       canViewFinancials
-        ? authorizedPayments.filter(
-            (p) =>
-              p.paymentDate >= dateRange.startDate &&
-              p.paymentDate <= dateRange.endDate
+        ? summarizePeriodFinancials(
+            payments,
+            expenses,
+            dateRange.startDate,
+            dateRange.endDate
           )
-        : [],
-    [canViewFinancials, authorizedPayments, dateRange]
+        : null,
+    [canViewFinancials, payments, expenses, dateRange]
   );
 
-  const periodExpenses = useMemo(
-    () =>
-      canViewFinancials
-        ? authorizedExpenses.filter(
-            (e) =>
-              e.expenseDate >= dateRange.startDate &&
-              e.expenseDate <= dateRange.endDate
-          )
-        : [],
-    [canViewFinancials, authorizedExpenses, dateRange]
-  );
+  const periodPayments = useMemo(() => financialSummary?.periodPayments ?? [], [financialSummary]);
+  const periodExpenses = useMemo(() => financialSummary?.countableExpenses ?? [], [financialSummary]);
 
   const periodNewMembers = useMemo(
     () =>
-      members.filter(
-        (m) =>
-          m.createdDateIST >= dateRange.startDate &&
-          m.createdDateIST <= dateRange.endDate
-      ),
+      deduplicateById(members).filter((m) => {
+        const effectiveJoinDate =
+          m.joiningDateIST !== undefined && m.joiningDateIST !== null
+            ? m.joiningDateIST
+            : m.isMigrated
+              ? ""
+              : m.createdDateIST;
+        return (
+          Boolean(effectiveJoinDate) &&
+          effectiveJoinDate >= dateRange.startDate &&
+          effectiveJoinDate <= dateRange.endDate
+        );
+      }),
     [members, dateRange]
   );
 
   const periodAttendance = useMemo(
     () =>
-      attendance.filter(
+      deduplicateById(attendance).filter(
         (a) =>
           a.checkInDate >= dateRange.startDate &&
           a.checkInDate <= dateRange.endDate
@@ -341,76 +331,28 @@ export function UnifiedReportsClient({
     [attendance, dateRange]
   );
 
-  // Financial aggregates (authorized roles only)
-  const totalCollections = useMemo(
-    () => sumConfirmedPayments(periodPayments),
-    [periodPayments]
+
+  const operationalSnapshot = useMemo(
+    () =>
+      summarizeOperationalSnapshot({
+        members,
+        memberships,
+        todayIST: todayStr,
+      }),
+    [members, memberships, todayStr]
   );
 
-  const totalExpenses = useMemo(
-    () => periodExpenses.reduce((sum, e) => sum + e.amount, 0),
-    [periodExpenses]
+  const memberSnapshot = useMemo(
+    () => ({
+      totalMembers: operationalSnapshot.totalMembers,
+      healthyActive: operationalSnapshot.healthyActiveMembers,
+      expiringSoon: operationalSnapshot.expiringSoonMembers,
+      withoutValidPlan: operationalSnapshot.withoutValidPlanMembers,
+      validPlansMembersCount: operationalSnapshot.validActivePlanMembers,
+      popularPlans: operationalSnapshot.popularPlans,
+    }),
+    [operationalSnapshot]
   );
-
-  const netCashSurplus = totalCollections - totalExpenses;
-  const cashSurplusMargin =
-    totalCollections > 0 ? (netCashSurplus / totalCollections) * 100 : null;
-
-  // Membership & active-plan snapshot aggregates (strictly mutually exclusive per unique member)
-  const sevenDaysAheadStr = useMemo(
-    () => addDaysLocal(todayStr, 7),
-    [todayStr]
-  );
-
-  const memberSnapshot = useMemo(() => {
-    const validEndByMember = new Map<string, string>();
-    const activePlanCountMap = new Map<string, number>();
-
-    for (const ms of memberships) {
-      if (ms.status === "active" && ms.endDate >= todayStr) {
-        const currentBest = validEndByMember.get(ms.memberId);
-        if (!currentBest || ms.endDate > currentBest) {
-          validEndByMember.set(ms.memberId, ms.endDate);
-        }
-        const planLabel = ms.planName.trim() || "Standard Plan";
-        activePlanCountMap.set(
-          planLabel,
-          (activePlanCountMap.get(planLabel) || 0) + 1
-        );
-      }
-    }
-
-    let healthyActive = 0;
-    let expiringSoon = 0;
-    let withoutValidPlan = 0;
-
-    for (const member of members) {
-      const endDate = validEndByMember.get(member.id);
-      if (!endDate) {
-        withoutValidPlan += 1;
-      } else if (endDate <= sevenDaysAheadStr) {
-        expiringSoon += 1;
-      } else {
-        healthyActive += 1;
-      }
-    }
-
-    const totalMembers = members.length;
-    const validPlansMembersCount = healthyActive + expiringSoon;
-
-    const popularPlans = Array.from(activePlanCountMap.entries())
-      .map(([planName, count]) => ({ planName, count }))
-      .sort((a, b) => b.count - a.count || a.planName.localeCompare(b.planName));
-
-    return {
-      totalMembers,
-      healthyActive,
-      expiringSoon,
-      withoutValidPlan,
-      validPlansMembersCount,
-      popularPlans,
-    };
-  }, [members, memberships, todayStr, sevenDaysAheadStr]);
 
   // Attendance aggregates
   const totalCheckIns = periodAttendance.length;
@@ -441,8 +383,8 @@ export function UnifiedReportsClient({
       const eRows = periodExpenses.filter(
         (e) => e.expenseDate >= bucket.start && e.expenseDate <= bucket.end
       );
-      const collected = sumConfirmedPayments(pRows);
-      const spent = eRows.reduce((s, e) => s + e.amount, 0);
+      const collected = sumNetConfirmedCollections(pRows);
+      const spent = eRows.reduce((s, e) => s + Number(e.amount || 0), 0);
       return {
         ...bucket,
         collected,
@@ -474,9 +416,15 @@ export function UnifiedReportsClient({
     () =>
       standardBuckets.map((bucket) => ({
         ...bucket,
-        newMembers: periodNewMembers.filter(
-          (m) => m.createdDateIST >= bucket.start && m.createdDateIST <= bucket.end
-        ).length,
+        newMembers: periodNewMembers.filter((m) => {
+          const effectiveJoinDate =
+            m.joiningDateIST !== undefined ? m.joiningDateIST : m.createdDateIST;
+          return (
+            Boolean(effectiveJoinDate) &&
+            effectiveJoinDate >= bucket.start &&
+            effectiveJoinDate <= bucket.end
+          );
+        }).length,
       })),
     [standardBuckets, periodNewMembers]
   );
@@ -757,7 +705,7 @@ export function UnifiedReportsClient({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <p className="text-xs sm:text-sm font-medium truncate">{loadError}</p>
+            <p className="text-xs sm:text-sm font-medium">{loadError}</p>
           </div>
           <button
             type="button"
@@ -829,14 +777,14 @@ export function UnifiedReportsClient({
         {resolvedActiveTab === "overview" && (
           <>
             <KpiGrid columns="4" ariaLabel="Overview key metrics">
-              {canViewFinancials ? (
+              {financialSummary ? (
                 <>
                   <KpiCard
                     solid
                     density="responsive"
                     variant="green"
                     label="Collections"
-                    value={formatRupees(totalCollections)}
+                    value={formatRupees(financialSummary.totalCollections)}
                     subtext="Confirmed receipts"
                     icon={<Wallet className="w-4 h-4" />}
                   />
@@ -845,7 +793,7 @@ export function UnifiedReportsClient({
                     density="responsive"
                     variant="amber"
                     label="Expenses"
-                    value={formatRupees(totalExpenses)}
+                    value={formatRupees(financialSummary.totalExpenses)}
                     subtext="Recorded expenses"
                     icon={<Receipt className="w-4 h-4" />}
                   />
@@ -854,7 +802,7 @@ export function UnifiedReportsClient({
                     density="responsive"
                     variant="blue"
                     label="Net cash surplus"
-                    value={`${netCashSurplus < 0 ? "−" : ""}${formatRupees(Math.abs(netCashSurplus))}`}
+                    value={`${financialSummary.netCashFlow < 0 ? "−" : ""}${formatRupees(Math.abs(financialSummary.netCashFlow))}`}
                     subtext="Collections minus expenses"
                     icon={<TrendingUp className="w-4 h-4" />}
                   />
@@ -911,7 +859,7 @@ export function UnifiedReportsClient({
             </KpiGrid>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              {canViewFinancials && (
+              {financialSummary && (
                 <>
                   <article className="lg:col-span-7 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
                     <div className="flex items-start justify-between gap-2">
@@ -970,7 +918,7 @@ export function UnifiedReportsClient({
                     <ReportDonutChart
                       items={paymentMethodItems}
                       formatValue={formatRupees}
-                      centerValue={formatRupees(totalCollections)}
+                      centerValue={formatRupees(financialSummary.totalCollections)}
                       centerCaption="Collected"
                       emptyMessage="No verified collections in this period."
                     />
@@ -1046,7 +994,7 @@ export function UnifiedReportsClient({
         )}
 
         {/* ================= FINANCIAL TAB ================= */}
-        {resolvedActiveTab === "financial" && canViewFinancials && (
+        {resolvedActiveTab === "financial" && financialSummary && (
           <>
             <KpiGrid columns="4" ariaLabel="Financial key metrics">
               <KpiCard
@@ -1054,7 +1002,7 @@ export function UnifiedReportsClient({
                 density="responsive"
                 variant="green"
                 label="Collections"
-                value={formatRupees(totalCollections)}
+                value={formatRupees(financialSummary.totalCollections)}
                 subtext="Net of refunds"
                 icon={<Wallet className="w-4 h-4" />}
               />
@@ -1063,7 +1011,7 @@ export function UnifiedReportsClient({
                 density="responsive"
                 variant="amber"
                 label="Total expenses"
-                value={formatRupees(totalExpenses)}
+                value={formatRupees(financialSummary.totalExpenses)}
                 subtext={`${periodExpenses.length} vouchers`}
                 icon={<Receipt className="w-4 h-4" />}
               />
@@ -1072,7 +1020,7 @@ export function UnifiedReportsClient({
                 density="responsive"
                 variant="blue"
                 label="Net cash surplus"
-                value={`${netCashSurplus < 0 ? "−" : ""}${formatRupees(Math.abs(netCashSurplus))}`}
+                value={`${financialSummary.netCashFlow < 0 ? "−" : ""}${formatRupees(Math.abs(financialSummary.netCashFlow))}`}
                 subtext="Cash basis"
                 icon={<TrendingUp className="w-4 h-4" />}
               />
@@ -1082,8 +1030,8 @@ export function UnifiedReportsClient({
                 variant="purple"
                 label="Surplus margin"
                 value={
-                  cashSurplusMargin !== null
-                    ? `${cashSurplusMargin.toFixed(1)}%`
+                  financialSummary.cashFlowMarginPct !== null
+                    ? `${financialSummary.cashFlowMarginPct.toFixed(1)}%`
                     : "—"
                 }
                 subtext="Share of collections"
@@ -1140,7 +1088,7 @@ export function UnifiedReportsClient({
                       Expense categories
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      {formatRupees(totalExpenses)} recorded spend in period
+                      {formatRupees(financialSummary.totalExpenses)} recorded spend in period
                     </p>
                   </div>
                   <Link
@@ -1180,7 +1128,7 @@ export function UnifiedReportsClient({
                 <ReportDonutChart
                   items={paymentMethodItems}
                   formatValue={formatRupees}
-                  centerValue={formatRupees(totalCollections)}
+                  centerValue={formatRupees(financialSummary.totalCollections)}
                   centerCaption="Collections"
                   emptyMessage="No verified collections recorded in this period."
                 />
@@ -1266,20 +1214,20 @@ export function UnifiedReportsClient({
                         <tr className="bg-card-elevated font-bold text-foreground border-t border-border">
                           <td className="px-3 py-2.5">Total</td>
                           <td className="px-3 py-2.5 text-right">
-                            {formatRupees(totalCollections)}
+                            {formatRupees(financialSummary.totalCollections)}
                           </td>
                           <td className="px-3 py-2.5 text-right">
-                            {formatRupees(totalExpenses)}
+                            {formatRupees(financialSummary.totalExpenses)}
                           </td>
                           <td
                             className={`px-3 py-2.5 text-right ${
-                              netCashSurplus < 0
+                              financialSummary.netCashFlow < 0
                                 ? "text-destructive-foreground"
                                 : "text-foreground"
                             }`}
                           >
-                            {netCashSurplus < 0 ? "−" : ""}
-                            {formatRupees(Math.abs(netCashSurplus))}
+                            {financialSummary.netCashFlow < 0 ? "−" : ""}
+                            {formatRupees(Math.abs(financialSummary.netCashFlow))}
                           </td>
                         </tr>
                       </tfoot>

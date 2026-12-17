@@ -340,10 +340,13 @@ describe("Dashboard V3 — Layout, Role Gating & Truthful Data", () => {
     expect(html).toContain(COMPANY_CONTACT.callUrl);
     expect(html).toContain("/app/gym-1/memberships");
     expect(html).toContain("Create membership plans");
+    expect(html).toContain("Create plans");
     expect(html).toContain("Quick data migration");
-    expect(html).toContain("Import CSV");
-    expect(html).toContain("Add members individually");
-    expect(html).toContain("basic member records");
+    expect(html).toContain("Bulk import members");
+    expect(html).toContain("Add member manually");
+    expect(html).toContain("CSV or Excel (.xlsx)");
+    expect(html).toContain("Create at least one active membership plan in Step 1");
+    expect(html).toContain("Let us help you migrate");
     expect(html).toContain(COMPANY_CONTACT.whatsappUrl);
     expect(html).toContain(COMPANY_CONTACT.phone);
 

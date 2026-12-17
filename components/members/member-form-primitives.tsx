@@ -8,6 +8,7 @@ import { COUNTRY_CODE_OPTIONS } from "@/lib/member-form-utils";
 interface ResponsiveMemberDialogProps {
   isOpen: boolean;
   onRequestClose: () => void;
+  preventClose?: boolean;
   title: string;
   subtitle: string;
   icon: React.ReactNode;
@@ -27,6 +28,7 @@ interface ResponsiveMemberDialogProps {
 export function ResponsiveMemberDialog({
   isOpen,
   onRequestClose,
+  preventClose = false,
   title,
   subtitle,
   icon,
@@ -46,7 +48,9 @@ export function ResponsiveMemberDialog({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onRequestClose();
+        if (!preventClose) {
+          onRequestClose();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -54,7 +58,7 @@ export function ResponsiveMemberDialog({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, onRequestClose]);
+  }, [isOpen, onRequestClose, preventClose]);
 
   if (!isOpen || typeof document === "undefined") return null;
 
@@ -65,7 +69,7 @@ export function ResponsiveMemberDialog({
       aria-modal="true"
       aria-labelledby="responsive-member-dialog-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !preventClose) {
           onRequestClose();
         }
       }}
@@ -78,8 +82,9 @@ export function ResponsiveMemberDialog({
           <button
             type="button"
             onClick={onRequestClose}
+            disabled={preventClose}
             aria-label={`Close ${title}`}
-            className="min-h-[44px] min-w-[44px] -ml-1 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-[44px] min-w-[44px] -ml-1 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowLeft className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -94,8 +99,9 @@ export function ResponsiveMemberDialog({
           <button
             type="button"
             onClick={onRequestClose}
+            disabled={preventClose}
             aria-label="Close modal"
-            className="min-h-[44px] min-w-[44px] -mr-1 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-[44px] min-w-[44px] -mr-1 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -122,8 +128,9 @@ export function ResponsiveMemberDialog({
           <button
             type="button"
             onClick={onRequestClose}
+            disabled={preventClose}
             aria-label="Close modal"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

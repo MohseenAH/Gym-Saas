@@ -14,12 +14,22 @@ export interface PersonaDestination {
 export function isSafeInternalRedirect(path: string | null | undefined): path is string {
   if (!path || typeof path !== "string") return false;
   const trimmed = path.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/@") ||
+    trimmed.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(trimmed)
+  ) {
     return false;
   }
   try {
-    const url = new URL(trimmed, "http://localhost");
-    return url.origin === "http://localhost" && url.pathname.startsWith("/");
+    const url = new URL(trimmed, "https://gymapra.internal");
+    return (
+      url.origin === "https://gymapra.internal" &&
+      url.pathname.startsWith("/") &&
+      !url.pathname.startsWith("//")
+    );
   } catch {
     return false;
   }
