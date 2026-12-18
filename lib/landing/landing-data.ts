@@ -105,7 +105,7 @@ export interface PricingPlan {
   id: "starter" | "pro";
   eyebrow: string;
   name: string;
-  price: number;
+  price: number | null;
   desc: string;
   featured: boolean;
   items: readonly string[];
@@ -131,7 +131,7 @@ export const PRICING_PLANS: readonly PricingPlan[] = [
     id: "pro",
     eyebrow: "GROW YOUR BUSINESS",
     name: "Pro",
-    price: 1999,
+    price: null,
     desc: "For growing gym businesses.",
     featured: true,
     items: [

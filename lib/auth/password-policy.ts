@@ -5,11 +5,7 @@ import { z } from "zod";
  * Minimum length is 8 characters without additional mandatory composition rules
  * or silent whitespace trimming.
  *
- * Adoption tracker across authentication entrypoints:
- * - Batch 01 (Implemented now): Reset Password (`app/reset-password`, `lib/actions/auth.ts`)
- * - Batch 02 (Next): Owner Signup (`app/signup/page.tsx`, `signupSchema` in `lib/actions/auth.ts`)
- * - Batch 03 (Planned): Staff Invitation Acceptance (`app/invite/staff/[token]/client.tsx`)
- * - Future Member Portal: Member Account Claim (`app/invite/member/[token]/client.tsx`)
+ * Applies to owner and staff signup and password reset.
  * Note: Existing user login (`loginSchema`) MUST NOT enforce creation minimum length
  * so shorter legacy accounts remain able to authenticate cleanly.
  */

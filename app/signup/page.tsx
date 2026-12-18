@@ -3,6 +3,7 @@
 import React, { useActionState } from "react";
 import Link from "next/link";
 import { Building2, Loader2, Lock, Mail, Phone, User } from "lucide-react";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 import { signupOwnerAction } from "@/lib/actions/auth";
 import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
 import {
@@ -131,7 +132,7 @@ export default function SignupPage() {
             />
           </div>
 
-          {/* Password (validation contract remains Batch 02; no misleading length hint shown) */}
+          {/* Password */}
           <div className="space-y-1">
             <label
               htmlFor="password"
@@ -144,7 +145,8 @@ export default function SignupPage() {
               name="password"
               required
               autoComplete="new-password"
-              placeholder="Enter password"
+              minLength={MIN_PASSWORD_LENGTH}
+              placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
               disabled={isPending}
               leftIcon={<Lock className="h-4 w-4" />}
             />

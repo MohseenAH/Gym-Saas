@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { resolvePostLoginRedirect, isSafeInternalRedirect } from "@/lib/auth/redirect";
-import { resetPasswordSchema } from "@/lib/auth/password-policy";
+import { newPasswordSchema, resetPasswordSchema } from "@/lib/auth/password-policy";
 import {
   LAST_GYM_COOKIE,
   RECOVERY_CONTEXT_COOKIE,
@@ -12,14 +12,13 @@ import {
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { User } from "@supabase/supabase-js";
 
 const signupSchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters"),
   gymName: z.string().min(2, "Gym name must be at least 2 characters"),
   email: z.string().email("Valid email required"),
   phone: z.string().min(10, "Phone number must be at least 10 digits"),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  password: newPasswordSchema,
 });
 
 export async function signupOwnerAction(formData: FormData) {
@@ -42,95 +41,24 @@ export async function signupOwnerAction(formData: FormData) {
   const { fullName, gymName, email, phone, password } = validation.data;
   const supabase = await createClient();
 
-  // 1. Try signing in first in case account was already created in earlier attempt
-  let user: User | null = null;
-  const { data: directSignIn } = await supabase.auth.signInWithPassword({
-    email,
-    password,
+  // One signup attempt. Never probe credentials or bypass email confirmation.
+  const { data, error } = await supabase.auth.signUp({
+    email, password, options: { data: { full_name: fullName, phone } },
   });
-
-  if (directSignIn?.user && directSignIn?.session) {
-    user = directSignIn.user;
-  } else {
-    // 2. Attempt signUp
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-          phone: phone,
-        },
-      },
-    });
-
-    if (authError) {
-      if (authError.message.includes("rate limit") || authError.message.includes("security purposes")) {
-        return {
-          success: false,
-          error: "Supabase email rate limit reached. Please disable 'Confirm email' in Supabase Dashboard (Authentication > Providers > Email) for instant local development.",
-        };
-      }
-      return { success: false, error: authError.message };
-    }
-
-    user = authData?.user;
-
-    // If signUp succeeded but session is null (email confirmation is enabled)
-    if (!authData?.session) {
-      const { data: retrySignIn, error: retrySignInErr } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      if (retrySignInErr) {
-        if (retrySignInErr.message.toLowerCase().includes("email not confirmed")) {
-          return {
-            success: false,
-            error: "Email confirmation is enabled in your Supabase project. Please either confirm the email sent to your inbox, OR disable 'Confirm email' in Supabase Dashboard (Authentication > Providers > Email) for instant development signup.",
-          };
-        }
-        return { success: false, error: retrySignInErr.message };
-      }
-      user = retrySignIn?.user;
-    }
+  if (error || !data.session || !data.user || data.session.user.id !== data.user.id) {
+    return { success: false, error: error?.status === 429
+      ? "Too many attempts. Please try again later."
+      : "Check your email to confirm your account, then sign in to finish setup. If already registered, sign in." };
   }
-
-  if (!user) {
-    return { success: false, error: "Authentication required to initialize workspace" };
+  const { data: workspace, error: provisionError } = await supabase.rpc("onboard_workspace_v1", {
+    p_full_name: fullName, p_phone: phone, p_gym_name: gymName,
+    p_branch_name: "Main Branch", p_code: null,
+  });
+  if (provisionError || !workspace?.gym_id || !workspace.account_id || !workspace.branch_id) {
+    console.warn("Owner provisioning failed");
+    return { success: false, error: "Unable to confirm workspace setup. Sign in to resume onboarding." };
   }
-
-  // 3. Call Single-Step Provisioning RPC
-  const { data: provisionData, error: provisionError } = await supabase.rpc(
-    "create_owner_account",
-    {
-      p_name: fullName,
-      p_phone: phone,
-      p_gym_name: gymName,
-    }
-  );
-
-  if (provisionError) {
-    if (provisionError.message.includes("Owner account already exists")) {
-      const destination = await resolvePostLoginRedirect(supabase, {
-        id: user.id,
-        email: user.email,
-        user_metadata: user.user_metadata,
-      });
-      redirect(destination.path);
-    }
-    return {
-      success: false,
-      error: provisionError.message || "Failed to provision gym workspace",
-    };
-  }
-
-  const gymId = (provisionData as { gym_id?: string } | null)?.gym_id;
-  if (gymId) {
-    redirect(`/app/${gymId}/dashboard`);
-  }
-
-  redirect("/select-workspace");
+  redirect(`/app/${workspace.gym_id}/dashboard`);
 }
 
 const loginSchema = z.object({
@@ -285,19 +213,21 @@ export async function loginAction(formData: FormData): Promise<LoginActionResult
   }
 
   // Dynamic persona routing
-  const destination = await resolvePostLoginRedirect(supabase, cachedUser);
+  let destination;
+  try {
+    destination = await resolvePostLoginRedirect(supabase, cachedUser);
 
-  // If user has 0 active workspaces, check whether they only have suspended/inactive staff access
-  if (destination.type === "onboarding") {
-    try {
-      const { data: inactiveStaffRows } = await supabase
+    // Check suspended-only staff before routing to onboarding.
+    if (destination.type === "onboarding") {
+      const { data: inactiveStaffRows, error } = await supabase
         .from("gym_users")
         .select("id, status")
         .eq("user_id", user.id)
         .neq("status", "active")
         .limit(1);
 
-      if (inactiveStaffRows && inactiveStaffRows.length > 0) {
+      if (error || !inactiveStaffRows) throw new Error("Staff check failed");
+      if (inactiveStaffRows.length > 0) {
         await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
         return {
           success: false,
@@ -306,9 +236,10 @@ export async function loginAction(formData: FormData): Promise<LoginActionResult
             "Account access is suspended or unavailable. Contact your gym owner or support.",
         };
       }
-    } catch {
-      // Ignore if RLS restricts inactive rows
     }
+  } catch {
+    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+    return { success: false, errorCode: "network", error: "Unable to verify workspace access. Please try again." };
   }
 
   // Safe redirect param handling (blocks login/signup/forgot-password/reset-password targets)

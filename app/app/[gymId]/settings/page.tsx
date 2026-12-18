@@ -44,7 +44,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
   const plans = plansData || [];
   const pilotStatus = authContext.trialStatus;
   const user = authContext.user;
-  const accountData = gym?.accounts;
+  const terms = authContext.terms;
 
   return (
     <div className="w-full max-w-7xl mx-auto space-y-6">
@@ -71,8 +71,9 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
           is_active: p.is_active,
         }))}
         account={{
-          tier: accountData?.subscription_tier || "starter",
-          trialEndsAt: accountData?.trial_ends_at,
+          tier: terms?.tier || "Unavailable",
+          trialEndsAt: terms?.ends_at,
+          statusLabel: pilotStatus.badgeText,
           isPilot: pilotStatus.isPilot,
           daysRemaining: pilotStatus.daysRemaining,
         }}

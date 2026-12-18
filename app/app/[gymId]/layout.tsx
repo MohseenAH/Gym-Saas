@@ -48,12 +48,10 @@ export default async function GymLayout({ children, params }: LayoutProps) {
       ? authContext.branches
       : authContext.accessibleBranches;
 
-  const tier = authContext.gym.accounts?.subscription_tier || "pro";
+  const tier = authContext.terms?.tier;
   const planLabel = authContext.trialStatus.isPilot
-    ? tier === "starter"
-      ? "Pilot"
-      : "Pilot Pro"
-    : tier.charAt(0).toUpperCase() + tier.slice(1);
+    ? "Pilot Pro"
+    : tier ? tier.charAt(0).toUpperCase() + tier.slice(1) : "Workspace";
 
   const userAvatarPath = authContext.profile?.avatar_url ?? null;
   const userAvatarUrl = await resolveSinglePrivateStorageUrl(

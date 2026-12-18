@@ -321,11 +321,11 @@ test("SMK-09 generate and accept staff link, enforce assigned branch", async ({ 
   const g = await run.gym();
   const west = await run.member(g, "Smoke West Member", g.other);
   const number = phone();
-  // Phone-only staff links use this exact synthetic address. No delivery or share action.
-  const invitee = await run.user("invitee", "91" + number + "@wa.invite");
+  const invitee = await run.user("invitee");
   await signIn(page, g.owner);
   await page.goto(route(g, "staff"));
   await button(page, /^Invite staff$/i).click();
+  await page.locator("#invite-staff-email").fill(invitee.email);
   await page.locator("#invite-staff-phone").fill(number);
   await page.locator("#invite-staff-role").selectOption("staff");
   await page.getByRole("checkbox", { name: "Smoke West" }).uncheck();

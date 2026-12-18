@@ -4,6 +4,7 @@ import { hasCapability } from "@/lib/auth/capabilities";
 import { isNoticeExpired } from "@/lib/validations/notices";
 import { saveOfferAction } from "@/lib/actions/offers";
 import { staffCheckInAction } from "@/lib/actions/attendance";
+import { redeemPilotCodeAction } from "@/lib/actions/gym";
 
 const gymId = "11111111-1111-4111-8111-111111111111";
 const branch = "22222222-2222-4222-8222-222222222222";
@@ -68,6 +69,25 @@ describe("SEC-06 persistence",()=>{
     expect(hasCapability("manager","notices:manage")).toBe(true);
     expect(isNoticeExpired("2026-01-01T00:00:00Z",Date.UTC(2026,0,1))).toBe(true);
   });
+  it("redeems pilot codes through redeem_pilot_code_v1 RPC without direct accounts table writes", async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: { success: true, trial_ends_at: "2027-02-15T00:00:00.000Z" },
+      error: null,
+    });
+    const res = await redeemPilotCodeAction({ gymId, code: " " + "ab".repeat(32) + " " });
+    expect(res.success).toBe(true);
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledWith("redeem_pilot_code_v1", {
+      p_gym_id: gymId,
+      p_code: "AB".repeat(32),
+    });
+
+    const invalid = await redeemPilotCodeAction({ gymId, code: "BADCODE" });
+    expect(invalid.success).toBe(false);
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect((await redeemPilotCodeAction({ gymId, code: "BC".repeat(32) })).success).toBe(false);
+  });
+
   it("combines portal dashboard notice expiry & branch filters and selects attendance override reason", () => {
     const portalDashboard = readFileSync("app/portal/[gymId]/dashboard/page.tsx", "utf8");
     expect(portalDashboard).toContain("and(or(expires_at.is.null");

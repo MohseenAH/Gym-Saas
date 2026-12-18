@@ -120,12 +120,12 @@ export default function OnboardingForm({
           <input
             type="text"
             name="pilotCode"
-            placeholder="e.g. PILOT60 (60-day free pilot auto-active)"
+            placeholder="Optional invitation code"
             className="h-12 w-full pl-10 pr-4 rounded-xl border border-input bg-background text-foreground text-sm uppercase font-mono focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:border-primary transition-all"
           />
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          All registered partner gyms receive 60 days of full Pro pilot access with zero lockouts.
+          New accounts start with a 14-day Starter trial.
         </p>
       </div>
 

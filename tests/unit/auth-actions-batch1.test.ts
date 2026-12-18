@@ -14,6 +14,7 @@ const mockCookieStore = {
 
 const mockSupabaseAuth = {
   signInWithPassword: vi.fn(),
+  signUp: vi.fn(),
   signOut: vi.fn(),
   getUser: vi.fn(),
   getClaims: vi.fn(),
@@ -24,6 +25,7 @@ const mockInactiveStaffRows = vi.fn(async () => ({ data: [] as unknown[], error:
 
 const mockSupabaseClient = {
   auth: mockSupabaseAuth,
+  rpc: vi.fn(),
   from: vi.fn(() => ({
     select: vi.fn(() => ({
       eq: vi.fn(() => ({
@@ -79,6 +81,38 @@ describe("Auth Server Actions (Batch 01)", () => {
       type: "staff",
     });
     mockSupabaseAuth.signOut.mockResolvedValue({ error: null });
+  });
+
+  it("enforces the creation policy without probing an existing password or provisioning before confirmation", async () => {
+    const { signupOwnerAction } = await import("@/lib/actions/auth");
+    const fd = new FormData();
+    for (const [key, value] of Object.entries({
+      fullName: "Test Owner", gymName: "Test Gym", email: "test@example.org", phone: "1234567890", password: "1234567",
+    })) fd.set(key, value);
+    expect((await signupOwnerAction(fd)).success).toBe(false);
+    expect(mockSupabaseAuth.signUp).not.toHaveBeenCalled();
+    fd.set("password", "12345678");
+    mockSupabaseAuth.signUp.mockResolvedValueOnce({ data: { session: null }, error: null });
+    expect((await signupOwnerAction(fd)).error).toContain("confirm");
+    expect(mockSupabaseAuth.signInWithPassword).not.toHaveBeenCalled();
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects an incomplete staff lookup before honoring a redirect", async () => {
+    const { loginAction } = await import("@/lib/actions/auth");
+    mockSupabaseAuth.signInWithPassword.mockResolvedValueOnce({
+      data: { user: { id: "u", email: "access@example.org" } }, error: null,
+    });
+    mockResolvePostLoginRedirect.mockResolvedValueOnce({ path: "/onboarding", type: "onboarding" });
+    mockInactiveStaffRows.mockRejectedValueOnce(new Error("private database details"));
+    const fd = new FormData();
+    fd.set("email", "access@example.org");
+    fd.set("password", "legacy");
+    fd.set("redirect", "/onboarding");
+    const response = await loginAction(fd);
+    expect(response.errorCode).toBe("network");
+    expect(response.error).not.toContain("private database details");
+    expect(mockSupabaseAuth.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   describe("loginAction", () => {

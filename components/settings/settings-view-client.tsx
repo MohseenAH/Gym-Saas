@@ -98,6 +98,7 @@ interface SettingsViewClientProps {
   account: {
     tier: string;
     trialEndsAt?: string | null;
+    statusLabel?: string;
     isPilot: boolean;
     daysRemaining: number;
   };
@@ -864,13 +865,13 @@ export function SettingsViewClient({
                   {account.tier} TIER
                 </div>
                 <div className="text-xs sm:text-sm text-muted-foreground mt-1">
-                  {account.daysRemaining > 0
+                  {account.statusLabel ?? (account.daysRemaining > 0
                     ? `Access is active with ${account.daysRemaining} days remaining`
-                    : "Trial or pilot has expired"}
+                    : "Trial or pilot has expired")}
                 </div>
               </div>
               <span className="px-3 py-1 bg-primary text-primary-foreground rounded-full font-bold text-xs w-fit shrink-0">
-                {account.isPilot ? "PILOT ACCESS" : "STANDARD TRIAL"}
+                {account.isPilot ? "PILOT ACCESS" : "ACCOUNT"}
               </span>
             </div>
 

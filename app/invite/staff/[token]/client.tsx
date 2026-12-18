@@ -1,5 +1,6 @@
 "use client";
 
+import { MIN_PASSWORD_LENGTH, newPasswordSchema } from "@/lib/auth/password-policy";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { acceptStaffInvitationAction } from "@/lib/actions/invitations";
@@ -69,11 +70,13 @@ export function StaffAcceptanceClient({
               password,
             });
           if (signInError) {
-            throw new Error(signInError.message);
+            throw new Error("Unable to sign in. Check your email confirmation and credentials.");
           }
           activeUser = signInData.user;
         } else {
           // Sign up with new credentials
+          const check = newPasswordSchema.safeParse(password);
+          if (!check.success) throw new Error(check.error.issues[0].message);
           const { data: signUpData, error: signUpError } =
             await supabase.auth.signUp({
               email: trimmedEmail,
@@ -86,57 +89,15 @@ export function StaffAcceptanceClient({
               },
             });
 
-          if (signUpError) {
-            if (signUpError.message.toLowerCase().includes("already")) {
-              setAuthMode("signin");
-              throw new Error(
-                "An account with this email already exists. Enter your password to sign in and accept."
-              );
-            }
-            throw new Error(signUpError.message);
+          if (signUpError || !signUpData.session) {
+            setAuthMode("signin");
+            throw new Error("Confirm your email if needed, then sign in here with the invited address.");
           }
-
-          activeUser = signUpData.user;
-
-          // If session was not immediately attached, sign in with password to guarantee session cookies
-          if (!signUpData.session) {
-            const { data: signInData, error: signInError } =
-              await supabase.auth.signInWithPassword({
-                email: trimmedEmail,
-                password,
-              });
-            if (signInError) {
-              throw new Error(signInError.message);
-            }
-            activeUser = signInData.user;
-          }
+          activeUser = signUpData.session.user;
         }
       }
-
-      // Upsert profile directly so foreign key to public.profiles is guaranteed
-      if (activeUser) {
-        const resolvedName =
-          trimmedName ||
-          (typeof activeUser.user_metadata?.full_name === "string"
-            ? activeUser.user_metadata.full_name
-            : "") ||
-          activeUser.email?.split("@")[0] ||
-          "Staff Member";
-
-        const resolvedPhone =
-          invitedPhone ||
-          (typeof activeUser.user_metadata?.phone === "string"
-            ? activeUser.user_metadata.phone
-            : null);
-
-        await supabase.from("profiles").upsert({
-          id: activeUser.id,
-          full_name: resolvedName,
-          ...(resolvedPhone ? { phone: resolvedPhone } : {}),
-          updated_at: new Date().toISOString(),
-        });
-      }
-
+      if (!activeUser) throw new Error("Sign in with the invited address.");
+      // The acceptance RPC matches confirmed identity before provisioning any profile.
       // Accept invitation
       const acceptResult = await acceptStaffInvitationAction(token);
       if (!acceptResult.success) {
@@ -230,7 +191,7 @@ export function StaffAcceptanceClient({
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={authMode === "signup" ? MIN_PASSWORD_LENGTH : 1}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 6 characters"

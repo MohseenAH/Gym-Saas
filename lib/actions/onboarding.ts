@@ -10,7 +10,7 @@ const onboardingSchema = z.object({
   phone: z.string().min(8, "Phone number must be at least 8 digits"),
   gymName: z.string().min(2, "Gym / Business name must be at least 2 characters"),
   branchName: z.string().optional(),
-  pilotCode: z.string().optional(),
+  pilotCode: z.string().toUpperCase().regex(/^(?:[A-F0-9]{64})?$/, "Invalid pilot code"),
 });
 
 export async function completeOnboardingAction(formData: FormData) {
@@ -43,61 +43,19 @@ export async function completeOnboardingAction(formData: FormData) {
     };
   }
 
-  let gymId: string | null = null;
-
-  // Provision workspace atomically via authorized SECURITY DEFINER onboarding RPC
-  try {
-    const { data: rpcData, error: rpcError } = await supabase.rpc(
-      "create_owner_account_v2",
-      {
-        p_full_name: fullName,
-        p_gym_name: gymName,
-        p_phone: phone,
-      }
-    );
-
-    if (rpcError || !rpcData) {
-      const msg = rpcError?.message || "Unable to set up gym workspace";
-      return { success: false, error: msg };
-    }
-
-    const data = rpcData as { gym_id?: string; branch_id?: string };
-    gymId = data.gym_id || null;
-
-    if (gymId && data.branch_id && effectiveBranchName !== "Main Branch") {
-      await supabase
-        .from("branches")
-        .update({ name: effectiveBranchName })
-        .eq("id", data.branch_id)
-        .eq("gym_id", gymId);
-    }
-  } catch (err: unknown) {
-    console.error("Onboarding error:", err);
-    const msg = err instanceof Error ? err.message : "Unable to set up gym workspace";
-    return { success: false, error: msg };
+  const { data, error } = await supabase.rpc("onboard_workspace_v1", {
+    p_full_name: fullName,
+    p_gym_name: gymName,
+    p_phone: phone,
+    p_branch_name: effectiveBranchName,
+    p_code: validation.data.pilotCode || null,
+  });
+  if (error || !data?.gym_id || !data?.branch_id || !data?.account_id) {
+    console.warn("Workspace provisioning failed", { reason: error?.code === "22023" ? "validation" : "unavailable" });
+    return { success: false, error: error?.code === "22023"
+      ? "Check the workspace details and pilot code."
+      : "Unable to confirm workspace setup. Please try again." };
   }
-
-  if (!gymId) {
-    const { data: latestMembership } = await supabase
-      .from("gym_users")
-      .select("gym_id")
-      .eq("user_id", user.id)
-      .eq("status", "active")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (latestMembership?.gym_id) {
-      gymId = latestMembership.gym_id;
-    }
-  }
-
-  if (gymId) {
-    revalidatePath("/select-workspace");
-    revalidatePath("/dashboard");
-    revalidatePath(`/app/${gymId}/dashboard`);
-    redirect(`/app/${gymId}/dashboard`);
-  }
-
-  redirect("/dashboard");
+  revalidatePath("/select-workspace");
+  redirect(`/app/${data.gym_id}/dashboard`);
 }

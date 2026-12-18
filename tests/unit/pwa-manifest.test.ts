@@ -82,12 +82,13 @@ describe("PWA Manifest & Mobile Standalone Metadata Suite", () => {
   // 3. Root Layout Mobile Viewport & Apple Standalone Metadata
   // ==========================================================================
   describe("Root Layout Mobile & Standalone Metadata (layout.tsx)", () => {
-    it("exports viewport restricting pinch-zoom on mobile inputs", () => {
+    it("exports viewport preserving unrestricted pinch-zoom", () => {
       expect(viewport).toBeDefined();
       expect(viewport.themeColor).toBe("#09090b");
       expect(viewport.width).toBe("device-width");
       expect(viewport.initialScale).toBe(1);
-      expect(viewport.maximumScale).toBe(1);
+      expect(viewport.maximumScale).toBeUndefined();
+      expect(viewport.userScalable).not.toBe(false);
     });
 
     it("configures iOS Safari appleWebApp standalone capability", () => {

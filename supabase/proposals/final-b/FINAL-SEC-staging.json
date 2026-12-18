@@ -1,0 +1,531 @@
+{
+  "project": "qlnixtidydervmkldiyw",
+  "source": "Supabase Security Advisor",
+  "retrieved": "2026-12-18",
+  "lints": [
+    {
+      "name": "rls_enabled_no_policy",
+      "title": "RLS Enabled No Policy",
+      "level": "INFO",
+      "facing": "EXTERNAL",
+      "categories": [
+        "SECURITY"
+      ],
+      "description": "Detects cases where row level security (RLS) has been enabled on a table but no RLS policies have been created.",
+      "remediation": "https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy",
+      "count": 1,
+      "findings": [
+        {
+          "detail": "Table \\`public.storage_orphans\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "storage_orphans",
+            "type": "table",
+            "schema": "public"
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        }
+      ]
+    },
+    {
+      "name": "anon_security_definer_function_executable",
+      "title": "Public Can Execute SECURITY DEFINER Function",
+      "level": "WARN",
+      "facing": "EXTERNAL",
+      "categories": [
+        "SECURITY"
+      ],
+      "description": "Detects `SECURITY DEFINER` functions that are callable without signing in. Revoke `EXECUTE`, switch the function to `SECURITY INVOKER`, or move it out of your exposed API schema if it is not meant to be public.",
+      "remediation": "https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable",
+      "count": 2,
+      "findings": [
+        {
+          "detail": "Function `public.verify_invitation_token(p_token_hash text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/verify_invitation_token`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "verify_invitation_token",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_token_hash text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.verify_invitation_token_v2(p_token_hash text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/verify_invitation_token_v2`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "verify_invitation_token_v2",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_token_hash text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        }
+      ]
+    },
+    {
+      "name": "authenticated_security_definer_function_executable",
+      "title": "Signed-In Users Can Execute SECURITY DEFINER Function",
+      "level": "WARN",
+      "facing": "EXTERNAL",
+      "categories": [
+        "SECURITY"
+      ],
+      "description": "Detects `SECURITY DEFINER` functions that are callable by signed-in users. Revoke `EXECUTE`, switch the function to `SECURITY INVOKER`, or move it out of your exposed API schema if signed-in users should not call it.",
+      "remediation": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
+      "count": 41,
+      "findings": [
+        {
+          "detail": "Function `public.accept_invitation(p_token_hash text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/accept_invitation`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "accept_invitation",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_token_hash text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.accept_staff_invitation_v2(p_token_hash text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/accept_staff_invitation_v2`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "accept_staff_invitation_v2",
+            "schema": "public",
+            "language": "sql",
+            "arguments": "p_token_hash text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.assign_membership_v1(p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_plan_id uuid, p_start_date date, p_amount_paid numeric, p_payment_method text, p_payment_date date, p_notes text, p_idempotency_key text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/assign_membership_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "assign_membership_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_plan_id uuid, p_start_date date, p_amount_paid numeric, p_payment_method text, p_payment_date date, p_notes text, p_idempotency_key text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.attach_expense_receipt_v1(p_gym_id uuid, p_expense_id uuid, p_receipt_path text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/attach_expense_receipt_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "attach_expense_receipt_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_expense_id uuid, p_receipt_path text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.can_manage_gym_user(p_gym_id uuid, p_target_user_id uuid, p_target_role text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/can_manage_gym_user`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "can_manage_gym_user",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_target_user_id uuid, p_target_role text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.can_view_member_avatar_v1(p_gym_id uuid, p_member_id uuid, p_avatar_path text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/can_view_member_avatar_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "can_view_member_avatar_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_member_id uuid, p_avatar_path text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.can_view_profile(p_profile_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/can_view_profile`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "can_view_profile",
+            "schema": "public",
+            "language": "sql",
+            "arguments": "p_profile_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.create_expense_v1(p_gym_id uuid, p_branch_id uuid, p_category text, p_amount numeric, p_expense_date date, p_payment_method text, p_description text, p_receipt_url text, p_idempotency_key text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/create_expense_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "create_expense_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_category text, p_amount numeric, p_expense_date date, p_payment_method text, p_description text, p_receipt_url text, p_idempotency_key text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.create_owner_account(p_name text, p_gym_name text, p_phone text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/create_owner_account`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "create_owner_account",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_name text, p_gym_name text, p_phone text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.create_owner_account_v2(p_full_name text, p_gym_name text, p_phone text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/create_owner_account_v2`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "create_owner_account_v2",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_full_name text, p_gym_name text, p_phone text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.get_member_payments_for_staff_v1(p_gym_id uuid, p_member_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/get_member_payments_for_staff_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "get_member_payments_for_staff_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_member_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.get_trainer_members_v1(p_gym_id uuid, p_branch_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/get_trainer_members_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "get_trainer_members_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.get_trainer_membership_eligibility_v1(p_gym_id uuid, p_branch_id uuid, p_member_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/get_trainer_membership_eligibility_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "get_trainer_membership_eligibility_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_member_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.has_branch_access(p_branch_id uuid, p_user_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/has_branch_access`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "has_branch_access",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_branch_id uuid, p_user_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.has_branch_read_access(p_branch_id uuid, p_user_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/has_branch_read_access`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "has_branch_read_access",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_branch_id uuid, p_user_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.has_follow_up_role(p_gym_id uuid, p_allowed_roles text[])` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/has_follow_up_role`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "has_follow_up_role",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_allowed_roles text[]",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.has_gym_role(p_gym_id uuid, p_roles text[], p_branch_id uuid, p_allow_archived boolean)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/has_gym_role`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "has_gym_role",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_roles text[], p_branch_id uuid, p_allow_archived boolean",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.is_gym_owner(p_gym_id uuid, p_user_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/is_gym_owner`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "is_gym_owner",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_user_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.is_gym_owner_or_partner(p_gym_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/is_gym_owner_or_partner`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "is_gym_owner_or_partner",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.is_gym_staff(p_gym_id uuid, p_user_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/is_gym_staff`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "is_gym_staff",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_user_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.is_member_owner(p_member_id uuid, p_user_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/is_member_owner`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "is_member_owner",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_member_id uuid, p_user_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.manage_membership_v1(p_gym_id uuid, p_membership_id uuid, p_action text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/manage_membership_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "manage_membership_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_membership_id uuid, p_action text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.manage_membership_v1(p_gym_id uuid, p_membership_id uuid, p_action text, p_reason text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/manage_membership_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "manage_membership_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_membership_id uuid, p_action text, p_reason text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.member_self_checkin_v1(p_gym_id uuid, p_member_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/member_self_checkin_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "member_self_checkin_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_member_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.quick_enroll_member_v1(p_gym_id uuid, p_branch_id uuid, p_full_name text, p_phone text, p_email text, p_notes text, p_joining_date date, p_plan_id uuid, p_start_date date, p_discount numeric, p_amount_paid numeric, p_payment_method text, p_token_hash text, p_allow_duplicate_phone boolean, p_payment_idempotency_key text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/quick_enroll_member_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "quick_enroll_member_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_full_name text, p_phone text, p_email text, p_notes text, p_joining_date date, p_plan_id uuid, p_start_date date, p_discount numeric, p_amount_paid numeric, p_payment_method text, p_token_hash text, p_allow_duplicate_phone boolean, p_payment_idempotency_key text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.quick_import_members_v1(p_gym_id uuid, p_branch_id uuid, p_rows jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/quick_import_members_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "quick_import_members_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_rows jsonb",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.quick_manual_checkin_v1(p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_is_override boolean)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/quick_manual_checkin_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "quick_manual_checkin_v1",
+            "schema": "public",
+            "language": "sql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_is_override boolean",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.quick_manual_checkin_v1(p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_is_override boolean, p_override_reason text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/quick_manual_checkin_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "quick_manual_checkin_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_is_override boolean, p_override_reason text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.record_follow_up_activity_v1(p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_event_type text, p_channel text, p_outcome text, p_membership_id uuid, p_note text, p_next_follow_up_date date, p_promise_date date, p_promise_amount numeric, p_idempotency_key text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/record_follow_up_activity_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "record_follow_up_activity_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_event_type text, p_channel text, p_outcome text, p_membership_id uuid, p_note text, p_next_follow_up_date date, p_promise_date date, p_promise_amount numeric, p_idempotency_key text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.record_payment_v1(p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_membership_id uuid, p_amount numeric, p_payment_method text, p_payment_status text, p_payment_date date, p_notes text, p_idempotency_key text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/record_payment_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "record_payment_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_membership_id uuid, p_amount numeric, p_payment_method text, p_payment_status text, p_payment_date date, p_notes text, p_idempotency_key text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.renew_membership_v1(p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_plan_id uuid, p_start_date date, p_discount numeric, p_amount_paid numeric, p_payment_method text, p_payment_date date, p_notes text, p_idempotency_key text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/renew_membership_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "renew_membership_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_branch_id uuid, p_member_id uuid, p_plan_id uuid, p_start_date date, p_discount numeric, p_amount_paid numeric, p_payment_method text, p_payment_date date, p_notes text, p_idempotency_key text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.set_gym_logo_v1(p_gym_id uuid, p_new_path text, p_expected_previous_path text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/set_gym_logo_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "set_gym_logo_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_new_path text, p_expected_previous_path text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.set_member_avatar_v1(p_gym_id uuid, p_member_id uuid, p_new_path text, p_expected_previous_path text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/set_member_avatar_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "set_member_avatar_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_member_id uuid, p_new_path text, p_expected_previous_path text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.set_profile_avatar_v1(p_new_path text, p_expected_previous_path text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/set_profile_avatar_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "set_profile_avatar_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_new_path text, p_expected_previous_path text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.undo_attendance_checkin_v1(p_gym_id uuid, p_attendance_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/undo_attendance_checkin_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "undo_attendance_checkin_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_attendance_id uuid",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.update_expense_v1(p_gym_id uuid, p_expense_id uuid, p_branch_id uuid, p_category text, p_amount numeric, p_expense_date date, p_payment_method text, p_description text, p_receipt_url text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/update_expense_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "update_expense_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_expense_id uuid, p_branch_id uuid, p_category text, p_amount numeric, p_expense_date date, p_payment_method text, p_description text, p_receipt_url text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.update_membership_v1(p_gym_id uuid, p_membership_id uuid, p_operation text, p_start_date date, p_end_date date, p_new_plan_id uuid, p_notes text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/update_membership_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "update_membership_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_membership_id uuid, p_operation text, p_start_date date, p_end_date date, p_new_plan_id uuid, p_notes text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.verify_invitation_token(p_token_hash text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/verify_invitation_token`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "verify_invitation_token",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_token_hash text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.verify_invitation_token_v2(p_token_hash text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/verify_invitation_token_v2`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "verify_invitation_token_v2",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_token_hash text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.verify_or_reject_payment_v1(p_gym_id uuid, p_payment_id uuid, p_action text, p_rejection_reason text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/verify_or_reject_payment_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "verify_or_reject_payment_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_payment_id uuid, p_action text, p_rejection_reason text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        },
+        {
+          "detail": "Function `public.void_expense_v1(p_gym_id uuid, p_expense_id uuid, p_reason text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/void_expense_v1`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+          "metadata": {
+            "name": "void_expense_v1",
+            "schema": "public",
+            "language": "plpgsql",
+            "arguments": "p_gym_id uuid, p_expense_id uuid, p_reason text",
+            "security_definer": true
+          },
+          "observed_at": "2026-12-18T03:30:26.208Z"
+        }
+      ]
+    }
+  ]
+}

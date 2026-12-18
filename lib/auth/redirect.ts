@@ -72,6 +72,10 @@ export async function resolvePostLoginRedirect(
       .eq("status", "active"),
   ]);
 
+  if (ownedAccountsRes.error || rawStaffRes.error || memberProfilesRes.error) {
+    throw new Error("Unable to verify workspace access");
+  }
+
   interface GymItem {
     id: string;
     name: string;
@@ -106,10 +110,11 @@ export async function resolvePostLoginRedirect(
     } else if (acc.gyms) {
       list = [acc.gyms];
     } else if (acc.id) {
-      const { data: directGyms } = await supabase
+      const { data: directGyms, error } = await supabase
         .from("gyms")
         .select("id, name")
         .eq("account_id", acc.id);
+      if (error) throw new Error("Unable to verify owner workspaces");
       if (directGyms) {
         list = directGyms as GymItem[];
       }
@@ -124,11 +129,12 @@ export async function resolvePostLoginRedirect(
     if (!staffMap.has(item.gym_id)) {
       let gymData = item.gyms;
       if (!gymData) {
-        const { data: directGym } = await supabase
+        const { data: directGym, error } = await supabase
           .from("gyms")
           .select("id, name")
           .eq("id", item.gym_id)
           .maybeSingle();
+        if (error) throw new Error("Unable to verify staff workspace");
         gymData = directGym as GymItem | null;
       }
       staffMap.set(item.gym_id, {

@@ -2,7 +2,7 @@ import { cache } from "react";
 import { createClient, getCachedUser, CachedUser } from "@/lib/supabase/server";
 import { StaffRole } from "./roles";
 import { Capability, hasCapability } from "./capabilities";
-import { evaluatePilotStatus } from "./trial";
+import { resolveTermStatus, type AccountTerms } from "./trial";
 
 export class AuthorizationError extends Error {
   constructor(message: string) {
@@ -61,6 +61,7 @@ export interface AuthorizedContext {
   branches: BranchRecord[];
   accessibleBranches: BranchRecord[];
   profile?: ProfileRecord | null;
+  terms?: AccountTerms | null;
   trialStatus: {
     isPilot: boolean;
     isActive: boolean;
@@ -236,6 +237,9 @@ export const getCachedGymAuthContext = cache(
       if (gymUser.status !== "active") {
         throw new AuthorizationError("Account is suspended");
       }
+      if (gymUser.role === "owner") {
+        throw new AuthorizationError("Unable to verify account owner");
+      }
       role = gymUser.role as StaffRole;
       gymUserId = gymUser.id;
     } else {
@@ -260,10 +264,12 @@ export const getCachedGymAuthContext = cache(
       branchIds = accessibleBranches.map((b) => b.id);
     }
 
-    const trialStatus = evaluatePilotStatus(
-      account?.trial_ends_at,
-      account?.subscription_tier || "pro"
-    );
+    // Keep billing details private. The database enforces capacity for every role.
+    const result = isAccountOwner
+      ? await supabase.rpc("workspace_entitlements_v1", { p_gym_id: gymId })
+      : null;
+    const terms = result && !result.error ? result.data as AccountTerms | null : null;
+    const trialStatus = resolveTermStatus(terms);
 
     const profile = (profileRes.data as unknown as ProfileRecord) || null;
 
@@ -287,6 +293,7 @@ export const getCachedGymAuthContext = cache(
       branches,
       accessibleBranches,
       profile,
+      terms,
       trialStatus,
     };
   }

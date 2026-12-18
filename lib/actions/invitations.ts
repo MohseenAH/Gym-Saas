@@ -18,7 +18,7 @@ import { z } from "zod";
 
 const staffInviteSchema = z.object({
   gymId: z.string().uuid(),
-  email: z.string().email().optional().or(z.literal("")),
+  email: z.string().trim().email().refine(value => !/@(wa[.]invite|invite[.]local)$/i.test(value), "Enter a recipient email address"),
   phone: z.string().optional().or(z.literal("")),
   role: z.enum(["partner", "manager", "staff", "trainer"]),
   branchIds: z.array(z.string().uuid()).default([]),
@@ -78,12 +78,10 @@ export async function createStaffInvitationAction(data: z.infer<typeof staffInvi
   const { rawToken, tokenHash } = generateInvitationToken();
 
   const cleanPhone = phone?.replace(/\D/g, "") || "";
-  const resolvedEmail =
-    email && email.trim()
-      ? email.trim()
-      : cleanPhone
-      ? `${cleanPhone}@wa.invite`
-      : `staff-${Date.now()}@invite.local`;
+  if (role !== "partner" && !uniqueBranchIds.length) {
+    return { success: false, error: "Select at least one active branch." };
+  }
+  const resolvedEmail = email.toLowerCase();
 
   const { data: invitation, error } = await supabase
     .from("invitations")
@@ -102,7 +100,9 @@ export async function createStaffInvitationAction(data: z.infer<typeof staffInvi
     .single();
 
   if (error || !invitation) {
-    return { success: false, error: error?.message || "Failed to create invitation" };
+    return { success: false, error: error?.code === "23505"
+      ? "A pending invitation exists. Regenerate or revoke its link first."
+      : "Failed to create invitation" };
   }
 
   revalidatePath(`/app/${gymId}/staff`);
@@ -124,7 +124,25 @@ export async function createStaffInvitationAction(data: z.infer<typeof staffInvi
   };
 }
 
-// Convenient alias for createStaffInvitationAction
+export async function resendStaffInvitationAction(params: { gymId: string; invitationId: string }) {
+  const context = await getAuthorizedActionContext({
+    gymId: params.gymId, capability: "invitations:manage",
+  });
+  const supabase = await createClient();
+  const { rawToken, tokenHash } = generateInvitationToken();
+  const baseUrl = getAppBaseUrl();
+  const { data, error } = await supabase.rpc("rotate_staff_invitation_v1", {
+    p_gym_id: context.gymId, p_invitation_id: params.invitationId, p_token_hash: tokenHash,
+  });
+  if (error || !data?.role || data.replaced_id !== params.invitationId ||
+      !z.string().uuid().safeParse(data.invitation_id).success || data.invitation_id === data.replaced_id) {
+    return { success: false, error: "Unable to confirm replacement. Refresh the invitation list." };
+  }
+  revalidatePath(`/app/${context.gymId}/staff`);
+  const { inviteUrl } = buildInvitationLinks({ baseUrl, rawToken, type: "staff", gymName: "the gym", role: data.role });
+  return { success: true, inviteUrl, invitationId: data.invitation_id as string };
+}
+
 export async function inviteStaffAction(data: z.infer<typeof staffInviteSchema>) {
   return createStaffInvitationAction(data);
 }
@@ -238,14 +256,15 @@ export async function toggleStaffStatusAction(params: {
       return { success: false, error: guardCheck.reason };
     }
 
-    const { error } = await supabase
+    const { data: changed, error } = await supabase
       .from("gym_users")
       .update({ status: params.status })
       .eq("id", params.gymUserId)
-      .eq("gym_id", params.gymId);
+      .eq("gym_id", params.gymId)
+      .select("id").maybeSingle();
 
-    if (error) {
-      return { success: false, error: error.message };
+    if (error || !changed) {
+      return { success: false, error: "Staff access change was not confirmed." };
     }
 
     revalidatePath(`/app/${params.gymId}/staff`);
@@ -282,11 +301,9 @@ export async function updateStaffRoleAction(params: {
       return { success: false, error: "Staff member not found" };
     }
 
-    // Only owners can promote or assign owner role; non-owners can only assign below their hierarchy
+    // Staff edits cannot transfer ownership.
+    if (params.newRole === "owner") return { success: false, error: "Owner transfer is unavailable." };
     if (!canAssignRole(context.role, params.newRole)) {
-      if (params.newRole === "owner") {
-        return { success: false, error: "Permission denied: Only an existing owner can promote another user to owner" };
-      }
       return { success: false, error: `Permission denied: Cannot assign role '${params.newRole}' (requires higher privileges)` };
     }
 
@@ -294,7 +311,7 @@ export async function updateStaffRoleAction(params: {
       context.gym.accounts?.owner_id &&
         context.gym.accounts.owner_id === targetUser.user_id
     );
-    const isDemotion = targetUser.role === "owner" && params.newRole !== "owner";
+    const isDemotion = targetUser.role === "owner";
 
     let activeOwnerCount = 0;
     if (isDemotion) {
@@ -318,86 +335,21 @@ export async function updateStaffRoleAction(params: {
       return { success: false, error: roleGuard.reason };
     }
 
-    // Validate requested branch assignments before mutating role or branch rows
-    let nextBranchIdsToPersist: string[] | null = null;
-    if (params.branchIds !== undefined) {
-      if (params.newRole === "owner" || params.newRole === "partner") {
-        nextBranchIdsToPersist = [];
-      } else {
-        const { data: activeBranches, error: branchFetchErr } = await supabase
-          .from("branches")
-          .select("id")
-          .eq("gym_id", params.gymId)
-          .eq("is_active", true);
-
-        if (branchFetchErr) {
-          return { success: false, error: branchFetchErr.message };
-        }
-
-        const activeBranchIds = new Set((activeBranches || []).map((b) => b.id));
-        const uniqueRequested = Array.from(new Set(params.branchIds));
-
-        const invalidBranch = uniqueRequested.find((id) => !activeBranchIds.has(id));
-        if (invalidBranch) {
-          return {
-            success: false,
-            error: "One or more selected branches are inactive or do not belong to this gym.",
-          };
-        }
-
-        if (activeBranchIds.size > 1 && uniqueRequested.length === 0) {
-          return {
-            success: false,
-            error: "Select at least one active branch for this staff member.",
-          };
-        }
-
-        nextBranchIdsToPersist =
-          uniqueRequested.length > 0
-            ? uniqueRequested
-            : activeBranches?.[0]?.id
-            ? [activeBranches[0].id]
-            : [];
+    let branchIds: string[] = [];
+    if (params.newRole !== "partner") {
+      const { data, error } = await supabase.from("branches").select("id")
+        .eq("gym_id", params.gymId).eq("is_active", true);
+      const active = new Set((data ?? []).map(b => b.id));
+      branchIds = [...new Set(params.branchIds ?? (data?.length === 1 ? [data[0].id] : []))];
+      if (error || !branchIds.length || branchIds.some(id => !active.has(id))) {
+        return { success: false, error: "Select active branches in this gym." };
       }
     }
-
-    if (params.newRole !== targetUser.role) {
-      const { error } = await supabase
-        .from("gym_users")
-        .update({ role: params.newRole, updated_at: new Date().toISOString() })
-        .eq("id", params.gymUserId)
-        .eq("gym_id", params.gymId);
-
-      if (error) {
-        return { success: false, error: error.message };
-      }
-    }
-
-    if (nextBranchIdsToPersist !== null) {
-      const { error: deleteAccessErr } = await supabase
-        .from("user_branch_access")
-        .delete()
-        .eq("gym_user_id", params.gymUserId);
-
-      if (deleteAccessErr) {
-        return { success: false, error: deleteAccessErr.message };
-      }
-
-      if (nextBranchIdsToPersist.length > 0) {
-        const { error: insertAccessErr } = await supabase
-          .from("user_branch_access")
-          .insert(
-            nextBranchIdsToPersist.map((branchId) => ({
-              gym_user_id: params.gymUserId,
-              branch_id: branchId,
-            }))
-          );
-
-        if (insertAccessErr) {
-          return { success: false, error: insertAccessErr.message };
-        }
-      }
-    }
+    const { data: saved, error } = await supabase.rpc("update_staff_access_v1", {
+      p_gym_id: context.gymId, p_gym_user_id: params.gymUserId,
+      p_role: params.newRole, p_branch_ids: branchIds,
+    });
+    if (error || saved !== true) return { success: false, error: "Unable to update staff access." };
 
     revalidatePath(`/app/${params.gymId}/staff`);
     revalidatePath(`/app/${params.gymId}/branches`);
@@ -458,14 +410,15 @@ export async function deleteStaffMemberAction(params: {
       return { success: false, error: removeGuard.reason };
     }
 
-    const { error } = await supabase
+    const { data: changed, error } = await supabase
       .from("gym_users")
       .delete()
       .eq("id", params.gymUserId)
-      .eq("gym_id", params.gymId);
+      .eq("gym_id", params.gymId)
+      .select("id").maybeSingle();
 
-    if (error) {
-      return { success: false, error: error.message };
+    if (error || !changed) {
+      return { success: false, error: "Staff access change was not confirmed." };
     }
 
     revalidatePath(`/app/${params.gymId}/staff`);
@@ -512,16 +465,12 @@ export async function acceptStaffInvitationAction(rawToken: string) {
     p_token_hash: tokenHash,
   });
 
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
-  if (!data || typeof data !== "object" || (data as { success?: boolean }).success !== true) {
+  if (error || data?.success !== true || data.type !== "staff" || !data.gym_id) {
     return {
       success: false,
-      error:
-        (data as { error?: string } | null)?.error ||
-        "Unable to accept staff invitation.",
+      error: error?.code === "42501"
+        ? "Check that you signed in with the verified invited email and still have access."
+        : "Unable to accept this invitation. Check the link with your gym owner.",
     };
   }
 

@@ -67,6 +67,7 @@ function InviteStaffModalInner({
     "staff";
 
   const [role, setRole] = useState<InvitableStaffRole>(defaultRole);
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [sameAsPhone, setSameAsPhone] = useState(true);
@@ -170,6 +171,7 @@ function InviteStaffModalInner({
     try {
       const result = await createStaffInvitationAction({
         gymId,
+        email: email.trim(),
         phone: `91${phoneResult.phone}`,
         role,
         branchIds:
@@ -289,6 +291,12 @@ function InviteStaffModalInner({
       {!generatedLinks ? (
         /* 09-D: Simplified Invite Staff Form */
         <form id={formId} onSubmit={handleGenerate} className="space-y-3.5">
+          <label className="block text-xs font-semibold text-foreground">
+            Staff sign-in email
+            <input id="invite-staff-email" type="email" required value={email}
+              onChange={event => setEmail(event.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2" />
+          </label>
           {/* Phone Number (Mandatory) */}
           <div className="min-w-0">
             <label

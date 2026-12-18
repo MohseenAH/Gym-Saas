@@ -54,7 +54,8 @@ describe("Module 01 Batch 01-B — Landing Page Production Integration", () => {
     expect(html).toContain("Starter");
     expect(html).toContain("₹999");
     expect(html).toContain("Pro");
-    expect(html).toContain("₹1,999");
+    expect(html).toContain("Contact us for pricing");
+    expect(html).not.toContain("₹1,999");
     expect(html).toContain("Proposed monthly plans for review");
     expect(html).toContain("Coming soon");
     expect(html).toContain("Can you help move my existing records?");

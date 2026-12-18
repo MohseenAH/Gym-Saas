@@ -26,6 +26,7 @@ import { createBranchAction, updateBranchAction } from "@/lib/actions/branches";
 import {
   createStaffInvitationAction,
   revokeInvitationAction,
+  resendStaffInvitationAction,
   updateStaffRoleAction,
   acceptStaffInvitationAction,
 } from "@/lib/actions/invitations";
@@ -219,6 +220,7 @@ describe("Batch 05-A — Branches, Staff & Invitations Synchronization", () => {
     const ownerInvite = await createStaffInvitationAction({
       gymId: GYM_ID,
       phone: "9876543210",
+      email: "recipient@example.com",
       // @ts-expect-error verifying runtime schema rejects owner invitations
       role: "owner",
       branchIds: [BRANCH_MAIN],
@@ -228,6 +230,7 @@ describe("Batch 05-A — Branches, Staff & Invitations Synchronization", () => {
     const res = await createStaffInvitationAction({
       gymId: GYM_ID,
       phone: "+91 98765 43210",
+      email: "Recipient@example.com",
       role: "manager",
       branchIds: [BRANCH_MAIN],
     });
@@ -238,9 +241,30 @@ describe("Batch 05-A — Branches, Staff & Invitations Synchronization", () => {
       type: "staff",
       role: "manager",
       phone: "919876543210",
-      email: "919876543210@wa.invite",
+      email: "recipient@example.com",
       branch_ids: [BRANCH_MAIN],
       status: "pending",
+    });
+  });
+
+  it("exposes the replacement link only after the RPC confirms distinct invitation IDs", async () => {
+    const args = { gymId: GYM_ID, invitationId: INVITE_ID };
+    const rpc = vi.fn();
+    mockCreateClient.mockResolvedValue({ rpc });
+    for (const result of [
+      { role: "staff" },
+      { role: "staff", replaced_id: INVITE_ID, invitation_id: INVITE_ID },
+      { role: "staff", replaced_id: USER_ID, invitation_id: GYM_USER_ID },
+    ]) {
+      rpc.mockResolvedValueOnce({ data: result });
+      expect((await resendStaffInvitationAction(args)).inviteUrl).toBeUndefined();
+    }
+    rpc.mockResolvedValueOnce({ data: { role: "staff", replaced_id: INVITE_ID, invitation_id: GYM_USER_ID } });
+    const response = await resendStaffInvitationAction(args);
+    expect(response.invitationId).toBe(GYM_USER_ID);
+    expect(response.inviteUrl).toMatch(/\/invite\/staff\/[a-f0-9]{64}$/);
+    expect(rpc).toHaveBeenLastCalledWith("rotate_staff_invitation_v1", {
+      p_gym_id: GYM_ID, p_invitation_id: INVITE_ID, p_token_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
   });
 
@@ -278,10 +302,9 @@ describe("Batch 05-A — Branches, Staff & Invitations Synchronization", () => {
   });
 
   it("updateStaffRoleAction replaces user_branch_access rows cleanly after validating active branches", async () => {
-    const deletedFor: string[] = [];
-    const insertedAccess: Array<{ gym_user_id: string; branch_id: string }> = [];
-
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
     mockCreateClient.mockResolvedValue({
+      rpc,
       from: (table: string) => {
         if (table === "gym_users") {
           return {
@@ -319,20 +342,6 @@ describe("Batch 05-A — Branches, Staff & Invitations Synchronization", () => {
             }),
           };
         }
-        if (table === "user_branch_access") {
-          return {
-            delete: () => ({
-              eq: async (_col: string, val: string) => {
-                deletedFor.push(val);
-                return { error: null };
-              },
-            }),
-            insert: async (rows: Array<{ gym_user_id: string; branch_id: string }>) => {
-              insertedAccess.push(...rows);
-              return { error: null };
-            },
-          };
-        }
         throw new Error(`Unexpected table ${table}`);
       },
     });
@@ -345,10 +354,14 @@ describe("Batch 05-A — Branches, Staff & Invitations Synchronization", () => {
     });
 
     expect(res).toEqual({ success: true });
-    expect(deletedFor).toEqual([GYM_USER_ID]);
-    expect(insertedAccess).toEqual([
-      { gym_user_id: GYM_USER_ID, branch_id: BRANCH_EAST },
-    ]);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("update_staff_access_v1", {
+      p_gym_id: GYM_ID, p_gym_user_id: GYM_USER_ID, p_role: "manager", p_branch_ids: [BRANCH_EAST],
+    });
+    expect((await updateStaffRoleAction({
+      gymId: GYM_ID, gymUserId: GYM_USER_ID, newRole: "manager", branchIds: ["foreign"],
+    })).success).toBe(false);
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 
   it("acceptStaffInvitationAction preserves existing profiles.phone instead of overwriting with null", async () => {

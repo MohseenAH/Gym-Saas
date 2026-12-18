@@ -37,6 +37,7 @@ import {
 import {
   toggleStaffStatusAction,
   updateStaffRoleAction,
+  resendStaffInvitationAction,
 } from "@/lib/actions/invitations";
 import { formatDisplayDate } from "@/lib/member-form-utils";
 
@@ -203,6 +204,7 @@ export function StaffClientView({
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 12;
 
+  const [rotating, setRotating] = useState(false);
   const [revokedIds, setRevokedIds] = useState<Record<string, boolean>>({});
   const [revokeTarget, setRevokeTarget] =
     useState<RevokeTargetInvitation | null>(null);
@@ -379,11 +381,8 @@ export function StaffClientView({
     const currentAssigned = (member.branchIds || []).filter((id) =>
       activeBranchIds.has(id)
     );
-    setEditBranchIds(
-      currentAssigned.length > 0
-        ? currentAssigned
-        : branches.map((b) => b.id)
-    );
+    // A missing assignment must never preselect all branches.
+    setEditBranchIds(currentAssigned);
     setEditError(null);
   }
 
@@ -907,8 +906,27 @@ export function StaffClientView({
                       </div>
                     </div>
 
-                    {canInvite && isPending && (
+                    {canInvite && isPending && canAssignRole(currentUserRole, inv.role) && (
                       <div className="pt-2 border-t border-divider">
+                        <button type="button" disabled={rotating}
+                          className="mr-4 text-xs font-semibold"
+                          onClick={async () => {
+                            if (!window.confirm("Replace the current invitation link? The old link will stop working.")) return;
+                            setRotating(true);
+                            try {
+                              const result = await resendStaffInvitationAction({ gymId, invitationId: inv.id });
+                              if (!result.inviteUrl || !result.invitationId) window.alert(result.error);
+                              else {
+                                setRevokedIds(prev => ({ ...prev, [inv.id]: true }));
+                                window.prompt("Copy the replacement invitation link", result.inviteUrl);
+                                router.refresh();
+                              }
+                            } catch {
+                              window.alert("Unable to confirm link replacement. Refresh before trying again.");
+                            } finally {
+                              setRotating(false);
+                            }
+                          }}>Regenerate link</button>
                         <button
                           type="button"
                           onClick={() =>

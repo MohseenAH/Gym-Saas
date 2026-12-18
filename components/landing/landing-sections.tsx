@@ -606,8 +606,7 @@ export function LandingPricingSection() {
               <h3>{plan.name}</h3>
               <p>{plan.desc}</p>
               <div className="ga-price-value">
-                ₹{plan.price.toLocaleString("en-IN")}
-                <small>/month</small>
+                {plan.price === null ? "Contact us for pricing" : (<>₹{plan.price.toLocaleString("en-IN")}<small>/month</small></>)}
               </div>
               <MagneticActionLink
                 href="/signup"

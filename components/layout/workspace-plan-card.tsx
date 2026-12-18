@@ -40,7 +40,7 @@ export function WorkspacePlanCard({
   const rightMetaLabel = trialStatus?.isPilot
     ? trialStatus.isActive
       ? `${trialStatus.daysRemaining}d left`
-      : "Grace period"
+      : "Expired"
     : "Workspace";
 
   const billingParams = new URLSearchParams({ section: "billing" });

@@ -149,40 +149,20 @@ export async function redeemPilotCodeAction(params: {
     });
 
     const cleanCode = params.code.trim().toUpperCase();
-    const VALID_PILOT_CODES = ["PILOT60", "GYMAPRA60", "PILOT-2026", "EARLY-ACCESS"];
-
-    if (!VALID_PILOT_CODES.includes(cleanCode)) {
-      return { success: false, error: "Invalid or expired pilot code. Please contact GymApra support." };
+    if (!/^[A-F0-9]{64}$/.test(cleanCode)) {
+      return { success: false, error: "Invalid or expired pilot code." };
     }
 
     const supabase = await createClient();
-
-    // Fetch gym's account ID
-    const { data: gym, error: gymErr } = await supabase
-      .from("gyms")
-      .select("account_id")
-      .eq("id", params.gymId)
-      .single();
-
-    if (gymErr || !gym?.account_id) {
-      return { success: false, error: "Gym account not found" };
-    }
-
-    // Extend trial to 60 days from now
-    const pilotEndsAt = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString();
-
-    const { data: updatedAccount, error: accErr } = await supabase
-      .from("accounts")
-      .update({
-        trial_ends_at: pilotEndsAt,
-        subscription_tier: "pro",
-      })
-      .eq("id", gym.account_id)
-      .select("id")
-      .single();
-
-    if (accErr || !updatedAccount) {
-      return { success: false, error: accErr?.message || "Failed to update subscription tier" };
+    const { data, error } = await supabase.rpc("redeem_pilot_code_v1", {
+      p_gym_id: context.gymId,
+      p_code: cleanCode,
+    });
+    const pilotEndsAt = data?.trial_ends_at;
+    if (error || data?.success !== true || typeof pilotEndsAt !== "string" || !Number.isFinite(Date.parse(pilotEndsAt))) {
+      return { success: false, error: error?.code === "22023"
+        ? "Invalid, expired or previously redeemed pilot code."
+        : "Unable to confirm pilot redemption." };
     }
 
     revalidatePath(`/app/${context.gymId}/settings`);
@@ -190,11 +170,11 @@ export async function redeemPilotCodeAction(params: {
 
     return {
       success: true,
-      message: "Pilot access activated! Your gym now has 60 full days of Pro access.",
+      message: "Pro pilot access activated.",
       trialEndsAt: pilotEndsAt,
     };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to redeem pilot code";
+  } catch {
+    const message = "Failed to redeem pilot code";
     return { success: false, error: message };
   }
 }
