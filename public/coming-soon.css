@@ -1,0 +1,204 @@
+* { box-sizing: border-box; }
+body {
+  --orange: #ff7900;
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  text-align: center;
+  color: white;
+  background: #050505;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.backdrop, .backdrop::before, .backdrop::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.backdrop {
+  position: fixed;
+  z-index: -1;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 26%, #ff550011, transparent 56%);
+}
+.backdrop::before {
+  content: "";
+  background: radial-gradient(ellipse 42% 44% at 50% 25%, #ff600025, transparent),
+    radial-gradient(ellipse 32% 24% at 0 71%, #ff55001a, transparent),
+    radial-gradient(ellipse 30% 23% at 100% 68%, #ff55001a, transparent);
+  animation: breathe 6s ease-in-out infinite alternate;
+}
+.backdrop::after {
+  content: "";
+  top: -64px;
+  background-image: linear-gradient(#ff872412 1px, transparent 1px),
+    linear-gradient(90deg, #ff872412 1px, transparent 1px);
+  background-size: 64px 64px;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse at 50% 32%, black, transparent 78%);
+  animation: drift 24s linear infinite;
+}
+.backdrop svg {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 51%;
+  color: #ff6500;
+  stroke-width: 0.85;
+  opacity: .44;
+  mask-image: linear-gradient(90deg, black, transparent 40% 60%, black);
+}
+
+main {
+  align-self: center;
+  padding: clamp(28px, 6svh, 80px) 16px 24px;
+}
+.logo {
+  position: relative;
+  width: clamp(160px, min(61vw, 28svh), 268px);
+  margin: 0 auto clamp(25px, 4.6svh, 56px);
+  animation: reveal 1s cubic-bezier(.18,.82,.21,1) both;
+}
+.logo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mask: url("/brand/coming-soon-brand.webp") center top / 57.5% auto no-repeat;
+  background: linear-gradient(110deg, transparent 42%, #fff6, transparent 58%) 100% 0 / 280% 100%;
+  animation: sweep 1.35s ease-in-out .75s both;
+}
+.logo img { display: block; width: 100%; height: auto; margin: auto; }
+.logo .symbol { width: 57.5%; }
+.logo .wordmark { width: 92%; margin: 4% auto 3.5%; }
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 0 clamp(18px, 2.8svh, 36px);
+  padding: 9px 16px;
+  border: 1px solid #ff79003d;
+  border-radius: 50px;
+  color: #ff963d;
+  background: #ff79000a;
+  font: 600 clamp(10px, 1.25svh, 11px)/1.2 "Segoe UI", system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .17em;
+}
+.status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--orange);
+  box-shadow: 0 0 12px #ff7900;
+  animation: pulse 2.2s ease-in-out infinite;
+}
+h1, .rotation {
+  font-size: clamp(34px, min(5.2vw, 7.6svh), 84px);
+  font-weight: 700;
+  letter-spacing: -.045em;
+  line-height: 1.08;
+  margin: 0;
+}
+h1 span { white-space: nowrap; }
+.rotation {
+  display: grid;
+  margin-top: .1em;
+  color: var(--orange);
+  font-size: clamp(30px, min(4.6vw, 6.9svh), 76px);
+  line-height: 1.22;
+}
+.rotation span {
+  grid-area: 1 / 1;
+  background: linear-gradient(110deg, #ff982b, var(--orange) 50%, #ff5500);
+  background-clip: text;
+  color: transparent;
+  justify-self: center;
+  animation: rotate 14s ease-in-out infinite;
+}
+.rotation span:nth-child(2) { animation-delay: -10.5s; }
+.rotation span:nth-child(3) { animation-delay: -7s; }
+.rotation span:nth-child(4) { animation-delay: -3.5s; }
+.description {
+  max-width: 32em;
+  margin: clamp(16px, 2.7svh, 32px) auto 0;
+  font-size: clamp(15px, 2svh, 19px);
+  letter-spacing: -.012em;
+  line-height: 1.65;
+  text-wrap: balance;
+  color: #b2b2b9;
+}
+.line {
+  width: 154px;
+  height: 2px;
+  background: #ffffff1c;
+  overflow: hidden;
+  border-radius: 2px;
+  margin: clamp(24px, 4.5svh, 56px) auto 0;
+}
+.line::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, transparent 20%, #ff5500, #ffae46, #ff5500, transparent 80%);
+  animation: travel 3s ease-in-out infinite alternate;
+}
+footer {
+  padding: 12px 10px max(3.6svh, env(safe-area-inset-bottom));
+  color: #88888f;
+  font-size: 12px;
+  letter-spacing: .025em;
+}
+
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(14px) scale(.9); }
+}
+@keyframes sweep { to { background-position: 0 0; } }
+@keyframes drift { to { transform: translateY(64px); } }
+@keyframes breathe { to { opacity: .5; transform: scale(1.12); } }
+@keyframes pulse { 50% { opacity: .55; transform: scale(.8); } }
+@keyframes rotate {
+  0%, 21% { opacity: 1; transform: none; }
+  25% { opacity: 0; transform: translateY(-.27em); }
+  26%, 96% { opacity: 0; transform: translateY(.27em); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes travel {
+  from { transform: translateX(-46%); }
+  to { transform: translateX(46%); }
+}
+
+@media (max-width: 760px) {
+  .backdrop svg { height: 39%; width: 110%; left: -5%; opacity: .32; }
+  .backdrop::before { background-size: 150% 100%; background-position: center; }
+  h1 { font-size: clamp(30px, 9.5vw, 56px); }
+  h1 span { display: block; }
+  .rotation { font-size: clamp(24px, 7.6vw, 46px); margin-top: .3em; }
+  .description { max-width: 26em; padding: 0 4px; font-size: 15px; }
+  footer { font-size: 11px; }
+}
+@media (max-height: 690px) {
+  .logo { width: 146px; margin-bottom: 20px; }
+  .status { margin-bottom: 16px; padding: 7px 13px; }
+  main { padding-block: 24px 16px; }
+  .description { margin-top: 12px; line-height: 1.5; }
+  .line { margin-top: 22px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  main { padding-block: 12px; }
+  .logo { width: 26svh; margin-bottom: 12px; }
+  .status { margin-bottom: 10px; font-size: 9px; padding: 5px 10px; }
+  h1, .rotation { font-size: min(5.6vw, 7.5svh); margin: 0; }
+  h1 span { display: inline; }
+  .description { font-size: 13px; margin-top: 8px; }
+  .line { margin-top: 14px; }
+  footer { padding-block: 6px 12px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  .rotation span:not(:first-child) { display: none; }
+}
