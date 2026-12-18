@@ -153,10 +153,10 @@ describe("Batch 05-B — Member Profile Synchronization", () => {
     });
 
     expect(ok).toEqual({ success: true });
+    expect("avatar_url" in updatePayloads[0]).toBe(false);
     expect(updatePayloads[0]).toMatchObject({
       full_name: "Aarav Sharma",
       joining_date: "2026-06-01",
-      avatar_url: "https://cdn.example.com/storage/v1/object/public/member-avatars/a.jpg",
       gender: "male",
       date_of_birth: "1996-12-15",
       address: "Kothrud, Pune",

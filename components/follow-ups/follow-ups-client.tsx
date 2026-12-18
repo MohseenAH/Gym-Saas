@@ -739,42 +739,6 @@ export function FollowUpsClient({
     });
   }
 
-  function appendLocalLogFallback(
-    member: { id: string; fullName: string },
-    channel: LogChannel,
-    outcome: string,
-    note?: string
-  ) {
-    try {
-      const nextStatus =
-        channel === "Promise" ? outcome : `${channel} · ${outcome}`;
-      const nextMap = { ...followUpStatuses, [member.id]: nextStatus };
-      localStorage.setItem(
-        "gymapra_followup_status_map",
-        JSON.stringify(nextMap)
-      );
-      localStorage.setItem(`gymapra_followup_${member.id}`, nextStatus);
-
-      const newLog: LocalFollowUpLog = {
-        id: generateIdemKey("local"),
-        memberId: member.id,
-        memberName: member.fullName,
-        channel,
-        outcome,
-        note: note?.trim() || undefined,
-        date: todayStr,
-      };
-      const updatedLogs = [newLog, ...localLogs].slice(0, 150);
-      localStorage.setItem(
-        `gymapra_followup_logs_${gymId}`,
-        JSON.stringify(updatedLogs)
-      );
-      emitStorageChange();
-    } catch {
-      // Ignore storage errors cleanly
-    }
-  }
-
   function getStatusSummaryText(m: FollowUpMember): string {
     if (m.isOverdue) {
       return `expired ${Math.abs(m.daysDiff)}d ago on ${m.formattedEndDate}`;
@@ -815,78 +779,76 @@ export function FollowUpsClient({
     });
   }
 
+  const sending = useRef(new Set<string>());
+  const pending = useRef(new Map<string,string>());
   async function recordInitiatedTouch(
     member: FollowUpMember,
     channel: "call" | "whatsapp"
   ) {
-    const labelChannel: LogChannel = channel === "whatsapp" ? "WhatsApp" : "Call";
     const initiatedOutcome =
       channel === "whatsapp"
         ? "WhatsApp opened (initiated)"
         : "Call dialer opened (initiated)";
 
-    if (!dbPersistenceReady) {
-      appendLocalLogFallback(
-        { id: member.id, fullName: member.fullName },
-        labelChannel,
-        initiatedOutcome
-      );
-      return;
-    }
-
-    const res = await recordFollowUpActivityAction({
-      gymId,
-      branchId: member.branchId,
-      memberId: member.id,
-      membershipId: member.membershipId,
-      eventType: "initiated",
-      channel,
-      outcome: initiatedOutcome,
-      idempotencyKey: generateIdemKey(`init-${member.id}`),
-    });
-
-    if (res?.persistencePendingMigration) {
-      appendLocalLogFallback(
-        { id: member.id, fullName: member.fullName },
-        labelChannel,
-        initiatedOutcome
-      );
-      return;
-    }
-
-    if (res?.success) {
-      const nowIso = new Date().toISOString();
-      setOptimisticActivities((prev) => [
-        {
-          id: res.activityId || generateIdemKey("act"),
-          memberId: member.id,
-          memberName: member.fullName,
-          branchId: member.branchId,
-          eventType: "initiated",
-          channel,
-          outcome: initiatedOutcome,
-          recordedByName: "You",
-          createdAt: res.createdAt || nowIso,
-        },
-        ...prev,
-      ]);
-      setOptimisticStates((prev) => {
-        const existing = prev[member.id] || member.followUpState;
-        return {
-          ...prev,
-          [member.id]: {
-            ...(existing || { memberId: member.id, status: "pending" }),
-            memberId: member.id,
-            status:
-              existing?.status && existing.status !== "pending"
-                ? existing.status
-                : "pending",
-            lastChannel: channel,
-            lastOutcome: initiatedOutcome,
-            lastActivityAt: nowIso,
-          },
-        };
+    const key = member.id + ":" + channel;
+    if (sending.current.has(key)) return;
+    sending.current.add(key);
+    const idempotencyKey = pending.current.get(key) ?? generateIdemKey("init-" + member.id);
+    pending.current.set(key, idempotencyKey);
+    try {
+      const res = await recordFollowUpActivityAction({
+        gymId,
+        branchId: member.branchId,
+        memberId: member.id,
+        membershipId: member.membershipId,
+        eventType: "initiated",
+        channel,
+        outcome: initiatedOutcome,
+        idempotencyKey,
       });
+      if (!res.success) {
+        setActionBanner(res.error || "Could not record contact.");
+        return;
+      }
+      pending.current.delete(key);
+      if (!res.isDuplicate) {
+        const nowIso = new Date().toISOString();
+        setOptimisticActivities((prev) => [
+          {
+            id: res.activityId || generateIdemKey("act"),
+            memberId: member.id,
+            memberName: member.fullName,
+            branchId: member.branchId,
+            eventType: "initiated",
+            channel,
+            outcome: initiatedOutcome,
+            recordedByName: "You",
+            createdAt: res.createdAt || nowIso,
+          },
+          ...prev,
+        ]);
+        setOptimisticStates((prev) => {
+          const existing = prev[member.id] || member.followUpState;
+          return {
+            ...prev,
+            [member.id]: {
+              ...(existing || { memberId: member.id, status: "pending" }),
+              memberId: member.id,
+              status:
+                existing?.status && existing.status !== "pending"
+                  ? existing.status
+                  : "pending",
+              lastChannel: channel,
+              lastOutcome: initiatedOutcome,
+              lastActivityAt: nowIso,
+            },
+          };
+        });
+      }
+    } catch {
+      setActionBanner("Contact logging unconfirmed. Retry to confirm.");
+    } finally {
+      sending.current.delete(key);
     }
   }
 
@@ -982,17 +944,6 @@ export function FollowUpsClient({
         ? `Promised ${formatDisplayDate(promiseDateInput)}`
         : logOutcome;
 
-    if (!dbPersistenceReady) {
-      appendLocalLogFallback(
-        { id: logModalMember.id, fullName: logModalMember.fullName },
-        logChannel,
-        outcomeText,
-        logNote
-      );
-      setLogModalMember(null);
-      return;
-    }
-
     const draftSig = `${logModalMember.id}|${logChannel}|${outcomeText}|${nextFollowUpDateInput}|${promiseDateInput}|${promiseAmountInput}|${logNote.trim()}`;
     if (!logIdemKeyRef.current || logIdemDraftRef.current !== draftSig) {
       logIdemKeyRef.current = generateIdemKey(`act-${logModalMember.id}`);
@@ -1015,20 +966,6 @@ export function FollowUpsClient({
         promiseAmount: logChannel === "Promise" ? parsedPromiseAmount : null,
         idempotencyKey: logIdemKeyRef.current,
       });
-
-      if (res?.persistencePendingMigration) {
-        appendLocalLogFallback(
-          { id: logModalMember.id, fullName: logModalMember.fullName },
-          logChannel,
-          outcomeText,
-          logNote
-        );
-        setActionBanner(
-          "Saved in browser only because the Supabase follow-ups migration has not been applied yet."
-        );
-        setLogModalMember(null);
-        return;
-      }
 
       if (!res?.success) {
         setLogError(res?.error || "Failed to save follow-up activity.");
@@ -1115,31 +1052,6 @@ export function FollowUpsClient({
       return;
     }
 
-    if (!dbPersistenceReady) {
-      const key = editingScript?.key || `custom_${Date.now()}`;
-      const updated = {
-        ...localSavedScripts,
-        [key]: {
-          key,
-          title: draftTitle.trim() || "Custom script",
-          category: draftCategory,
-          categoryLabel: SCRIPT_CATEGORY_LABELS[draftCategory],
-          template: draftTemplate.trim(),
-        },
-      };
-      try {
-        localStorage.setItem(
-          "gymapra_followup_scripts",
-          JSON.stringify(updated)
-        );
-        emitStorageChange();
-      } catch {
-        // Ignore storage failure
-      }
-      setScriptModalMode("closed");
-      return;
-    }
-
     setScriptSaving(true);
     try {
       const res = await saveFollowUpScriptAction({
@@ -1196,16 +1108,6 @@ export function FollowUpsClient({
   function handleResetScript(key: string) {
     const def = DEFAULT_FOLLOW_UP_SCRIPTS[key];
     if (!def) return;
-    if (!dbPersistenceReady) {
-      const next = { ...localSavedScripts };
-      delete next[key];
-      try {
-        localStorage.setItem("gymapra_followup_scripts", JSON.stringify(next));
-        emitStorageChange();
-      } catch {
-        // Ignore storage failure
-      }
-    }
     setDraftTitle(def.title);
     setDraftCategory(def.category);
     setDraftTemplate(def.template);

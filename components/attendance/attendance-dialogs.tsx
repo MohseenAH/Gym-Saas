@@ -413,7 +413,7 @@ export function GraceOverrideDialog({
           />
           <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span>
-              Confirms today&apos;s override check-in for reception staff. Reason is not stored in attendance history.
+              Confirms today&apos;s override check-in for reception staff. The reason is saved with this check-in.
             </span>
             <span className="tabular-nums shrink-0">{note.length} / 200</span>
           </div>

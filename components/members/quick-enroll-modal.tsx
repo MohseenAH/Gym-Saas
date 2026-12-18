@@ -17,6 +17,8 @@ import {
   ResponsiveMemberDialog,
 } from "@/components/members/member-form-primitives";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
+import { uploadStorageImage } from "@/lib/storage/client-upload";
 import {
   UserPlus,
   Mail,
@@ -163,6 +165,10 @@ export function QuickEnrollModal({
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [waShareUrl, setWaShareUrl] = useState<string | null>(null);
   const [enrolledName, setEnrolledName] = useState("");
+  const [stagedPhotoFile, setStagedPhotoFile] = useState<File | null>(null);
+  const [createdMemberId, setCreatedMemberId] = useState<string | null>(null);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
+  const [retryingPhoto, setRetryingPhoto] = useState(false);
   const [enrolledWithoutPlan, setEnrolledWithoutPlan] = useState(false);
   const [extendedSyncWarning, setExtendedSyncWarning] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -271,6 +277,10 @@ export function QuickEnrollModal({
     setInviteUrl(null);
     setWaShareUrl(null);
     setEnrolledName("");
+    setStagedPhotoFile(null);
+    setCreatedMemberId(null);
+    setPhotoUploadError(null);
+    setRetryingPhoto(false);
     setEnrolledWithoutPlan(false);
     setExtendedSyncWarning(null);
     setRegistrationComplete(false);
@@ -465,6 +475,27 @@ export function QuickEnrollModal({
         );
         setInviteUrl(result.inviteUrl || null);
         setWaShareUrl(result.waShareUrl || null);
+        const newMemberId = (result as { memberId?: string | null }).memberId ?? null;
+        setCreatedMemberId(newMemberId);
+
+        if (stagedPhotoFile && newMemberId) {
+          const uploadRes = await uploadStorageImage({
+            file: stagedPhotoFile,
+            category: "member_avatar",
+            gymId,
+            entityId: newMemberId,
+            expectedPreviousPath: null,
+          });
+          if (!uploadRes.success) {
+            setPhotoUploadError(
+              uploadRes.error || "Optional member photo upload failed."
+            );
+          } else {
+            setStagedPhotoFile(null);
+            setPhotoUploadError(null);
+          }
+        }
+
         setRegistrationComplete(true);
         onSuccess?.();
         router.refresh();
@@ -676,6 +707,46 @@ export function QuickEnrollModal({
                   {extendedSyncWarning}
                 </p>
               )}
+              {photoUploadError && (
+                <div
+                  role="alert"
+                  className="max-w-md mx-auto mt-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground space-y-2 text-left"
+                >
+                  <p>
+                    Member was saved successfully, but the optional photo could not be uploaded:{" "}
+                    <span className="font-semibold">{photoUploadError}</span>
+                  </p>
+                  {createdMemberId && stagedPhotoFile && (
+                    <button
+                      type="button"
+                      disabled={retryingPhoto}
+                      onClick={async () => {
+                        setRetryingPhoto(true);
+                        const retryRes = await uploadStorageImage({
+                          file: stagedPhotoFile,
+                          category: "member_avatar",
+                          gymId,
+                          entityId: createdMemberId,
+                          expectedPreviousPath: null,
+                        });
+                        setRetryingPhoto(false);
+                        if (retryRes.success) {
+                          setPhotoUploadError(null);
+                          setStagedPhotoFile(null);
+                          router.refresh();
+                        } else {
+                          setPhotoUploadError(
+                            retryRes.error || "Photo upload failed again."
+                          );
+                        }
+                      }}
+                      className="px-3 py-1 rounded-md bg-primary text-primary-foreground font-semibold text-xs hover:bg-primary-hover disabled:opacity-50"
+                    >
+                      {retryingPhoto ? "Retrying photo..." : "Retry Photo Upload"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             {inviteUrl && (
               <div className="max-w-lg mx-auto rounded-lg border border-border-strong bg-card p-2.5 flex items-center gap-2 text-left">
@@ -768,6 +839,18 @@ export function QuickEnrollModal({
               {/* STEP 1 — MEMBER DETAILS */}
               {step === 1 && (
                 <div className="space-y-3">
+                  {/* Optional Member Photo (Record-first upload after creation) */}
+                  <div className="rounded-lg border border-border bg-card-elevated p-3">
+                    <ImageUploadField
+                      category="member_avatar"
+                      label="Member Photo (Optional)"
+                      helperText="JPEG, PNG, or WebP. Uploaded safely after member record is saved."
+                      rounded="full"
+                      captureMode="user"
+                      onStagedFileChange={setStagedPhotoFile}
+                    />
+                  </div>
+
                   {/* Full Name */}
                   <div className="space-y-1">
                     <label

@@ -11,8 +11,8 @@ interface EditOfferModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdate: (updatedOffer: OfferItem) => void;
-  onToggleStatus: (offerId: string, nextActive: boolean) => void;
-  onDelete: (offerId: string) => void;
+  onToggleStatus: (offerId: string, nextActive: boolean) => Promise<boolean>;
+  onDelete: (offerId: string) => Promise<boolean>;
 }
 
 export function EditOfferModal({

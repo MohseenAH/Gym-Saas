@@ -47,8 +47,11 @@ interface AppShellProps {
   role: StaffRole;
   branches: ShellBranch[];
   initialBranchId?: string | null;
+  userId?: string;
   userEmail: string;
   userName: string;
+  userAvatarPath?: string | null;
+  userAvatarUrl?: string | null;
   planLabel?: string;
   trialStatus?: WorkspaceTrialStatus;
   children: React.ReactNode;
@@ -60,8 +63,11 @@ export function AppShell({
   role,
   branches,
   initialBranchId = null,
+  userId,
   userEmail,
   userName,
+  userAvatarPath = null,
+  userAvatarUrl = null,
   planLabel = "Pilot Pro",
   trialStatus,
   children,
@@ -299,8 +305,11 @@ export function AppShell({
           gymId={gymId}
           gymName={gymName}
           role={role}
+          userId={userId}
           userEmail={userEmail}
           userName={userName}
+          userAvatarPath={userAvatarPath}
+          userAvatarUrl={userAvatarUrl}
           planLabel={planLabel}
           branches={branches}
           currentBranchId={currentBranchId}

@@ -585,6 +585,7 @@ export async function manageMembershipAction(input: ManageMembershipInput) {
           p_gym_id: context.gymId,
           p_membership_id: validated.membershipId,
           p_action: "cancel",
+          p_reason: validated.reason?.trim() || null,
         }
       );
 
@@ -796,7 +797,8 @@ export async function manageMembershipAction(input: ManageMembershipInput) {
 
       const newStatus = newEndDate >= todayIST ? "active" : "expired";
 
-      const noteAppend = `Plan changed to ${newPlan.name} (₹${newPlan.price}, ${newPlan.duration_days}d). Unpaid balance remains for ledger.`;
+      const noteAppend = `Plan changed to ${newPlan.name} (₹${newPlan.price}, ${newPlan.duration_days}d). Unpaid balance remains for ledger.` +
+        (validated.reason?.trim() ? " Reason: " + validated.reason.trim() : "");
       const updatedNotes = membership.notes
         ? `${membership.notes}\n• ${noteAppend}`
         : noteAppend;

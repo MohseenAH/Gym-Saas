@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { logoutAction } from "@/lib/actions/auth";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
 import { StaffRole, ROLE_LABELS } from "@/lib/auth/roles";
 import { hasCapability } from "@/lib/auth/capabilities";
 import { THEME_LIST, ThemeId, useGymTheme } from "@/lib/theme";
@@ -268,27 +269,37 @@ function AccountPanelContent({
   gymId,
   gymName,
   role,
+  userId,
   userEmail,
   userName,
+  userAvatarPath = null,
+  userAvatarUrl = null,
   planLabel,
   branches = [],
   currentBranchId = null,
   showBranchSelector = false,
+  showAvatarEditor = false,
   onNavigate,
 }: {
   gymId: string;
   gymName: string;
   role: StaffRole;
+  userId?: string;
   userEmail: string;
   userName?: string;
+  userAvatarPath?: string | null;
+  userAvatarUrl?: string | null;
   planLabel: string;
   branches?: ShellBranch[];
   currentBranchId?: string | null;
   showBranchSelector?: boolean;
+  showAvatarEditor?: boolean;
   onNavigate: () => void;
 }) {
   const router = useRouter();
   const { theme, changeTheme } = useGymTheme();
+  const [avatarPath, setAvatarPath] = useState<string | null>(userAvatarPath);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(userAvatarUrl);
   const roleLabel = ROLE_LABELS[role] || "Staff";
   const canManageSettings = hasCapability(role, "settings:manage");
 
@@ -317,6 +328,27 @@ function AccountPanelContent({
           </span>
         </div>
       </div>
+
+      {/* Own Profile Photograph (available to every active user) */}
+      {showAvatarEditor && userId && (
+        <div className="px-3 py-2.5 bg-muted rounded-xl mb-2 border border-border">
+          <ImageUploadField
+            category="profile_avatar"
+            label="Profile Photo"
+            helperText="JPEG, PNG, or WebP (max 256×256 WebP)"
+            entityId={userId}
+            currentPath={avatarPath}
+            currentDisplayUrl={avatarUrl}
+            rounded="full"
+            captureMode="user"
+            onCommitted={(next) => {
+              setAvatarPath(next.path);
+              setAvatarUrl(next.signedUrl);
+              router.refresh();
+            }}
+          />
+        </div>
+      )}
 
       {/* Authorized Branch Control (rendered only when multiple authorized branches exist) */}
       {showBranchSelector && branches.length > 1 && (
@@ -536,8 +568,11 @@ export function MyProfileModal({
   gymId,
   gymName,
   role,
+  userId,
   userEmail,
   userName,
+  userAvatarPath = null,
+  userAvatarUrl = null,
   planLabel,
   branches = [],
   currentBranchId = null,
@@ -547,8 +582,11 @@ export function MyProfileModal({
   gymId: string;
   gymName: string;
   role: StaffRole;
+  userId?: string;
   userEmail: string;
   userName?: string;
+  userAvatarPath?: string | null;
+  userAvatarUrl?: string | null;
   planLabel: string;
   branches?: ShellBranch[];
   currentBranchId?: string | null;
@@ -600,12 +638,16 @@ export function MyProfileModal({
           gymId={gymId}
           gymName={gymName}
           role={role}
+          userId={userId}
           userEmail={userEmail}
           userName={userName}
+          userAvatarPath={userAvatarPath}
+          userAvatarUrl={userAvatarUrl}
           planLabel={planLabel}
           branches={branches}
           currentBranchId={currentBranchId}
           showBranchSelector
+          showAvatarEditor
           onNavigate={onClose}
         />
       </div>

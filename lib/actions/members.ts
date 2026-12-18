@@ -207,16 +207,6 @@ export async function quickEnrollMemberAction(input: QuickEnrollMemberInput) {
 
     let extendedFieldsPendingMigration = false;
     if (!isDuplicateRetry) {
-      if (validated.avatarUrl?.trim()) {
-        await supabase
-          .from("members")
-          .update({
-            avatar_url: validated.avatarUrl.trim(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", memberId);
-      }
-
       const extendedPayload: Record<string, string | null> = {};
       if (validated.gender) extendedPayload.gender = validated.gender;
       if (resolvedDob) extendedPayload.date_of_birth = resolvedDob;
@@ -425,9 +415,6 @@ export async function updateMemberAction(input: UpdateMemberInput) {
     };
     if (resolvedJoiningDate !== undefined) {
       coreUpdate.joining_date = resolvedJoiningDate;
-    }
-    if (validated.avatarUrl !== undefined) {
-      coreUpdate.avatar_url = validated.avatarUrl?.trim() || null;
     }
 
     const extendedUpdate: Record<string, string | null> = {};

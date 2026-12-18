@@ -11,7 +11,6 @@ import {
   roundMoney,
 } from "@/lib/utils/membership-dues";
 import {
-  isMissingFollowUpTableError,
   SCRIPT_CATEGORY_LABELS,
   type FollowUpScriptCategory,
   type FollowUpScriptItem,
@@ -252,11 +251,10 @@ export default async function FollowUpsPage({
     hasFinancialQueryError || plansRes.error
   );
 
-  const dbPersistenceReady =
-    !isMissingFollowUpTableError(statesRes.error) &&
-    !isMissingFollowUpTableError(activitiesRes.error) &&
-    !isMissingFollowUpTableError(scriptsRes.error);
-
+  if (statesRes.error || activitiesRes.error || scriptsRes.error) {
+    return <p role="alert">Follow-up history is unavailable. Reload before recording new activity.</p>;
+  }
+  const dbPersistenceReady = true;
   const rawStates = dbPersistenceReady ? statesRes.data || [] : [];
   const rawActivities = dbPersistenceReady ? activitiesRes.data || [] : [];
   const rawCustomScripts = dbPersistenceReady ? scriptsRes.data || [] : [];

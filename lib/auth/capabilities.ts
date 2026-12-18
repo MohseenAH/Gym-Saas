@@ -80,7 +80,6 @@ export const ROLE_CAPABILITIES: Record<StaffRole, Capability[]> = {
     "members:view",
     "payments:record",
     "attendance:record",
-    "notices:manage",
     "notices:view",
   ],
   trainer: [

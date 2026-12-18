@@ -66,6 +66,7 @@ export async function staffCheckInAction(params: {
         p_branch_id: params.branchId,
         p_member_id: params.memberId,
         p_is_override: Boolean(params.isOverride),
+        p_override_reason: params.isOverride ? params.overrideReason?.trim() || null : null,
       }
     );
 

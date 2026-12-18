@@ -37,7 +37,6 @@ import {
 import {
   PlansManagerClient,
   PlanDetailItem,
-  useStoredOffers,
 } from "./plans-manager-client";
 import {
   AssignMembershipModal,
@@ -87,6 +86,9 @@ interface MembershipsClientProps {
   branches?: { id: string; name: string }[];
   membersList?: AssignableMember[];
   canManagePlans?: boolean;
+  offers?: OfferItem[];
+  canManageOffers?: boolean;
+  offersUnavailable?: boolean;
   canManageMembers?: boolean;
   selectedBranchId?: string;
   branchName?: string;
@@ -134,6 +136,7 @@ export function MembershipsClient({
   branches = [],
   membersList = [],
   canManagePlans = true,
+  offers = [], canManageOffers = false, offersUnavailable = false,
   canManageMembers = true,
   selectedBranchId,
   initialTab = "active",
@@ -169,8 +172,7 @@ export function MembershipsClient({
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
-  // Browser-local offers (loaded safely via useSyncExternalStore without seeding fake offers)
-  const offers = useStoredOffers(gymId);
+
 
   // Modals state
   const [assignModalOpen, setAssignModalOpen] = useState(false);
@@ -231,13 +233,14 @@ export function MembershipsClient({
   const liveOffers = useMemo(() => {
     const today = getTodayIST();
     return offers.filter((o) => {
-      if (!o.isActive) return false;
+      if (!o.isActive || (o.validFrom && o.validFrom > today)) return false;
+      if (selectedBranchId && o.applicableBranchIds?.length && !o.applicableBranchIds.includes(selectedBranchId)) return false;
       if (o.validUntil && o.validUntil < today) {
         return false;
       }
       return true;
     });
-  }, [offers]);
+  }, [offers, selectedBranchId]);
 
   const stats = useMemo(() => {
     let active = 0;
@@ -550,6 +553,8 @@ export function MembershipsClient({
           selectedBranchId={selectedBranchId}
           isMultiBranch={isMultiBranch}
           offers={offers}
+          canManageOffers={canManageOffers}
+          offersUnavailable={offersUnavailable}
         />
       )}
 
@@ -758,12 +763,12 @@ export function MembershipsClient({
                       onClick={() => handleSwitchView("plans")}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-accent-foreground hover:underline cursor-pointer"
                     >
-                      <span>{liveOffers.length} running</span>
+                      <span>{offersUnavailable ? "Unavailable" : liveOffers.length + " running"}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  {liveOffers.length === 0 ? (
+                  {offersUnavailable ? <p role="alert">Unable to load shared offers.</p> : liveOffers.length === 0 ? (
                     <p className="text-xs text-muted-foreground py-2">
                       No active offers right now.
                     </p>

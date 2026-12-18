@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useSyncExternalStore, startTransition } from "react";
+import { useState, useMemo, startTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -15,6 +15,7 @@ import { EditPlanModal, EditablePlan } from "./edit-plan-modal";
 import { CreateOfferModal } from "./create-offer-modal";
 import { EditOfferModal } from "./edit-offer-modal";
 import { togglePlanAction } from "@/lib/actions/plans";
+import { saveOfferAction } from "@/lib/actions/offers";
 import { OfferItem } from "@/lib/validations/offers";
 import { getTodayIST } from "@/lib/utils";
 
@@ -32,82 +33,6 @@ export interface PlanDetailItem {
   createdAt: string;
 }
 
-export function getOffersStorageKey(gymId: string): string {
-  return `gymapra_offers_${gymId}`;
-}
-
-export function loadStoredOffers(gymId: string): OfferItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(getOffersStorageKey(gymId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as OfferItem[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-const EMPTY_OFFERS_JSON = "[]";
-const offerStoreListeners = new Set<() => void>();
-
-export function subscribeStoredOffers(callback: () => void): () => void {
-  offerStoreListeners.add(callback);
-  const handleStorage = (e: StorageEvent) => {
-    if (!e.key || e.key.startsWith("gymapra_offers_")) callback();
-  };
-  if (typeof window !== "undefined") {
-    window.addEventListener("storage", handleStorage);
-  }
-  return () => {
-    offerStoreListeners.delete(callback);
-    if (typeof window !== "undefined") {
-      window.removeEventListener("storage", handleStorage);
-    }
-  };
-}
-
-export function writeStoredOffers(gymId: string, updatedOffers: OfferItem[]): void {
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(
-        getOffersStorageKey(gymId),
-        JSON.stringify(updatedOffers)
-      );
-    } catch {
-      // Ignore storage quota errors cleanly
-    }
-  }
-  offerStoreListeners.forEach((cb) => cb());
-}
-
-export function useStoredOffers(gymId: string): OfferItem[] {
-  const raw = useSyncExternalStore(
-    subscribeStoredOffers,
-    () => {
-      if (typeof window === "undefined") return EMPTY_OFFERS_JSON;
-      try {
-        return (
-          window.localStorage.getItem(getOffersStorageKey(gymId)) ||
-          EMPTY_OFFERS_JSON
-        );
-      } catch {
-        return EMPTY_OFFERS_JSON;
-      }
-    },
-    () => EMPTY_OFFERS_JSON
-  );
-
-  return useMemo(() => {
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? (parsed as OfferItem[]) : [];
-    } catch {
-      return [];
-    }
-  }, [raw]);
-}
-
 interface PlansManagerClientProps {
   gymId: string;
   plans: PlanDetailItem[];
@@ -116,7 +41,8 @@ interface PlansManagerClientProps {
   selectedBranchId?: string;
   isMultiBranch?: boolean;
   offers?: OfferItem[];
-  onOffersChange?: (offers: OfferItem[]) => void;
+  canManageOffers?: boolean;
+  offersUnavailable?: boolean;
 }
 
 const CHART_COLOR_VARS = [
@@ -135,8 +61,7 @@ export function PlansManagerClient({
   canManagePlans,
   selectedBranchId,
   isMultiBranch = branches.length > 1,
-  offers: controlledOffers,
-  onOffersChange,
+  offers = [], canManageOffers = false, offersUnavailable = false,
 }: PlansManagerClientProps) {
   const router = useRouter();
   const [optimisticPlans, setOptimisticPlans] = useState<PlanDetailItem[] | null>(
@@ -171,20 +96,11 @@ export function PlansManagerClient({
   const [selectedOfferToEdit, setSelectedOfferToEdit] =
     useState<OfferItem | null>(null);
 
-  // Offers State (browser-local only; never seeded with fictional offers)
-  const storedOffers = useStoredOffers(gymId);
-  const offers = controlledOffers ?? storedOffers;
-
   const [notification, setNotification] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
-
-  function persistOffers(updatedOffers: OfferItem[]) {
-    writeStoredOffers(gymId, updatedOffers);
-    onOffersChange?.(updatedOffers);
-  }
 
   function showMessage(type: "success" | "error", text: string) {
     setNotification({ type, text });
@@ -238,33 +154,21 @@ export function PlansManagerClient({
     }
   }
 
-  function handleCreateOfferSuccess(newOffer: OfferItem) {
-    persistOffers([newOffer, ...offers]);
-    showMessage("success", `Offer "${newOffer.title}" saved in this browser.`);
+  function offerSaved() {
+    router.refresh();
+    showMessage("success", "Offer saved.");
   }
 
-  function handleUpdateOfferSuccess(updatedOffer: OfferItem) {
-    persistOffers(
-      offers.map((o) => (o.id === updatedOffer.id ? updatedOffer : o))
-    );
-    showMessage("success", `Offer "${updatedOffer.title}" updated.`);
-  }
-
-  function handleToggleOfferStatus(offerId: string, nextActive: boolean) {
-    persistOffers(
-      offers.map((o) =>
-        o.id === offerId ? { ...o, isActive: nextActive } : o
-      )
-    );
-    showMessage(
-      "success",
-      `Offer is now ${nextActive ? "Active" : "Archived"}.`
-    );
-  }
-
-  function handleDeleteOffer(offerId: string) {
-    persistOffers(offers.filter((o) => o.id !== offerId));
-    showMessage("success", "Offer deleted.");
+  async function handleToggleOfferStatus(id: string, isActive: boolean) {
+    try {
+      const result = await saveOfferAction("toggle", { gymId, id, isActive });
+      if (result.success) offerSaved();
+      else showMessage("error", result.error || "Could not update offer.");
+      return result.success;
+    } catch {
+      showMessage("error", "Could not confirm offer status. Reload before retrying.");
+      return false;
+    }
   }
 
   return (
@@ -481,11 +385,11 @@ export function PlansManagerClient({
               Offers & promotions
             </h2>
             <p className="text-xs text-muted-foreground">
-              Promotional references saved in this browser until shared offer persistence is added; billing &amp; negotiated fees remain manual.
+              Shared promotions. Billing and negotiated fees remain manual.
             </p>
           </div>
 
-          {canManagePlans && (
+          {canManageOffers && !offersUnavailable && (
             <button
               type="button"
               disabled={activeAvailablePlans.length === 0}
@@ -503,7 +407,7 @@ export function PlansManagerClient({
           )}
         </div>
 
-        {offers.length === 0 ? (
+        {offersUnavailable ? <p role="alert">Unable to load shared offers.</p> : offers.length === 0 ? (
           <div className="rounded-[var(--radius)] border border-border bg-card p-6 text-center shadow-[var(--shadow-card)] space-y-1">
             <h3 className="text-sm font-bold text-foreground">No offers yet</h3>
             <p className="text-xs text-muted-foreground">
@@ -603,7 +507,7 @@ export function PlansManagerClient({
                     </p>
                   </div>
 
-                  {canManagePlans && (
+                  {canManageOffers && !offersUnavailable && (
                     <div className="pt-2.5 border-t border-divider flex items-center gap-2">
                       <button
                         type="button"
@@ -699,7 +603,7 @@ export function PlansManagerClient({
         availableBranches={branches}
         isOpen={createOfferModalOpen}
         onClose={() => setCreateOfferModalOpen(false)}
-        onSuccess={handleCreateOfferSuccess}
+        onSuccess={offerSaved}
       />
 
       <EditOfferModal
@@ -716,9 +620,17 @@ export function PlansManagerClient({
           setEditOfferModalOpen(false);
           setSelectedOfferToEdit(null);
         }}
-        onUpdate={handleUpdateOfferSuccess}
+        onUpdate={offerSaved}
         onToggleStatus={handleToggleOfferStatus}
-        onDelete={handleDeleteOffer}
+        onDelete={async id => {
+          try {
+            const result = await saveOfferAction("remove", { id, gymId });
+            if (result.success) router.refresh();
+            return result.success;
+          } catch {
+            return false;
+          }
+        }}
       />
     </div>
   );

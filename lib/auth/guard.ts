@@ -39,6 +39,7 @@ export interface ProfileRecord {
   id: string;
   full_name?: string | null;
   phone?: string | null;
+  avatar_url?: string | null;
 }
 
 export interface GymUserRecord {
@@ -113,7 +114,7 @@ export const getCachedGymAuthContext = cache(
       // 4. The user's profiles row
       supabase
         .from("profiles")
-        .select("id, full_name, phone")
+        .select("id, full_name, phone, avatar_url")
         .eq("id", user.id)
         .maybeSingle(),
     ]);

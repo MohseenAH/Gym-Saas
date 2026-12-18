@@ -227,6 +227,9 @@ export async function recordFollowUpActivityAction(input: RecordFollowUpActivity
       state_status?: string;
     };
 
+    if (!parsedRpc.activity_id) {
+      return { success: false, error: "Follow-up activity was not confirmed." };
+    }
     if (parsedRpc.is_duplicate) {
       return {
         success: true,

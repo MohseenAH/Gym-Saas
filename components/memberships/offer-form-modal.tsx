@@ -1,17 +1,19 @@
 "use client";
 
+import { saveOfferAction } from "@/lib/actions/offers";
+
 import { useState } from "react";
 import {
   Tag,
+  Trash2,
+  ShieldAlert,
   Percent,
   IndianRupee,
-  Trash2,
   Power,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Calendar,
-  ShieldAlert,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import {
@@ -49,8 +51,8 @@ type OfferFormModalProps =
       mode: "edit";
       offer: OfferItem;
       onUpdate: (updatedOffer: OfferItem) => void;
-      onToggleStatus: (offerId: string, nextActive: boolean) => void;
-      onDelete: (offerId: string) => void;
+      onDelete: (id: string) => Promise<boolean>;
+      onToggleStatus: (offerId: string, nextActive: boolean) => Promise<boolean>;
     });
 
 function OfferFormBody(props: OfferFormModalProps) {
@@ -97,7 +99,6 @@ function OfferFormBody(props: OfferFormModalProps) {
         editOffer.usageLimit)
   );
   const [showAdvanced, setShowAdvanced] = useState(hasAdvancedValues);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function togglePlan(planId: string) {
@@ -134,8 +135,25 @@ function OfferFormBody(props: OfferFormModalProps) {
     }
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [saving, setSaving] = useState(false);
+  async function save(value: unknown) {
+    setSaving(true);
+    try {
+      const result = await saveOfferAction(mode, value);
+      if (!result.success) setError(result.error || "Unable to save offer.");
+      return result.success;
+    } catch {
+      setError("Save could not be confirmed. Reload before retrying.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setError(null);
 
     const cleanTitle = title.trim();
@@ -237,6 +255,7 @@ function OfferFormBody(props: OfferFormModalProps) {
         isActive: true,
         createdAt: new Date().toISOString(),
       };
+      if (!await save(parsed.data)) return;
       props.onSuccess(newOffer);
       onClose();
       return;
@@ -278,21 +297,25 @@ function OfferFormBody(props: OfferFormModalProps) {
       validUntil: parsedUpdate.data.validUntil ?? null,
       isActive,
     };
+    if (!await save(parsedUpdate.data)) return;
     props.onUpdate(updatedOffer);
     onClose();
   }
 
-  function handleToggleStatus() {
+  async function handleToggleStatus() {
     if (mode !== "edit") return;
     const next = !isActive;
-    props.onToggleStatus(editOffer!.id, next);
-    setIsActive(next);
+    setSaving(true);
+    if (await props.onToggleStatus(editOffer!.id, next)) setIsActive(next);
+    setSaving(false);
   }
 
-  function handleConfirmDelete() {
-    if (mode !== "edit") return;
-    props.onDelete(editOffer!.id);
-    onClose();
+  async function handleConfirmDelete() {
+    if (mode !== "edit" || saving) return;
+    setSaving(true);
+    if (await props.onDelete(props.offer.id)) onClose();
+    else setError("Unable to remove offer.");
+    setSaving(false);
   }
 
   const formId = mode === "create" ? "create-offer-form" : "edit-offer-form";
@@ -333,6 +356,7 @@ function OfferFormBody(props: OfferFormModalProps) {
               Cancel
             </button>
             <button
+              disabled={saving}
               type="submit"
               form={formId}
               className="h-10 sm:h-11 px-5 rounded-xl bg-primary hover:opacity-95 text-primary-foreground text-sm font-bold shadow-md shadow-primary/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
@@ -398,6 +422,7 @@ function OfferFormBody(props: OfferFormModalProps) {
             </div>
             <button
               type="button"
+              disabled={saving}
               onClick={handleToggleStatus}
               className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors flex items-center gap-1.5 cursor-pointer ${
                 isActive

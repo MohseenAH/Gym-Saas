@@ -4,6 +4,7 @@ import Link from "next/link";
 import { MemberCheckInButton } from "@/components/portal/member-checkin-button";
 import { PayDuesModal } from "@/components/portal/pay-dues-modal";
 import { getTodayIST } from "@/lib/utils";
+import { isNoticeExpired } from "@/lib/validations/notices";
 import {
   classifyMembershipLifecycle,
   computeMembershipFinancials,
@@ -50,6 +51,9 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
 
   // Fetch today's check-in status, active membership, and active notices in parallel
   const today = getTodayIST();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const nowMs = now.getTime();
   const [todayCheckInRes, membershipsRes, verifiedPaymentsRes, noticesRes] = await Promise.all([
     supabase
       .from("attendance")
@@ -72,9 +76,13 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
       .in("payment_status", ["paid", "partial"]),
     supabase
       .from("notices")
-      .select("id, title, content, priority, published_at")
+      .select("id, title, content, priority, published_at, expires_at, branch_id")
       .eq("gym_id", gymId)
       .eq("is_active", true)
+      .lte("published_at", nowIso)
+      .or(
+        `and(or(expires_at.is.null,expires_at.gt.${nowIso}),or(branch_id.is.null,branch_id.eq.${member.branch_id}))`
+      )
       .order("published_at", { ascending: false })
       .limit(3),
   ]);
@@ -88,7 +96,11 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
     candidateMemberships.find((m) => m.status === "active" && m.start_date > today) ||
     candidateMemberships[0] ||
     null;
-  const notices = noticesRes.data;
+  const notices = (noticesRes.data || []).filter(
+    (n) =>
+      (!n.branch_id || n.branch_id === member.branch_id) &&
+      !isNoticeExpired(n.expires_at, nowMs)
+  );
 
   const lifecycle = membership
     ? classifyMembershipLifecycle({

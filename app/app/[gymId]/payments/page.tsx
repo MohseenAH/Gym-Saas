@@ -7,6 +7,10 @@ import { resolveBranchContext } from "@/lib/auth/branch-context";
 import { getTodayIST } from "@/lib/utils";
 import { computeMembershipFinancials } from "@/lib/utils/membership-dues";
 import { PaymentsLedgerClient, PaymentLedgerItem } from "@/components/payments/payments-ledger-client";
+import {
+  resolvePrivateStorageUrls,
+  resolveSinglePrivateStorageUrl,
+} from "@/lib/storage/private-urls";
 
 interface PaymentsPageProps {
   params: Promise<{ gymId: string }>;
@@ -74,7 +78,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   let paymentsQuery = supabase
     .from("payments")
     .select(
-      "id, member_id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_by, created_at, members(id, full_name, phone, email, branch_id, avatar_url, imported_at), branches(name, address, city), memberships(id, start_date, end_date, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price))", { count: "exact" }
+      "id, member_id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_by, created_at, verified_by, verified_at, members(id, full_name, phone, email, branch_id, avatar_url, imported_at), branches(name, address, city), memberships(id, start_date, end_date, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price))", { count: "exact" }
     )
     .eq("gym_id", gymId)
     .order("payment_date", { ascending: false })
@@ -94,7 +98,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       : Promise.resolve({ data: [], error: null }),
     supabase
       .from("gyms")
-      .select("name, phone, email, address")
+      .select("name, phone, email, address, logo_url")
       .eq("id", gymId)
       .maybeSingle(),
     supabase
@@ -111,6 +115,22 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
 
   const members = membersRes.data || [];
   const allPayments = hasLedgerError ? [] : paymentsRes.data ?? [];
+
+  const rawAvatarPaths = [
+    ...members.map((m) => m.avatar_url),
+    ...allPayments.map((p) => {
+      const mem = p.members as unknown as { avatar_url?: string | null } | null;
+      return mem?.avatar_url;
+    }),
+  ];
+
+  const [gymLogoUrl, avatarSignedMap] = await Promise.all([
+    resolveSinglePrivateStorageUrl(
+      "gym-assets",
+      (gymDetails as { logo_url?: string | null } | null)?.logo_url
+    ),
+    resolvePrivateStorageUrls("member-avatars", rawAvatarPaths),
+  ]);
 
   const verifiedPaidByMembership = new Map<string, number>();
   for (const p of allPayments) {
@@ -202,7 +222,8 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       memberName: member?.full_name || "Unknown Member",
       memberPhone: member?.phone || "",
       memberEmail: member?.email || null,
-      memberAvatarUrl: member?.avatar_url || null,
+      memberAvatarUrl:
+        (member?.avatar_url ? avatarSignedMap.get(member.avatar_url) : undefined) || null,
       branchName: branch?.name || "Main Branch",
       planName,
       membershipId: p.membership_id,
@@ -220,6 +241,9 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       notes: p.notes,
       utr,
       proofUrl,
+      verifiedByName: staffMap.get(p.verified_by)?.name,
+      verifiedByRole: staffMap.get(p.verified_by)?.role,
+      verifiedAt: p.verified_at ?? undefined,
       recordedByName: recorder?.name || null,
       recordedByRole: recorder?.role || null,
       recordedAt: recorder ? p.created_at : null,
@@ -231,7 +255,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     fullName: m.full_name,
     phone: m.phone,
     branchId: m.branch_id,
-    avatarUrl: m.avatar_url || null,
+    avatarUrl: (m.avatar_url ? avatarSignedMap.get(m.avatar_url) : undefined) || null,
   }));
 
   const modalBranches = (branches || []).map((b) => ({
@@ -265,6 +289,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
         gymPhone={gymDetails?.phone || gym?.phone || null}
         gymEmail={gymDetails?.email || null}
         gymAddress={gymDetails?.address || null}
+        gymLogoUrl={gymLogoUrl}
         todayStr={todayStr}
         payments={canViewLedger && !hasLedgerError ? formattedLedger : null}
         members={modalMembers}

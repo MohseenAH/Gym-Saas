@@ -63,6 +63,9 @@ export interface PaymentLedgerItem {
   notes?: string | null;
   utr?: string | null;
   proofUrl?: string | null;
+  verifiedByName?: string;
+  verifiedByRole?: string;
+  verifiedAt?: string;
   recordedByName?: string | null;
   recordedByRole?: string | null;
   recordedAt?: string | null;
@@ -525,6 +528,9 @@ export function PaymentsLedgerClient({
         utr: drawerPayment.utr || undefined,
         notes: drawerPayment.notes || undefined,
         outstandingDues: drawerPayment.outstandingDues,
+        verifiedByName: drawerPayment.verifiedByName,
+        verifiedByRole: drawerPayment.verifiedByRole,
+        verifiedAt: drawerPayment.verifiedAt,
         recordedByName: drawerPayment.recordedByName || undefined,
         recordedByRole: drawerPayment.recordedByRole || undefined,
         recordedAt: drawerPayment.recordedAt || undefined,
@@ -626,6 +632,9 @@ export function PaymentsLedgerClient({
       utr: p.utr || undefined,
       notes: p.notes || undefined,
       outstandingDues: p.outstandingDues,
+      verifiedByName: p.verifiedByName,
+      verifiedByRole: p.verifiedByRole,
+      verifiedAt: p.verifiedAt,
       recordedByName: p.recordedByName || undefined,
       recordedByRole: p.recordedByRole || undefined,
       recordedAt: p.recordedAt || undefined,

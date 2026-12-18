@@ -206,7 +206,7 @@ export async function updateExpenseAction(input: UpdateExpenseInput) {
     // Fetch existing record strictly to prevent cross-branch hijacking or editing voided entries
     const { data: existing, error: fetchErr } = await supabase
       .from("expenses")
-      .select("id, branch_id, status")
+      .select("id, branch_id, status, receipt_url")
       .eq("id", validated.expenseId)
       .eq("gym_id", context.gymId)
       .maybeSingle();
@@ -245,7 +245,7 @@ export async function updateExpenseAction(input: UpdateExpenseInput) {
       p_expense_date: validated.expenseDate,
       p_payment_method: validated.paymentMethod,
       p_description: validated.description?.trim() || null,
-      p_receipt_url: validated.receiptUrl || null,
+      p_receipt_url: (existing as { receipt_url?: string | null }).receipt_url ?? null,
     });
 
     if (rpcUpdErr) {

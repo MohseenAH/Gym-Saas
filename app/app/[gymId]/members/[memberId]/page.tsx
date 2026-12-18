@@ -14,6 +14,7 @@ import {
   roundMoney,
 } from "@/lib/utils/membership-dues";
 import { MemberProfileClient } from "@/components/members/member-profile-client";
+import { resolveSinglePrivateStorageUrl } from "@/lib/storage/private-urls";
 
 interface MemberDetailPageProps {
   params: Promise<{ gymId: string; memberId: string }>;
@@ -374,6 +375,11 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
 
   const memberBranch = member.branches as unknown as { name?: string } | null;
 
+  const memberAvatarUrl = await resolveSinglePrivateStorageUrl(
+    "member-avatars",
+    member.avatar_url
+  );
+
   return (
     <div className="max-w-7xl mx-auto pb-12 space-y-4">
       {hasReadError && (
@@ -399,7 +405,7 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
           fullName: member.full_name,
           phone: member.phone,
           email: member.email,
-          avatarUrl: member.avatar_url ?? null,
+          avatarUrl: memberAvatarUrl,
           branchId: member.branch_id,
           branchName: memberBranch?.name || "Main Branch",
           status: member.status,

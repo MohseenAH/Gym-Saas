@@ -3,6 +3,7 @@ import { getCachedUser } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { getAuthorizedActionContext, AuthorizationError } from "@/lib/auth/guard";
+import { resolveSinglePrivateStorageUrl } from "@/lib/storage/private-urls";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -54,6 +55,12 @@ export default async function GymLayout({ children, params }: LayoutProps) {
       : "Pilot Pro"
     : tier.charAt(0).toUpperCase() + tier.slice(1);
 
+  const userAvatarPath = authContext.profile?.avatar_url ?? null;
+  const userAvatarUrl = await resolveSinglePrivateStorageUrl(
+    "profile-avatars",
+    userAvatarPath
+  );
+
   return (
     <AppShell
       gymId={gymId}
@@ -61,8 +68,11 @@ export default async function GymLayout({ children, params }: LayoutProps) {
       role={authContext.role}
       branches={authorizedBranches}
       initialBranchId={initialBranchId}
+      userId={user.id}
       userEmail={user.email || ""}
       userName={userName}
+      userAvatarPath={userAvatarPath}
+      userAvatarUrl={userAvatarUrl}
       planLabel={planLabel}
       trialStatus={{
         isPilot: authContext.trialStatus.isPilot,

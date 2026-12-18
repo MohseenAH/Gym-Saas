@@ -14,6 +14,7 @@ import {
   getQuickMigrationAuthorizedBranches,
 } from "@/lib/auth/migration-access";
 import { MembersTableClient, MemberListItem } from "@/components/members/members-table-client";
+import { resolvePrivateStorageUrls } from "@/lib/storage/private-urls";
 
 interface MembersPageProps {
   params: Promise<{ gymId: string }>;
@@ -275,6 +276,11 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
     hasCapability(authContext.role, "financial:view") ||
     hasCapability(authContext.role, "payments:record");
 
+  const avatarSignedMap = await resolvePrivateStorageUrls(
+    "member-avatars",
+    allMembers.map((m) => (m as { avatar_url?: string | null }).avatar_url)
+  );
+
   const tableMembers: MemberListItem[] = allMembers.map((m) => {
     const memberRecord = m as unknown as {
       id: string;
@@ -376,7 +382,10 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
       fullName: memberRecord.full_name,
       phone: memberRecord.phone,
       email: memberRecord.email,
-      avatarUrl: memberRecord.avatar_url ?? null,
+      avatarUrl:
+        (memberRecord.avatar_url
+          ? avatarSignedMap.get(memberRecord.avatar_url)
+          : undefined) ?? null,
       status: memberRecord.status as "active" | "inactive" | "suspended",
       notes: memberRecord.notes ?? null,
       createdAt: memberRecord.created_at,

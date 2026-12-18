@@ -40,6 +40,7 @@ import { logoutAction } from "@/lib/actions/auth";
 import { useGymTheme } from "@/lib/theme";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
 
 export type SettingsSectionId =
   | "profile"
@@ -90,6 +91,8 @@ interface SettingsViewClientProps {
   gymPhone?: string | null;
   gymEmail?: string | null;
   gymAddress?: string | null;
+  gymLogoPath?: string | null;
+  gymLogoUrl?: string | null;
   branches: Branch[];
   plans: Plan[];
   account: {
@@ -179,6 +182,8 @@ export function SettingsViewClient({
   gymPhone: initialGymPhone,
   gymEmail: initialGymEmail,
   gymAddress: initialGymAddress,
+  gymLogoPath: initialGymLogoPath = null,
+  gymLogoUrl: initialGymLogoUrl = null,
   branches,
   plans,
   account,
@@ -247,6 +252,9 @@ export function SettingsViewClient({
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const [gymLogoPath, setGymLogoPath] = useState<string | null>(initialGymLogoPath);
+  const [gymLogoUrl, setGymLogoUrl] = useState<string | null>(initialGymLogoUrl);
 
   // Preview dialogs (Receipt / WhatsApp sample preview)
   const [previewKind, setPreviewKind] = useState<"receipt" | "message" | null>(
@@ -367,19 +375,23 @@ export function SettingsViewClient({
               </div>
             )}
 
-            {/* Monogram Branding Summary */}
-            <div className="p-3.5 rounded-lg bg-[var(--card-elevated)] border border-border flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-primary text-primary-foreground font-black text-lg flex items-center justify-center shrink-0">
-                {gymInitial}
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-foreground truncate">
-                  {gymName || initialGymName}
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Displayed on workspace headers and member payment receipts.
-                </p>
-              </div>
+            {/* Gym Branding & Logo Upload (Owner-only) */}
+            <div className="p-3.5 rounded-lg bg-[var(--card-elevated)] border border-border">
+              <ImageUploadField
+                category="gym_logo"
+                label="Gym Logo"
+                helperText="PNG, JPG, or WebP (max 512×512 WebP, preserves transparency). Shown on member payment receipts."
+                gymId={gymId}
+                entityId={gymId}
+                currentPath={gymLogoPath}
+                currentDisplayUrl={gymLogoUrl}
+                rounded="lg"
+                onCommitted={(next) => {
+                  setGymLogoPath(next.path);
+                  setGymLogoUrl(next.signedUrl);
+                  router.refresh();
+                }}
+              />
             </div>
 
             <form onSubmit={handleProfileSubmit} className="space-y-4">

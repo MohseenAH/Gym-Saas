@@ -16,7 +16,7 @@ import {
   type MemberGender,
 } from "@/lib/member-form-utils";
 import {
-  removeMemberAvatarByUrl,
+  removeMemberAvatarByPath,
   uploadMemberAvatar,
 } from "@/lib/members/avatar-storage";
 import {
@@ -213,22 +213,37 @@ function EditMemberForm({
       gymId,
       memberId: member.id,
       file,
-      previousUrl: avatarUrl !== member.avatarUrl ? avatarUrl : undefined,
     });
     setAvatarUploading(false);
 
-    if (!res.success || !res.avatarUrl) {
+    if (!res.success) {
       setAvatarError(res.error || "Failed to upload member photo.");
       return;
     }
 
-    setAvatarUrl(res.avatarUrl);
+    setAvatarUrl(res.avatarUrl || null);
+    onSuccess?.();
+    router.refresh();
   };
 
-  const handleRemovePhoto = () => {
+  const handleRemovePhoto = async () => {
     if (avatarUploading) return;
     setAvatarError(null);
+    setAvatarUploading(true);
+    const res = await removeMemberAvatarByPath({
+      gymId,
+      memberId: member.id,
+    });
+    setAvatarUploading(false);
+
+    if (!res.success) {
+      setAvatarError(res.error || "Failed to remove member photo.");
+      return;
+    }
+
     setAvatarUrl(null);
+    onSuccess?.();
+    router.refresh();
   };
 
   const handleRequestClose = useCallback(() => {
@@ -314,22 +329,12 @@ function EditMemberForm({
           member.joiningDate === undefined && !joiningDate
             ? undefined
             : joiningDate || null,
-        avatarUrl:
-          (avatarUrl ?? null) !== (member.avatarUrl ?? null)
-            ? avatarUrl
-            : undefined,
         ...extendedPayload,
       });
 
       if (result.error || !result.success) {
         setError(result.error || "Failed to update member details.");
       } else {
-        if (
-          member.avatarUrl &&
-          (avatarUrl ?? null) !== member.avatarUrl
-        ) {
-          void removeMemberAvatarByUrl(member.avatarUrl);
-        }
         onSuccess?.();
         router.refresh();
         onClose();

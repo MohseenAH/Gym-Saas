@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCachedGymAuthContext } from "@/lib/auth/guard";
 import { hasCapability } from "@/lib/auth/capabilities";
 import { SettingsViewClient } from "@/components/settings/settings-view-client";
+import { resolveSinglePrivateStorageUrl } from "@/lib/storage/private-urls";
 
 interface SettingsPageProps {
   params: Promise<{ gymId: string }>;
@@ -30,10 +31,13 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
       .order("created_at", { ascending: true }),
     supabase
       .from("gyms")
-      .select("email, address")
+      .select("email, address, logo_url")
       .eq("id", gymId)
       .maybeSingle(),
   ]);
+
+  const gymLogoPath = (gymDetails as { logo_url?: string | null } | null)?.logo_url ?? null;
+  const gymLogoUrl = await resolveSinglePrivateStorageUrl("gym-assets", gymLogoPath);
 
   const gym = authContext.gym;
   const branches = authContext.branches;
@@ -50,6 +54,8 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
         gymPhone={gym?.phone}
         gymEmail={gymDetails?.email}
         gymAddress={gymDetails?.address}
+        gymLogoPath={gymLogoPath}
+        gymLogoUrl={gymLogoUrl}
         branches={(branches || []).map((b) => ({
           id: b.id,
           name: b.name,

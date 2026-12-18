@@ -97,7 +97,7 @@ export default async function MembershipsPage({
     authContext.role === "partner" ||
     authContext.role === "manager";
 
-  const [plansRes, paymentsRes, membersRes, membershipsRes] =
+  const [plansRes, paymentsRes, membersRes, membershipsRes, offersRes] =
     await Promise.all([
       plansQuery,
       canReadPayments
@@ -105,6 +105,7 @@ export default async function MembershipsPage({
         : Promise.resolve({ data: [], error: null }),
       membersQuery,
       membershipsQuery,
+      supabase.from("offers").select("*").eq("removed", false).eq("gym_id", gymId).order("created_at", { ascending: false }),
     ]);
 
   const hasReadError = Boolean(
@@ -371,6 +372,19 @@ export default async function MembershipsPage({
         gymId={gymId}
         memberships={formattedMemberships}
         unassignedMembers={unassignedMembersList}
+        offersUnavailable={Boolean(offersRes.error)}
+        canManageOffers={authContext.role === "owner" || authContext.role === "partner"}
+        offers={(offersRes.data ?? []).map(o => ({
+          id: o.id, gymId: o.gym_id, title: o.title, discountType: o.discount_type,
+          discountValue: Number(o.discount_value), maxDiscountAmount: o.max_discount_amount,
+          applicablePlanIds: o.applicable_plan_ids, applicableBranchIds: o.applicable_branch_ids,
+          applicablePlanNames: (o.applicable_plan_ids as string[]).map(id =>
+            rawPlans.find(p => p.id === id)?.name ?? "Other plan"),
+          applicableBranchNames: (o.applicable_branch_ids as string[]).map(id =>
+            branches.find(b => b.id === id)?.name ?? "Other branch"),
+          targetAudience: o.target_audience, usageLimit: o.usage_limit, usageCount: 0,
+          validFrom: o.valid_from, validUntil: o.valid_until, isActive: o.is_active, createdAt: o.created_at,
+        }))}
         plans={availablePlans}
         detailedPlans={detailedPlans}
         branches={branches}

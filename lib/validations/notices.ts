@@ -135,7 +135,7 @@ export function isNoticeExpired(
 ): boolean {
   if (!expiresAt) return false;
   const expiryMs = new Date(expiresAt).getTime();
-  return !Number.isNaN(expiryMs) && expiryMs < nowMs;
+  return !Number.isNaN(expiryMs) && expiryMs <= nowMs;
 }
 
 export function toNoticeDateInputValue(expiresAt?: string | null): string {

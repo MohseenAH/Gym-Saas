@@ -71,6 +71,7 @@ export interface LiveCheckInItem {
   checkInTime: string;
   checkInMethod: "staff_manual" | "member_portal" | "kiosk_qr" | "biometric";
   isOverride: boolean;
+  overrideReason?: string | null;
   verifiedBy?: string | null;
   verifiedByName: string;
   branchName: string;
@@ -353,6 +354,7 @@ export function StaffCheckInClient({
           checkInTime: resolvedTime,
           checkInMethod: "staff_manual",
           isOverride,
+          overrideReason: isOverride ? overrideReason?.trim() || null : null,
           verifiedByName: currentUserName,
           branchName: member.branchName,
         };
@@ -968,6 +970,11 @@ export function StaffCheckInClient({
                               {hasMultipleBranches ? `${item.branchName} • ` : ""}
                               {methodLabel} • {item.verifiedByName}
                             </p>
+                            {item.isOverride && (
+                              <p className="text-[11px] text-warning-foreground truncate">
+                                Override{item.overrideReason ? `: ${item.overrideReason}` : ""}
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -1067,9 +1074,19 @@ export function StaffCheckInClient({
                             </td>
 
                             <td className="py-3 px-3">
-                              <span className="px-2.5 py-0.5 rounded-full bg-primary/12 text-primary border border-primary/25 font-semibold text-[11px]">
-                                {methodLabel}
-                              </span>
+                              <div className="space-y-1">
+                                <span className="px-2.5 py-0.5 rounded-full bg-primary/12 text-primary border border-primary/25 font-semibold text-[11px]">
+                                  {methodLabel}
+                                </span>
+                                {item.isOverride && (
+                                  <div
+                                    className="text-[11px] text-warning-foreground max-w-[220px] truncate"
+                                    title={item.overrideReason || "Grace override"}
+                                  >
+                                    Override{item.overrideReason ? `: ${item.overrideReason}` : ""}
+                                  </div>
+                                )}
+                              </div>
                             </td>
 
                             <td className="py-3 pl-3 pr-4 text-right">

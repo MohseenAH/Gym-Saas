@@ -8,6 +8,7 @@ import {
   AttendanceMember,
   LiveCheckInItem,
 } from "@/components/attendance/staff-checkin-client";
+import { resolvePrivateStorageUrls } from "@/lib/storage/private-urls";
 
 interface AttendancePageProps {
   params: Promise<{ gymId: string }>;
@@ -99,7 +100,9 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
   // 2. Attendance query for today (Quick Check-In) and selected history date
   let attendanceQuery = supabase
     .from("attendance")
-    .select("id, branch_id, member_id, check_in_date, check_in_time, check_in_method, verified_by, branches(name)")
+    .select(
+      "id, branch_id, member_id, check_in_date, check_in_time, check_in_method, verified_by, is_override, override_reason, branches(name)"
+    )
     .in("check_in_date", targetDates)
     .order("check_in_time", { ascending: false });
 
@@ -247,7 +250,11 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
     const memData = memberMap.get(a.member_id);
     const membership = membershipMap.get(a.member_id);
     const validation = isMembershipValidForAttendance(membership, selectedDateStr);
-    const isOverride = !validation.isValid;
+    const persistedOverride = (a as { is_override?: boolean | null }).is_override;
+    const isOverride =
+      typeof persistedOverride === "boolean" ? persistedOverride : !validation.isValid;
+    const overrideReason =
+      (a as { override_reason?: string | null }).override_reason ?? null;
     const staffName = a.verified_by ? staffMap.get(a.verified_by) || "Staff" : "Reception Desk";
     const branchInfo = a.branches as unknown as { name?: string } | null;
 
@@ -264,11 +271,17 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
         | "kiosk_qr"
         | "biometric",
       isOverride,
+      overrideReason,
       verifiedBy: a.verified_by,
       verifiedByName: a.check_in_method === "member_portal" ? "Member Self Check-In" : staffName,
       branchName: branchInfo?.name || memData?.branchName || "Main Branch",
     };
   });
+
+  const avatarSignedMap = await resolvePrivateStorageUrls(
+    "member-avatars",
+    members.map((m) => m.avatar_url)
+  );
 
   // Construct Quick Check-In Members (always evaluated against todayStr)
   const formattedMembers: AttendanceMember[] = members.map((m) => {
@@ -303,7 +316,7 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
       checkedInToday: !!checkedInInfo,
       checkInTime: checkedInInfo?.time,
       attendanceId: checkedInInfo?.attendanceId,
-      avatarUrl: m.avatar_url,
+      avatarUrl: (m.avatar_url ? avatarSignedMap.get(m.avatar_url) : undefined) ?? null,
     };
   });
 

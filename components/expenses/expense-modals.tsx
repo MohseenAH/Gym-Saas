@@ -23,6 +23,11 @@ import {
   X,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
+import {
+  fetchPrivateSignedUrl,
+  uploadStorageImage,
+} from "@/lib/storage/client-upload";
 import {
   createExpenseAction,
   updateExpenseAction,
@@ -185,6 +190,10 @@ function ExpenseFormDialogInner({
     description?: string;
   }>({});
   const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
+  const [stagedReceiptFile, setStagedReceiptFile] = useState<File | null>(null);
+  const [createdExpenseId, setCreatedExpenseId] = useState<string | null>(null);
+  const [receiptUploadError, setReceiptUploadError] = useState<string | null>(null);
+  const [retryingReceipt, setRetryingReceipt] = useState(false);
 
   const isDirty = useMemo(() => {
     return (
@@ -294,6 +303,26 @@ function ExpenseFormDialogInner({
         if (!res.success) {
           setServerError(res.error || "Failed to record expense.");
           return;
+        }
+
+        const newExpenseId = (res as { expenseId?: string | null }).expenseId ?? null;
+        if (stagedReceiptFile && newExpenseId) {
+          setCreatedExpenseId(newExpenseId);
+          const uploadRes = await uploadStorageImage({
+            file: stagedReceiptFile,
+            category: "expense_receipt",
+            gymId,
+            entityId: newExpenseId,
+          });
+          if (!uploadRes.success) {
+            setReceiptUploadError(
+              uploadRes.error || "Optional receipt upload failed."
+            );
+            onSuccess?.();
+            startTransition(() => router.refresh());
+            return;
+          }
+          setStagedReceiptFile(null);
         }
       } else {
         if (!expense) {
@@ -646,6 +675,87 @@ function ExpenseFormDialogInner({
             </span>
           </div>
         </div>
+
+        {/* Optional Receipt Image */}
+        <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+          {mode === "edit" && expense?.receipt_url ? (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
+                <Receipt className="w-3.5 h-3.5 text-primary shrink-0" />
+                Receipt evidence attached
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                Preserved for financial audit
+              </span>
+            </div>
+          ) : (
+            <ImageUploadField
+              category="expense_receipt"
+              label="Receipt Image (Optional)"
+              helperText="JPEG, PNG, or WebP (max 1600px WebP). Preserved once attached."
+              gymId={gymId}
+              entityId={mode === "edit" && expense ? expense.id : createdExpenseId}
+              allowRemove={false}
+              captureMode="environment"
+              onStagedFileChange={setStagedReceiptFile}
+              onCommitted={() => {
+                setReceiptUploadError(null);
+                setStagedReceiptFile(null);
+                onSuccess?.();
+                startTransition(() => router.refresh());
+              }}
+            />
+          )}
+
+          {receiptUploadError && createdExpenseId && stagedReceiptFile && (
+            <div
+              role="alert"
+              className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground space-y-2"
+            >
+              <p>
+                Expense recorded, but receipt upload failed:{" "}
+                <span className="font-semibold">{receiptUploadError}</span>
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={retryingReceipt}
+                  onClick={async () => {
+                    setRetryingReceipt(true);
+                    const retryRes = await uploadStorageImage({
+                      file: stagedReceiptFile,
+                      category: "expense_receipt",
+                      gymId,
+                      entityId: createdExpenseId,
+                    });
+                    setRetryingReceipt(false);
+                    if (retryRes.success) {
+                      setReceiptUploadError(null);
+                      setStagedReceiptFile(null);
+                      onClose();
+                      onSuccess?.();
+                      startTransition(() => router.refresh());
+                    } else {
+                      setReceiptUploadError(
+                        retryRes.error || "Receipt upload failed again."
+                      );
+                    }
+                  }}
+                  className="px-3 py-1 rounded-md bg-primary text-primary-foreground font-semibold text-xs hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {retryingReceipt ? "Retrying..." : "Retry Receipt Upload"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3 py-1 rounded-md border border-border bg-card text-foreground font-medium text-xs"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </form>
     </ResponsiveMemberDialog>
   );
@@ -771,7 +881,37 @@ export function ViewExpenseModal({
   onClose,
   onEdit,
 }: ViewExpenseModalProps) {
+  const [openingReceipt, setOpeningReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+
   if (!isOpen || !expense) return null;
+
+  async function handleViewReceipt() {
+    if (!expense?.receipt_url || openingReceipt) return;
+    if (expense.receipt_url.startsWith("https://")) {
+      window.open(expense.receipt_url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const gymId = expense.receipt_url.split("/")[0] || null;
+    if (!gymId) {
+      setReceiptError("Workspace context missing.");
+      return;
+    }
+    setOpeningReceipt(true);
+    setReceiptError(null);
+    const signedUrl = await fetchPrivateSignedUrl({
+      category: "expense_receipt",
+      gymId,
+      entityId: expense.id,
+      path: expense.receipt_url,
+    });
+    setOpeningReceipt(false);
+    if (!signedUrl) {
+      setReceiptError("Unable to load receipt. You may not have access.");
+      return;
+    }
+    window.open(signedUrl, "_blank", "noopener,noreferrer");
+  }
 
   const voucherId = formatVoucherId(expense.id);
   const branchName =
@@ -896,21 +1036,38 @@ export function ViewExpenseModal({
             </div>
           )}
 
-          {expense.receipt_url && expense.receipt_url.startsWith("https://") && (
+          {expense.receipt_url && (
             <div className="px-4 py-3 flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
                 <Receipt className="w-4 h-4 shrink-0" />
                 Receipt
               </span>
-              <a
-                href={expense.receipt_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-              >
-                <span>View Receipt</span>
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-              </a>
+              {expense.receipt_url.startsWith("https://") ? (
+                <a
+                  href={expense.receipt_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                >
+                  <span>View Receipt</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                </a>
+              ) : (
+                <div className="text-right">
+                  <button
+                    type="button"
+                    disabled={openingReceipt}
+                    onClick={() => void handleViewReceipt()}
+                    className="inline-flex items-center gap-1 font-semibold text-primary hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    <span>{openingReceipt ? "Loading..." : "View Receipt"}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                  {receiptError && (
+                    <p className="text-[11px] text-destructive mt-0.5">{receiptError}</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
