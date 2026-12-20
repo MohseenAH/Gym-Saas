@@ -81,6 +81,7 @@ export function LoginClient({
     password?: string;
   }>({});
   const [lastSubmittedEmail, setLastSubmittedEmail] = useState("");
+  const resendLock = useRef(false);
   const [resending, setResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendFeedback, setResendFeedback] = useState<{
@@ -112,6 +113,9 @@ export function LoginClient({
           "Open verification links in the same browser you requested them from, or sign in with your password.",
       };
     }
+    if (noticeParam === "link_expired") {
+      return { tone: "warning" as const, message: "This verification link has expired or was already used. Sign in, or request a new link if your email still needs verification." };
+    }
     if (noticeParam === "auth_failed" || errorParam) {
       return {
         tone: "danger" as const,
@@ -138,16 +142,17 @@ export function LoginClient({
 
   const handleResendVerification = async () => {
     const targetEmail = (lastSubmittedEmail || emailRef.current?.value || "").trim();
-    if (!targetEmail || resending || resendCooldown > 0) {
+    if (!targetEmail || resendLock.current || resending || resendCooldown > 0) {
       return;
     }
+    resendLock.current = true;
     setResending(true);
+    setResendCooldown(RESEND_COOLDOWN_SECONDS);
     setResendFeedback(null);
     try {
       const res = await resendVerificationEmailAction(targetEmail);
       if (res.success) {
         setResendFeedback({ tone: "success", message: res.message });
-        setResendCooldown(RESEND_COOLDOWN_SECONDS);
       } else {
         setResendFeedback({
           tone: res.errorCode === "rate_limited" ? "warning" : "danger",
@@ -155,9 +160,6 @@ export function LoginClient({
         });
       }
     } catch (err) {
-      if (process.env.NODE_ENV === "development") {
-        console.error("[login:resend_verification]", err);
-      }
       setResendFeedback({
         tone: "danger",
         message: isBrowserNetworkError(err)
@@ -165,6 +167,7 @@ export function LoginClient({
           : "Something went wrong. Please refresh the page and try again.",
       });
     } finally {
+      resendLock.current = false;
       setResending(false);
     }
   };
@@ -224,9 +227,6 @@ export function LoginClient({
       } catch (err) {
         if (isRedirectErrorLike(err)) {
           throw err;
-        }
-        if (process.env.NODE_ENV === "development") {
-          console.error("[login:submit]", err);
         }
         if (isBrowserNetworkError(err)) {
           setActionResult({

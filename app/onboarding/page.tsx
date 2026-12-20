@@ -1,4 +1,5 @@
 import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { resolvePostLoginRedirect } from "@/lib/auth/redirect";
 import { redirect } from "next/navigation";
 import OnboardingForm from "./onboarding-form";
 import { logoutAction } from "@/lib/actions/auth";
@@ -13,6 +14,9 @@ export default async function OnboardingPage() {
   }
 
   const supabase = await createClient();
+
+  const destination = await resolvePostLoginRedirect(supabase, user);
+  if (destination.type !== "onboarding") redirect(destination.path);
 
   // Preload profile if already saved
   const { data: profile } = await supabase
@@ -39,7 +43,7 @@ export default async function OnboardingPage() {
       imageAlt="Gym dumbbells rack"
       anchorText={"Finish setting up\nyour gym."}
       anchorSubtext="Configure your gym name, first branch, and owner details to launch your dashboard."
-      title="Create your gym"
+      title="Create Your Gym"
       subtitle={`Signed in as ${user.email || "your account"}. Confirm your gym details below.`}
       cardWidth="wide"
       compact

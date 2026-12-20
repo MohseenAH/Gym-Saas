@@ -27,7 +27,7 @@ export default async function GymLayout({ children, params }: LayoutProps) {
     authContext = await getAuthorizedActionContext({ gymId });
   } catch (err) {
     if (err instanceof AuthorizationError) {
-      redirect("/select-workspace");
+      redirect("/select-workspace?notice=denied");
     }
     throw err;
   }

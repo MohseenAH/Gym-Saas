@@ -116,6 +116,17 @@ describe("Auth Server Actions (Batch 01)", () => {
     expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
   });
 
+  it("does not disclose an existing address or provision it on signup", async () => {
+    const { signupOwnerAction } = await import("@/lib/actions/auth");
+    const fd = new FormData();
+    for (const [k,v] of Object.entries({ fullName:"Test Owner", gymName:"Test Gym", email:"test@example.org", phone:"1234567890", password:"12345678" })) fd.set(k,v);
+    mockSupabaseAuth.signUp.mockResolvedValueOnce({ data: {}, error: { code: "user_already_exists", status: 422 } });
+    expect(await signupOwnerAction(fd)).toEqual({ success:true, requiresEmailVerification:true, email:"test@example.org" });
+    mockSupabaseAuth.signUp.mockResolvedValueOnce({ data: {}, error: { code:"signup_disabled", status: 422 } });
+    expect(await signupOwnerAction(fd)).toMatchObject({ success:false, errorCode:"service" });
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+  });
+
   it("classifies status >= 500 separately from genuine network errors in loginAction", async () => {
     const { loginAction } = await import("@/lib/actions/auth");
     const fd = new FormData();
@@ -314,6 +325,8 @@ describe("Auth Server Actions (Batch 01)", () => {
         url: "/app/gym-01/dashboard",
       });
 
+      fdExternal.set("redirect", "/app/foreign/dashboard");
+      await expect(loginAction(fdExternal)).rejects.toMatchObject({ url: "/app/gym-01/dashboard" });
       const fdInvite = new FormData();
       fdInvite.set("email", "owner@gym.com");
       fdInvite.set("password", "GymApra@26");

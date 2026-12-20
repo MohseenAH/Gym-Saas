@@ -303,7 +303,7 @@ describe("Authentication Reliability & Password Recovery Suite (Batch 01)", () =
       const { GET } = await import("@/app/auth/callback/route");
 
       mockSupabaseAuth.verifyOtp.mockResolvedValue({
-        data: { user: { id: "user-99", email: "owner@gym.com", user_metadata: {} } },
+        data: { session: { user: { id: "user-99" } }, user: { id: "user-99", email: "owner@gym.com", user_metadata: {} } },
         error: null,
       });
       mockSupabaseAuth.getClaims.mockResolvedValue({
@@ -412,11 +412,30 @@ describe("Authentication Reliability & Password Recovery Suite (Batch 01)", () =
       );
     });
 
+    it.each(["http://localhost:3001", "https://www.gymapra.com"])("resolves an existing owner instead of trusting next at %s", async origin => {
+      const { GET } = await import("@/app/auth/callback/route");
+      const user = { id: "owner" };
+      mockSupabaseAuth.verifyOtp.mockResolvedValueOnce({ data: { user, session: { user } }, error: null });
+      const response = await GET(new Request(origin + "/auth/callback?token_hash=synthetic&type=email&next=/onboarding"));
+      expect(response.headers.get("location")).toBe(origin + "/app/gym-01/dashboard");
+    });
+
+    it.each([
+      ["otp_expired", "link_expired"], ["invalid", "auth_failed"], [null, "auth_failed"]
+    ])("handles rejected or sessionless verification %s", async (code, notice) => {
+      const { GET } = await import("@/app/auth/callback/route");
+      mockSupabaseAuth.verifyOtp.mockResolvedValueOnce({
+        data: { user: { id: "u" }, session: null }, error: code ? { code } : null,
+      });
+      const response = await GET(new Request("https://gymapra.com/auth/callback?token_hash=synthetic&type=email&next=/onboarding"));
+      expect(response.headers.get("location")).toBe("https://gymapra.com/login?notice=" + notice);
+    });
+
     it("strips unsafe external next redirects and resolves authorized workspace destination", async () => {
       const { GET } = await import("@/app/auth/callback/route");
 
       mockSupabaseAuth.verifyOtp.mockResolvedValue({
-        data: { user: { id: "user-3", email: "owner@gym.com", user_metadata: {} } },
+        data: { session: { user: { id: "user-3" } }, user: { id: "user-3", email: "owner@gym.com", user_metadata: {} } },
         error: null,
       });
 

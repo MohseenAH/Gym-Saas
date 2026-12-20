@@ -30,13 +30,15 @@ export default async function MemberPortalLayout({
   const supabase = await createClient();
 
   // Verify active member profile first; fall back to status-checked receipt-only portal for inactive members
-  const { data: activeMember } = await supabase
+  const { data: activeMember, error: memberError } = await supabase
     .from("members")
     .select("id, full_name, branch_id, branches!inner(gym_id, gyms(name))")
     .eq("user_id", user.id)
     .eq("branches.gym_id", gymId)
     .eq("status", "active")
+    .limit(1)
     .maybeSingle();
+  if (memberError) redirect("/select-workspace?notice=unavailable");
 
   let isReceiptOnlyInactive = false;
   let gymName = "Member Portal";
@@ -45,10 +47,10 @@ export default async function MemberPortalLayout({
     const branchData = activeMember.branches as unknown as BranchRelation | null;
     gymName = branchData?.gyms?.name || "Member Portal";
   } else {
-    const workspacesRes =
-      typeof supabase.rpc === "function"
-        ? await supabase.rpc("get_member_receipt_workspaces_v1")
-        : { data: [], error: null };
+    const workspacesRes = await supabase.rpc("get_member_receipt_workspaces_v1");
+    if (workspacesRes.error || !Array.isArray(workspacesRes.data)) {
+      redirect("/select-workspace?notice=unavailable");
+    }
     const matched = ((workspacesRes.data || []) as Array<{
       gym_id: string;
       gym_name: string;
@@ -56,7 +58,7 @@ export default async function MemberPortalLayout({
     }>).find((w) => w.gym_id === gymId && w.member_status === "inactive");
 
     if (!matched) {
-      redirect("/select-workspace");
+      redirect("/select-workspace?notice=denied");
     }
     isReceiptOnlyInactive = true;
     gymName = matched.gym_name || "Member Portal";

@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { resolvePostLoginRedirect } from "@/lib/auth/redirect";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -43,18 +44,21 @@ export async function completeOnboardingAction(formData: FormData) {
     };
   }
 
+  const destination = await resolvePostLoginRedirect(supabase, user);
+  if (destination.type !== "onboarding") redirect(destination.path);
+
   const { data, error } = await supabase.rpc("onboard_workspace_v1", {
     p_full_name: fullName,
     p_gym_name: gymName,
     p_phone: phone,
     p_branch_name: effectiveBranchName,
     p_code: validation.data.pilotCode || null,
-  });
+  }).then(result => result, () => ({ data: null, error: { code: "unavailable" } }));
   if (error || !data?.gym_id || !data?.branch_id || !data?.account_id) {
     console.warn("Workspace provisioning failed", { reason: error?.code === "22023" ? "validation" : "unavailable" });
     return { success: false, error: error?.code === "22023"
       ? "Check the workspace details and pilot code."
-      : "Unable to confirm workspace setup. Please try again." };
+      : "We couldn’t confirm gym setup. Refresh to check your access before trying again." };
   }
   revalidatePath("/select-workspace");
   redirect(`/app/${data.gym_id}/dashboard`);

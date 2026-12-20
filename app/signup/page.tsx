@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useActionState, useEffect, useState } from "react";
+import React, { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Building2, Loader2, Lock, Mail, Phone, User } from "lucide-react";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
@@ -21,6 +21,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function SignupPage() {
   const [dismissedVerification, setDismissedVerification] = useState(false);
+  const resendLock = useRef(false);
   const [resending, setResending] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [resendFeedback, setResendFeedback] = useState<{
@@ -55,16 +56,17 @@ export default function SignupPage() {
   }, [cooldownSeconds]);
 
   const handleResend = async () => {
-    if (!pendingEmail || resending || cooldownSeconds > 0) {
+    if (!pendingEmail || resendLock.current || resending || cooldownSeconds > 0) {
       return;
     }
+    resendLock.current = true;
     setResending(true);
+    setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
     setResendFeedback(null);
     try {
       const res = await resendVerificationEmailAction(pendingEmail);
       if (res.success) {
         setResendFeedback({ tone: "success", message: res.message });
-        setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
       } else {
         setResendFeedback({
           tone: res.errorCode === "rate_limited" ? "warning" : "danger",
@@ -77,6 +79,7 @@ export default function SignupPage() {
         message: "Something went wrong. Please refresh the page and try again.",
       });
     } finally {
+      resendLock.current = false;
       setResending(false);
     }
   };
@@ -99,9 +102,12 @@ export default function SignupPage() {
             Check your email
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed mb-4">
-            We sent a verification link to{" "}
+            If verification is needed, check the inbox and spam folder for{" "}
             <span className="font-semibold text-foreground break-all">{pendingEmail}</span>.
-            Open the link from your inbox (or spam/promotions folder) to activate your account and finish setting up your gym.
+            Use the newest link to continue.
+          </p>
+          <p className="text-sm mb-4">
+            Already verified? <Link className="text-primary font-semibold underline" href="/login">Sign in</Link>
           </p>
 
           {resendFeedback && (

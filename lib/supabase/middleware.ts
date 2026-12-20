@@ -161,23 +161,30 @@ export async function updateSession(request: NextRequest) {
       (claimMethods.includes("recovery") || isMarkerActiveForUser)
   );
 
+  function redirectWithSession(url: URL) {
+    const response = NextResponse.redirect(url);
+    for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
+    return response;
+  }
+
   if (!user && isProtectedPath) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/login";
     redirectUrl.searchParams.set("redirect", pathname);
-    return NextResponse.redirect(redirectUrl);
+    return redirectWithSession(redirectUrl);
   }
 
   if (user && isRecoveryOnlySession && isProtectedPath) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/reset-password";
-    return NextResponse.redirect(redirectUrl);
+    return redirectWithSession(redirectUrl);
   }
 
   if (user && isAuthPage && !isRecoveryOnlySession) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/select-workspace";
-    return NextResponse.redirect(redirectUrl);
+    redirectUrl.search = "";
+    return redirectWithSession(redirectUrl);
   }
 
   // Track last visited gym for instant zero-waterfall PWA opens

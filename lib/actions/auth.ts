@@ -1,14 +1,13 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { resolvePostLoginRedirect, isSafeInternalRedirect } from "@/lib/auth/redirect";
+import { resolvePostLoginRedirect, invitationTarget } from "@/lib/auth/redirect";
 import { getAppBaseUrl } from "@/lib/auth/invitations";
 import { newPasswordSchema, resetPasswordSchema } from "@/lib/auth/password-policy";
 import {
   LAST_GYM_COOKIE,
   RECOVERY_CONTEXT_COOKIE,
   evaluateRecoverySessionAccess,
-  isRecoveryRouteTarget,
 } from "@/lib/auth/recovery";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -52,10 +51,8 @@ function logDevAuthError(context: string, err: unknown) {
       ? (err as { code?: string; status?: number; name?: string; message?: string })
       : {};
   console.warn(`[auth:${context}]`, {
-    name: errObj.name || undefined,
-    code: errObj.code || undefined,
+    code: /^[a-z_]+$/.test(errObj.code ?? "") ? errObj.code : undefined,
     status: typeof errObj.status === "number" ? errObj.status : undefined,
-    message: errObj.message ? errObj.message.slice(0, 160) : undefined,
   });
 }
 
@@ -103,9 +100,6 @@ export async function signupOwnerAction(
   const supabase = await createClient();
   const emailRedirectTo = `${getAppBaseUrl()}/auth/callback`;
 
-  if (process.env.NODE_ENV !== "production") {
-    console.info("[auth:signup] emailRedirectTo:", emailRedirectTo);
-  }
 
   // One signup attempt. Never probe credentials or bypass email confirmation.
   let data: Awaited<ReturnType<typeof supabase.auth.signUp>>["data"] | null = null;
@@ -169,6 +163,9 @@ export async function signupOwnerAction(
         error: "Authentication service is temporarily unavailable. Please try again in a moment.",
       };
     }
+    if (code === "signup_disabled") {
+      return { success: false, errorCode: "service", error: "New signups are temporarily closed. If you already have an account, sign in." };
+    }
     // Non-enumerating pending-verification response for already-registered or ambiguous errors
     return {
       success: true,
@@ -185,22 +182,9 @@ export async function signupOwnerAction(
     };
   }
 
-  const { data: workspace, error: provisionError } = await supabase.rpc("onboard_workspace_v1", {
-    p_full_name: fullName,
-    p_phone: phone,
-    p_gym_name: gymName,
-    p_branch_name: "Main Branch",
-    p_code: null,
-  });
-  if (provisionError || !workspace?.gym_id || !workspace.account_id || !workspace.branch_id) {
-    logDevAuthError("signup_provision", provisionError);
-    return {
-      success: false,
-      errorCode: "provisioning",
-      error: "Unable to confirm gym setup. Sign in to resume onboarding.",
-    };
-  }
-  redirect(`/app/${workspace.gym_id}/dashboard`);
+  // Even an immediate verified session must finish the same explicit gym setup.
+  const destination = await resolvePostLoginRedirect(supabase, data.user);
+  redirect(destination.path);
 }
 
 const resendEmailSchema = z.string().trim().email("Enter a valid email address.");
@@ -287,7 +271,7 @@ export async function resendVerificationEmailAction(
   return {
     success: true,
     message:
-      "If an unverified account exists for this email, we have sent a verification link.",
+      "If your email needs verification, check your inbox and spam folder. Already verified? Sign in.",
   };
 }
 
@@ -452,7 +436,12 @@ export async function loginAction(formData: FormData): Promise<LoginActionResult
   try {
     destination = await resolvePostLoginRedirect(supabase, cachedUser);
 
-    // Check suspended-only staff before routing to onboarding.
+    if (destination.type === "unavailable") throw new Error("Access lookup failed");
+    if (destination.type === "suspended") {
+      await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+      return { success: false, errorCode: "suspended", error: "Account access is suspended or unavailable. Contact your gym owner or support." };
+    }
+    // Recheck before sending a new password session to owner setup.
     if (destination.type === "onboarding") {
       const { data: inactiveStaffRows, error } = await supabase
         .from("gym_users")
@@ -477,19 +466,7 @@ export async function loginAction(formData: FormData): Promise<LoginActionResult
     return { success: false, errorCode: "network", error: "Unable to verify workspace access. Please try again." };
   }
 
-  // Safe redirect param handling (blocks login/signup/forgot-password/reset-password targets)
-  if (
-    redirectParam &&
-    isSafeInternalRedirect(redirectParam) &&
-    redirectParam !== "/login" &&
-    redirectParam !== "/signup" &&
-    redirectParam !== "/forgot-password" &&
-    !isRecoveryRouteTarget(redirectParam)
-  ) {
-    redirect(redirectParam);
-  }
-
-  redirect(destination.path);
+  redirect(invitationTarget(redirectParam) ?? destination.path);
 }
 
 export type UpdateRecoveredPasswordResult =

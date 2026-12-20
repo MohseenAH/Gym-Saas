@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { resolvePostLoginRedirect, isSafeInternalRedirect } from "@/lib/auth/redirect";
+import { resolvePostLoginRedirect, isSafeInternalRedirect, invitationTarget } from "@/lib/auth/redirect";
 import {
   RECOVERY_CONTEXT_COOKIE,
   RECOVERY_CONTEXT_MAX_AGE_SECONDS,
@@ -41,7 +41,9 @@ function classifyCallbackFailure(
       : "/reset-password?recovery=invalid";
   }
 
-  return "/login?notice=auth_failed";
+  return errCode === "otp_expired" || errMsg.includes("expired")
+    ? "/login?notice=link_expired"
+    : "/login?notice=auth_failed";
 }
 
 export async function GET(request: Request) {
@@ -151,7 +153,7 @@ export async function GET(request: Request) {
       type: typeParam,
     });
 
-    if (error || !data?.user) {
+    if (error || !data?.user || !data.session || data.session.user.id !== data.user.id) {
       const res = buildRedirect(
         classifyCallbackFailure(error, wantsRecovery),
         cookiesToSetLater
@@ -187,7 +189,7 @@ export async function GET(request: Request) {
       return res;
     }
 
-    const exchangedUser = data?.session?.user || data?.user || null;
+    const exchangedUser = data?.session?.user ?? null;
     if (!exchangedUser) {
       const res = buildRedirect(
         wantsRecovery ? "/reset-password?recovery=invalid" : "/login?notice=auth_failed",
@@ -267,24 +269,10 @@ export async function GET(request: Request) {
     return response;
   }
 
-  // Non-recovery verified authentication redirect resolution
-  let targetPath: string | null =
-    safeNext && !isRecoveryRouteTarget(safeNext) ? safeNext : null;
-
-  if (!targetPath || targetPath === "/" || targetPath === "/select-workspace") {
-    try {
-      const destination = await resolvePostLoginRedirect(supabase, sessionUser);
-      targetPath = destination.path;
-    } catch {
-      targetPath = "/select-workspace";
-    }
-  }
-
-  const safeTarget =
-    isSafeInternalRedirect(targetPath) && !isRecoveryRouteTarget(targetPath)
-      ? targetPath
-      : "/select-workspace";
-  const response = buildRedirect(safeTarget, cookiesToSetLater);
+  // A supplied onboarding or gym path cannot override an existing destination.
+  const invite = invitationTarget(safeNext);
+  const target = invite ?? (await resolvePostLoginRedirect(supabase, sessionUser)).path;
+  const response = buildRedirect(target, cookiesToSetLater);
   response.cookies.delete(RECOVERY_CONTEXT_COOKIE);
   return response;
 }

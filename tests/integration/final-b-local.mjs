@@ -312,10 +312,20 @@ set test.uid='${uid(1)}';`);
         const fresh = await asUser(10);
         await assert.rejects(q(onboardSql.replace('null', "repeat('B',64)"), fresh), { code: '22023' });
         assert.equal(await scalar(`select count(*)::int from accounts where owner_id='${uid(10)}'`), 0);
+        assert.equal(await scalar(`select count(*)::int from profiles where id='${uid(10)}'`), 0);
         const another = await asUser(10);
         const duplicateOwners = await Promise.all([scalar(onboardSql, fresh), scalar(onboardSql, another)]);
         assert.deepEqual(duplicateOwners[0], duplicateOwners[1]);
         assert.equal(await scalar(`select count(*)::int from accounts where owner_id='${uid(10)}'`), 1);
+        assert.deepEqual(await scalar(onboardSql, fresh), duplicateOwners[0]);
+        const provisioned = await q(`select a.id account_id, g.id gym_id, b.id branch_id,
+            a.subscription_tier, a.trial_ends_at=a.created_at+interval '14 days' as trial,
+            b.name, gu.role, gu.status
+          from accounts a join gyms g on g.account_id=a.id join branches b on b.gym_id=g.id
+          join gym_users gu on gu.gym_id=g.id join profiles p on p.id=gu.user_id
+          where a.owner_id='${uid(10)}' and p.id=a.owner_id`);
+        assert.deepEqual(provisioned, [{...duplicateOwners[0], subscription_tier:'starter',
+          trial:true, name:'Central', role:'owner', status:'active'}]);
         const acceptedUser = await scalar(`select id from gym_users where gym_id='${g}' and user_id='${uid(3)}'`);
         assert.deepEqual(await q(`update gym_users set status='suspended' where id='${acceptedUser}' returning status`, owner), [{ status: 'suspended' }]);
         assert.deepEqual(await q(`select id from branches where gym_id='${g}'`, staff), []);

@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export interface PersonaDestination {
   path: string;
-  type: "staff" | "member" | "selector" | "onboarding";
+  type: "staff" | "member" | "selector" | "onboarding" | "suspended" | "unavailable";
 }
 
 /**
@@ -35,167 +35,103 @@ export function isSafeInternalRedirect(path: string | null | undefined): path is
   }
 }
 
-/**
- * Authoritative server-side redirect resolver:
- * - 0 gyms and no member profile -> /onboarding
- * - Owner/staff of exactly 1 gym (and 0 member portals) -> /app/[gymId]/dashboard (bypasses /select-workspace)
- * - Only a member of exactly 1 gym (and 0 staff gyms) -> /portal/[gymId]/dashboard (bypasses /select-workspace)
- * - Multiple authorized destinations (>1 staff, >1 member, or both) -> /select-workspace
- * Never trusts client cookies without server-side database verification.
- */
+// Auth links may resume an invitation. Workspace paths must come from the
+// current server-verified destinations, never from a supplied gym ID.
+export function invitationTarget(value: string | null | undefined) {
+  return isSafeInternalRedirect(value) && /^\/invite\/(staff|member)\/[A-Za-z0-9_-]+$/.test(value)
+    ? value : null;
+}
+
+type Gym = { id: string; name: string; address?: string | null };
+type Staff = { gym_id: string; role: string; gyms: Gym | null };
+type Member = { id: string; branches: { gym_id: string; name: string; gyms: Gym | null } | null };
+type Receipt = { gym_id: string; gym_name: string; member_status: string };
+
+export async function loadWorkspaceAccess(supabase: SupabaseClient, userId: string) {
+  const [owners, staff, members, receipts] = await Promise.all([
+    supabase.from("accounts").select("id, gyms(id, name, address)").eq("owner_id", userId),
+    supabase.from("gym_users").select("role, status, gym_id, gyms(id, name, address)").eq("user_id", userId),
+    supabase.from("members").select("id, status, branches(gym_id, name, gyms(id, name))").eq("user_id", userId),
+    supabase.rpc("get_member_receipt_workspaces_v1"),
+  ]);
+  if ([owners, staff, members, receipts].some(r => r.error || !Array.isArray(r.data))) {
+    throw new Error("Unable to verify workspace access");
+  }
+
+  const byGym = new Map<string, Staff>();
+  let restricted = false;
+  for (const account of owners.data as unknown as { gyms: Gym[] | Gym | null }[]) {
+    const gyms = Array.isArray(account.gyms) ? account.gyms : [account.gyms];
+    for (const gym of gyms) {
+      if (!gym?.id) throw new Error("Unable to verify owner access");
+      byGym.set(gym.id, { gym_id: gym.id, role: "owner", gyms: gym });
+    }
+  }
+  for (const row of staff.data as unknown as (Staff & { status: string })[]) {
+    if (byGym.has(row.gym_id)) continue;
+    // An owner role without the corresponding account cannot grant ownership.
+    if (row.status !== "active" || !["manager", "partner", "trainer", "staff"].includes(row.role)) {
+      restricted = true;
+      continue;
+    }
+    if (!row.gym_id || row.gyms?.id !== row.gym_id) throw new Error("Unable to verify staff access");
+    byGym.set(row.gym_id, row);
+  }
+
+  const portals = new Map<string, Member>();
+  const archives = new Map<string, Receipt>();
+  for (const row of members.data as unknown as (Member & { status: string })[]) {
+    if (row.status !== "active") {
+      restricted = true;
+      continue;
+    }
+    const gymId = row.branches?.gym_id;
+    if (!gymId) throw new Error("Unable to verify member access");
+    portals.set(gymId, row);
+  }
+  // P1 excludes suspended portals and prefers active access over historical receipts.
+  const active = new Set<string>();
+  for (const row of receipts.data as Receipt[]) {
+    if (!row.gym_id || !["active", "inactive"].includes(row.member_status)) {
+      throw new Error("Unable to verify receipt access");
+    }
+    if (row.member_status === "active") {
+      if (!portals.has(row.gym_id)) throw new Error("Unable to verify active portal");
+      active.add(row.gym_id);
+    } else if (!portals.has(row.gym_id)) archives.set(row.gym_id, row);
+  }
+  for (const gymId of portals.keys()) {
+    if (!active.has(gymId)) {
+      portals.delete(gymId);
+      restricted = true;
+    }
+  }
+
+  const staffRoles = [...byGym.values()];
+  const validMemberPortals = [...portals.values()];
+  const inactiveReceiptPortals = [...archives.values()];
+  const destinations: PersonaDestination[] = [
+    ...staffRoles.map(row => ({ type: "staff" as const, path: `/app/${row.gym_id}/dashboard` })),
+    ...[...portals.keys()].map(id => ({ type: "member" as const, path: `/portal/${id}/dashboard` })),
+    ...inactiveReceiptPortals.map(row => ({ type: "member" as const, path: `/portal/${row.gym_id}/payments` })),
+  ];
+  const destination: PersonaDestination = destinations.length > 1
+    ? { type: "selector", path: "/select-workspace" }
+    : destinations[0] ?? (restricted
+      ? { type: "suspended", path: "/select-workspace" }
+      : { type: "onboarding", path: "/onboarding" });
+  return { destination, staffRoles, validMemberPortals, inactiveReceiptPortals };
+}
+
 export async function resolvePostLoginRedirect(
   client?: SupabaseClient,
   currentUser?: CachedUser | null
 ): Promise<PersonaDestination> {
-  const supabase = client || (await createClient());
   const user = currentUser !== undefined ? currentUser : await getCachedUser();
-
-  if (!user) {
-    return { path: "/login", type: "onboarding" };
+  if (!user) return { path: "/login", type: "onboarding" };
+  try {
+    return (await loadWorkspaceAccess(client ?? await createClient(), user.id)).destination;
+  } catch {
+    return { path: "/select-workspace?notice=unavailable", type: "unavailable" };
   }
-
-  // Parallel fetch: owned gyms, staff gyms, active member profiles, and receipt-only inactive workspaces
-  const [ownedAccountsRes, rawStaffRes, memberProfilesRes, receiptWorkspacesRes] = await Promise.all([
-    supabase
-      .from("accounts")
-      .select("id, gyms ( id, name )")
-      .eq("owner_id", user.id),
-    supabase
-      .from("gym_users")
-      .select("gym_id, role, gyms ( id, name )")
-      .eq("user_id", user.id)
-      .eq("status", "active"),
-    supabase
-      .from("members")
-      .select("id, branch_id, branches ( id, gym_id, gyms ( id, name ) )")
-      .eq("user_id", user.id)
-      .eq("status", "active"),
-    typeof supabase.rpc === "function"
-      ? supabase.rpc("get_member_receipt_workspaces_v1")
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-
-  if (ownedAccountsRes.error || rawStaffRes.error || memberProfilesRes.error) {
-    throw new Error("Unable to verify workspace access");
-  }
-
-  interface GymItem {
-    id: string;
-    name: string;
-  }
-  interface AccountWithGyms {
-    id: string;
-    gyms?: GymItem[] | GymItem | null;
-  }
-  interface StaffEntry {
-    gym_id: string;
-    role: string;
-    gyms?: GymItem | null;
-  }
-  interface BranchInfo {
-    id: string;
-    gym_id: string;
-    gyms?: { id: string; name: string } | null;
-  }
-  interface MemberItem {
-    id: string;
-    branch_id: string;
-    branches?: BranchInfo | null;
-  }
-
-  const staffMap = new Map<string, StaffEntry>();
-
-  const accounts = (ownedAccountsRes.data || []) as unknown as AccountWithGyms[];
-  for (const acc of accounts) {
-    let list: GymItem[] = [];
-    if (Array.isArray(acc.gyms)) {
-      list = acc.gyms;
-    } else if (acc.gyms) {
-      list = [acc.gyms];
-    } else if (acc.id) {
-      const { data: directGyms, error } = await supabase
-        .from("gyms")
-        .select("id, name")
-        .eq("account_id", acc.id);
-      if (error) throw new Error("Unable to verify owner workspaces");
-      if (directGyms) {
-        list = directGyms as GymItem[];
-      }
-    }
-    list.forEach((g) => {
-      staffMap.set(g.id, { gym_id: g.id, role: "owner", gyms: g });
-    });
-  }
-
-  const staffItems = (rawStaffRes.data || []) as unknown as StaffEntry[];
-  for (const item of staffItems) {
-    if (!staffMap.has(item.gym_id)) {
-      let gymData = item.gyms;
-      if (!gymData) {
-        const { data: directGym, error } = await supabase
-          .from("gyms")
-          .select("id, name")
-          .eq("id", item.gym_id)
-          .maybeSingle();
-        if (error) throw new Error("Unable to verify staff workspace");
-        gymData = directGym as GymItem | null;
-      }
-      staffMap.set(item.gym_id, {
-        gym_id: item.gym_id,
-        role: item.role,
-        gyms: gymData,
-      });
-    }
-  }
-
-  const staffList = Array.from(staffMap.values());
-
-  // Distinct member portals by gym_id (active -> dashboard; inactive -> receipts only; suspended -> excluded)
-  const memberPortalMap = new Map<string, string>(); // gymId -> portal URL
-  const memberList = (memberProfilesRes.data || []) as unknown as MemberItem[];
-  for (const m of memberList) {
-    const gymId = m.branches?.gym_id;
-    if (gymId) {
-      memberPortalMap.set(gymId, `/portal/${gymId}/dashboard`);
-    }
-  }
-  const receiptWorkspaces = (receiptWorkspacesRes?.data || []) as Array<{
-    gym_id?: string;
-    member_status?: string;
-  }>;
-  for (const rw of receiptWorkspaces) {
-    if (rw.gym_id && rw.member_status === "inactive" && !memberPortalMap.has(rw.gym_id)) {
-      memberPortalMap.set(rw.gym_id, `/portal/${rw.gym_id}/payments`);
-    }
-  }
-
-  const staffCount = staffList.length;
-  const memberCount = memberPortalMap.size;
-  const totalDestinations = staffCount + memberCount;
-
-  // Single-workspace rule:
-  // Exactly 1 staff gym and 0 member portals -> straight to staff dashboard
-  if (staffCount === 1 && memberCount === 0) {
-    return {
-      path: `/app/${staffList[0].gym_id}/dashboard`,
-      type: "staff",
-    };
-  }
-
-  // Exactly 0 staff gyms and 1 member portal -> straight to member portal
-  if (staffCount === 0 && memberCount === 1) {
-    const portalPath = Array.from(memberPortalMap.values())[0];
-    return {
-      path: portalPath,
-      type: "member",
-    };
-  }
-
-  // Multiple workspaces (multiple staff, multiple members, or both) -> /select-workspace
-  if (totalDestinations > 1) {
-    return { path: "/select-workspace", type: "selector" };
-  }
-
-  // Zero workspaces found -> /onboarding
-  return { path: "/onboarding", type: "onboarding" };
 }
