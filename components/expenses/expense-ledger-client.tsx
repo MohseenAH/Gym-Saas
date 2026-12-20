@@ -1,5 +1,6 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useMemo, startTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -206,9 +207,7 @@ export function ExpenseLedgerClient({
     setSelectedBranchId(nextBranchId);
     setCurrentPage(1);
     if (typeof document !== "undefined") {
-      document.cookie = `gymapra_branch_${gymId}=${encodeURIComponent(
-        nextBranchId
-      )}; path=/; max-age=2592000; samesite=lax`;
+      setPreferenceCookie("gymapra_branch_" + gymId, nextBranchId, 2592000);
     }
     const nextParams = new URLSearchParams(searchParams.toString());
     nextParams.set("branchId", nextBranchId);

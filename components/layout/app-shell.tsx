@@ -1,5 +1,6 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useEffect, useRef, useSyncExternalStore, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { StaffRole } from "@/lib/auth/roles";
@@ -131,7 +132,7 @@ export function AppShell({
 
   useEffect(() => {
     if (gymId && typeof document !== "undefined") {
-      document.cookie = `gymapra_last_gym_id=${gymId}; path=/; max-age=31536000; SameSite=Lax`;
+      setPreferenceCookie("gymapra_last_gym_id", gymId, 31536000);
     }
   }, [gymId]);
 

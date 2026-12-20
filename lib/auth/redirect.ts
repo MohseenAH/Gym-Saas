@@ -54,8 +54,8 @@ export async function resolvePostLoginRedirect(
     return { path: "/login", type: "onboarding" };
   }
 
-  // Parallel fetch: owned gyms, staff gyms, and member profiles
-  const [ownedAccountsRes, rawStaffRes, memberProfilesRes] = await Promise.all([
+  // Parallel fetch: owned gyms, staff gyms, active member profiles, and receipt-only inactive workspaces
+  const [ownedAccountsRes, rawStaffRes, memberProfilesRes, receiptWorkspacesRes] = await Promise.all([
     supabase
       .from("accounts")
       .select("id, gyms ( id, name )")
@@ -70,6 +70,9 @@ export async function resolvePostLoginRedirect(
       .select("id, branch_id, branches ( id, gym_id, gyms ( id, name ) )")
       .eq("user_id", user.id)
       .eq("status", "active"),
+    typeof supabase.rpc === "function"
+      ? supabase.rpc("get_member_receipt_workspaces_v1")
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (ownedAccountsRes.error || rawStaffRes.error || memberProfilesRes.error) {
@@ -147,13 +150,22 @@ export async function resolvePostLoginRedirect(
 
   const staffList = Array.from(staffMap.values());
 
-  // Distinct member portals by gym_id
+  // Distinct member portals by gym_id (active -> dashboard; inactive -> receipts only; suspended -> excluded)
   const memberPortalMap = new Map<string, string>(); // gymId -> portal URL
   const memberList = (memberProfilesRes.data || []) as unknown as MemberItem[];
   for (const m of memberList) {
     const gymId = m.branches?.gym_id;
     if (gymId) {
       memberPortalMap.set(gymId, `/portal/${gymId}/dashboard`);
+    }
+  }
+  const receiptWorkspaces = (receiptWorkspacesRes?.data || []) as Array<{
+    gym_id?: string;
+    member_status?: string;
+  }>;
+  for (const rw of receiptWorkspaces) {
+    if (rw.gym_id && rw.member_status === "inactive" && !memberPortalMap.has(rw.gym_id)) {
+      memberPortalMap.set(rw.gym_id, `/portal/${rw.gym_id}/payments`);
     }
   }
 

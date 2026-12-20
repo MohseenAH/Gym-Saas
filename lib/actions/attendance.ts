@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { createClient, getCachedUser } from "@/lib/supabase/server";
-import { getAuthorizedActionContext } from "@/lib/auth/guard";
+import { AuthorizationError, getAuthorizedActionContext } from "@/lib/auth/guard";
 
 type QuickManualRpcPayload = {
   success?: boolean;
@@ -71,7 +71,10 @@ export async function staffCheckInAction(params: {
     );
 
     if (rpcError) {
-      return { success: false, error: rpcError.message };
+      return { success: false, error: rpcError.code === "PGRST202"
+        ? "Check-in service unavailable (quick_manual_checkin_v1)."
+        : rpcError.code === "42501" ? "Check-in is not permitted for this member or branch."
+        : "Unable to confirm attendance. Check attendance history before retrying." };
     }
 
     if (!rpcData || typeof rpcData !== "object") {
@@ -100,8 +103,8 @@ export async function staffCheckInAction(params: {
       planStartDate: payload.plan_start_date,
       needsManagerOverride: Boolean(payload.needs_manager_override),
     };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to record attendance";
+  } catch {
+    const message = "Failed to record attendance";
     return { success: false, error: message };
   }
 }
@@ -147,7 +150,7 @@ export async function undoCheckInAction(params: {
     );
 
     if (rpcError) {
-      return { success: false, error: rpcError.message };
+      return { success: false, error: "Unable to confirm attendance removal." };
     }
 
     const result = (rpcResult || {}) as { success?: boolean; error?: string };
@@ -159,8 +162,8 @@ export async function undoCheckInAction(params: {
     }
 
     return { success: true };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to void attendance check-in";
+  } catch (error) {
+    const message = error instanceof AuthorizationError ? error.message : "Failed to void attendance check-in";
     return { success: false, error: message };
   }
 }
@@ -197,7 +200,7 @@ export async function memberSelfCheckInAction(params: {
     );
 
     if (rpcError) {
-      return { success: false, error: rpcError.message };
+      return { success: false, error: "Unable to confirm self check-in." };
     }
 
     const result = (rpcResult || {}) as {
@@ -227,8 +230,8 @@ export async function memberSelfCheckInAction(params: {
       checkInTime: result.check_in_time,
       message: result.message || "Checked in successfully! Enjoy your workout 💪",
     };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to self check in";
+  } catch {
+    const message = "Failed to self check in";
     return { success: false, error: message };
   }
 }

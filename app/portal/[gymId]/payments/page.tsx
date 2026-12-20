@@ -1,4 +1,5 @@
 import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
 import { Calendar } from "lucide-react";
 import { PayDuesModal } from "@/components/portal/pay-dues-modal";
 import { PortalPaymentsClient } from "@/components/portal/portal-payments-client";
@@ -35,18 +36,75 @@ export default async function MemberPaymentsPage({ params }: PaymentsPageProps) 
   const user = await getCachedUser();
   const supabase = await createClient();
 
+  if (!user) {
+    redirect(`/login?redirect=/portal/${gymId}/payments`);
+  }
+
   const { data: member } = await supabase
     .from("members")
     .select(
-      "id, full_name, phone, email, avatar_url, branch_id, imported_at, branches(name, address, city, gyms(name, phone, email, address))"
+      "id, full_name, phone, email, avatar_url, branch_id, imported_at, branches!inner(gym_id, name, address, city, gyms(name, phone, email, address))"
     )
-    .eq("user_id", user?.id)
-    .single();
+    .eq("user_id", user.id)
+    .eq("branches.gym_id", gymId)
+    .eq("status", "active")
+    .maybeSingle();
 
   if (!member) {
+    const receiptsRes =
+      typeof supabase.rpc === "function"
+        ? await supabase.rpc("get_member_receipts_v1", { p_gym_id: gymId })
+        : { data: null, error: { message: "Receipt service unavailable" } };
+
+    if (receiptsRes.error || !Array.isArray(receiptsRes.data)) {
+      redirect("/select-workspace");
+    }
+
+    interface AllowlistedReceiptRow {
+      payment_id: string;
+      receipt_number: string;
+      gym_name: string;
+      plan_name: string;
+      membership_start_date: string | null;
+      membership_end_date: string | null;
+      amount: number | string;
+      currency: string;
+      payment_date: string;
+      payment_method: string;
+      payment_status: string;
+    }
+
+    const allowlistedRows = receiptsRes.data as AllowlistedReceiptRow[];
+    const displayGymName = allowlistedRows[0]?.gym_name || "Gym";
+    const safeReceipts = allowlistedRows.map((r) => ({
+      id: r.payment_id,
+      receiptNumber: r.receipt_number,
+      amount: Number(r.amount),
+      currency: r.currency || "INR",
+      paymentMethod: r.payment_method,
+      paymentStatus: r.payment_status,
+      paymentDate: r.payment_date,
+      planName: r.plan_name,
+      membershipStartDate: r.membership_start_date || undefined,
+      membershipEndDate: r.membership_end_date || undefined,
+    }));
+
     return (
-      <div className="p-8 text-center text-xs text-muted-foreground font-medium">
-        Member record not found.
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-black text-foreground tracking-tight">
+            Historical Payment Receipts
+          </h1>
+          <p className="text-xs text-muted-foreground mt-1">
+            Read-only receipt archive for your past transactions. Contact the gym front desk to reactivate your membership.
+          </p>
+        </div>
+
+        <PortalPaymentsClient
+          gymName={displayGymName}
+          payments={safeReceipts}
+          readOnlyReceiptsOnly={true}
+        />
       </div>
     );
   }

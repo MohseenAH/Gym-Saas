@@ -101,5 +101,8 @@ if ($trace) { npx.cmd playwright show-trace $trace.FullName }
 | SMK-10b | Interrupted payment reads must warn and withhold unsupported financial totals |
 | SMK-11 | Five independent cases covering staff, trainer, unassigned manager, suspended staff and foreign owner, with persisted mutation checks |
 | SMK-12 | Disabled portal invite, claim and UPI submission, then authorized staff UPI collection |
+| OWN-01..05 | Single-branch owner acceptance (`tests/smoke/owner-single-branch.spec.ts`): workspace/plan, enroll/partial/follow-up/receipt, assign/renew/attendance, expense/dashboard/reports, Quick Migration (unknown opening dues) & settings |
+
+See [OWNER-ACCEPTANCE-CHECKLIST.md](OWNER-ACCEPTANCE-CHECKLIST.md) for manual email verification, password recovery, mobile responsiveness, and WhatsApp checks.
 
 The dashboard has no expense KPI. Use the expense overview and financial report for those totals. Phone-only staff invites currently derive a placeholder email ending in `@wa.invite`. SMK-09 deliberately uses a matching verified synthetic account. A pass does not establish that a real recipient can accept with their normal email. Email verification delivery, WhatsApp sharing and production behavior are outside this suite. SMK-10b is a release assertion and should fail if the dashboard presents a zero or calculated dues after losing payment data.

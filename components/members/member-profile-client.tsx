@@ -36,6 +36,7 @@ import {
 } from "@/components/members/renew-membership-modal";
 import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
 import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
+import { GraceOverrideDialog } from "@/components/attendance/attendance-dialogs";
 import { performManualCheckIn } from "@/lib/attendance/manual-checkin-client";
 import { recordPaymentAction } from "@/lib/actions/payments";
 import { getStatusBadgeClass, formatDate } from "@/lib/utils";
@@ -60,6 +61,7 @@ export interface MemberProfileClientProps {
     canManageMembers: boolean;
     canRecordPayments: boolean;
     canRecordAttendance: boolean;
+    canOverrideAttendance?: boolean;
   };
   member: {
     id: string;
@@ -278,6 +280,7 @@ export function MemberProfileClient({
 
   // Check-in feedback state + local confirmation overlay (avoids full-page router.refresh)
   const [checkInLoading, setCheckInLoading] = useState(false);
+  const [graceOpen, setGraceOpen] = useState(false);
   const checkInLoadingRef = useRef(false);
   const [addedTodayAttendance, setAddedTodayAttendance] = useState<
     MemberProfileClientProps["attendance"][number] | null
@@ -405,7 +408,8 @@ export function MemberProfileClient({
     }
   }
 
-  async function handleMarkAttendance(isOverride = false) {
+  async function handleMarkAttendance(isOverride = false, overrideReason?: string) {
+    if (isOverride && !permissions.canOverrideAttendance) return;
     if (checkInLoadingRef.current || checkInLoading) return;
     checkInLoadingRef.current = true;
     setCheckInLoading(true);
@@ -416,11 +420,10 @@ export function MemberProfileClient({
         branchId: member.branchId,
         memberId: member.id,
         isOverride,
-        overrideReason: isOverride
-          ? "Staff profile quick check-in override"
-          : undefined,
+        overrideReason,
       });
       if (res.success) {
+        setGraceOpen(false);
         const resolvedId = res.checkInId || `checkin-${member.id}-${todayStr}`;
         const resolvedTime = res.checkInTime || new Date().toISOString();
         setAddedTodayAttendance({
@@ -441,15 +444,14 @@ export function MemberProfileClient({
           type: "error",
           message: res.error || "Could not mark attendance.",
           canOverride: Boolean(
-            res.isExpired && !res.isUpcoming && !isOverride && permissions.canManageMembers
+            res.isExpired && !res.isUpcoming && !isOverride && permissions.canOverrideAttendance
           ),
         });
       }
-    } catch (err) {
+    } catch {
       setActionFeedback({
         type: "error",
-        message:
-          err instanceof Error ? err.message : "Failed to mark attendance.",
+        message: "Failed to mark attendance.",
       });
     } finally {
       checkInLoadingRef.current = false;
@@ -589,6 +591,15 @@ export function MemberProfileClient({
 
   return (
     <div className="space-y-3 md:space-y-4 text-foreground">
+      {graceOpen && (
+        <GraceOverrideDialog
+          member={{ id: member.id, fullName: member.fullName, status: member.status, isExpired: true }}
+          isSubmitting={checkInLoading}
+          error={actionFeedback?.type === "error" ? actionFeedback.message : null}
+          onClose={() => setGraceOpen(false)}
+          onConfirm={(reason) => void handleMarkAttendance(true, reason)}
+        />
+      )}
       <MemberProfileHeroAndTabs
         gymId={gymId}
         member={member}
@@ -610,7 +621,12 @@ export function MemberProfileClient({
         checkInLoading={checkInLoading}
         actionFeedback={actionFeedback}
         onDismissFeedback={() => setActionFeedback(null)}
-        onMarkAttendance={handleMarkAttendance}
+        onMarkAttendance={(override) => {
+          if (override) {
+            setActionFeedback(null);
+            setGraceOpen(true);
+          } else void handleMarkAttendance();
+        }}
         onOpenEdit={() => setIsEditOpen(true)}
         onOpenPayment={openPaymentModal}
         onOpenRenew={() => setIsRenewOpen(true)}

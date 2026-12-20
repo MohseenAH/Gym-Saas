@@ -195,6 +195,14 @@ describe("SEC-05 Image Validation & Sharp Processing", () => {
     expect(memberPath).toBe(`${gymId}/${entityId}/${fileId}.webp`);
     expect(isValidStorageObjectPath("member_avatar", memberPath, { gymId, entityId })).toBe(true);
     expect(isValidStorageObjectPath("member_avatar", memberPath, { gymId: entityId, entityId })).toBe(false);
+    for (const invalid of ["", ".*", "[", gymId + "/.."]) {
+      expect(isValidStorageObjectPath("member_avatar", memberPath, { gymId: invalid, entityId })).toBe(false);
+    }
+    expect(isValidStorageObjectPath("gym_logo", logoPath, { gymId: entityId })).toBe(false);
+    expect(isValidStorageObjectPath("expense_receipt", memberPath, { gymId, entityId })).toBe(true);
+    for (const suffix of ["\n", "?query", "/extra", "%2F"]) {
+      expect(isValidStorageObjectPath("member_avatar", memberPath + suffix)).toBe(false);
+    }
 
     const profilePath = buildStorageObjectPath({ category: "profile_avatar", entityId, fileId });
     expect(profilePath).toBe(`${entityId}/${fileId}.webp`);

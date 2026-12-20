@@ -187,6 +187,7 @@ export async function updateSession(request: NextRequest) {
       path: "/",
       maxAge: 60 * 60 * 24 * 365,
       sameSite: "lax",
+      secure: request.nextUrl.protocol === "https:",
     });
   }
 

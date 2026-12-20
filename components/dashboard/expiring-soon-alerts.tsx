@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, Sparkles } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
+
+const emptySubscribe = () => () => {};
 
 export interface ExpiringMember {
   memberId: string;
@@ -27,10 +29,11 @@ export function ExpiringSoonAlerts({
   gymName,
   expiringMembers,
 }: ExpiringSoonAlertsProps) {
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isMounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
   if (expiringMembers.length === 0) {
     return (

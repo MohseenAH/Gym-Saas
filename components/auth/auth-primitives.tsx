@@ -164,7 +164,7 @@ export const AuthInput = React.forwardRef<HTMLInputElement, AuthInputProps>(
       <input
         ref={ref}
         aria-invalid={hasError || undefined}
-        className={`h-[42px] sm:h-[44px] w-full rounded-[10px] border bg-input-bg text-sm text-foreground placeholder:text-muted-foreground/80 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none disabled:bg-disabled-bg disabled:text-disabled-text disabled:cursor-not-allowed ${
+        className={`h-[44px] w-full rounded-[10px] border bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground/80 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none disabled:bg-disabled-bg disabled:text-disabled-text disabled:cursor-not-allowed ${
           leftIcon ? "pl-10" : "px-3.5"
         } ${hasRightAction ? "pr-11" : "pr-3.5"} ${
           hasError

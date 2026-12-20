@@ -39,6 +39,7 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
     plansRes,
     membershipsRes,
     paymentsRes,
+    summaryRes,
     attendanceRes,
   ] = await Promise.all([
     isTrainer
@@ -137,6 +138,12 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
           .select("id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_at", { count: "exact" })
           .eq("member_id", memberId)
           .order("payment_date", { ascending: false }),
+    !isTrainer && typeof supabase.rpc === "function"
+      ? supabase.rpc("get_member_servicing_summary_v1", {
+          p_gym_id: gymId,
+          p_member_id: memberId,
+        })
+      : Promise.resolve({ data: [], error: null }),
     supabase
       .from("attendance")
       .select("id, check_in_date, check_in_time, check_in_method, branches(name)")
@@ -193,9 +200,35 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
   const plans = plansRes.data || [];
   const rawMemberships = membershipsRes.data || [];
   const paymentsReady = !isTrainer && isCompleteRead(paymentsRes);
+  interface ServicingSummaryRow {
+    membership_id: string;
+    plan_id: string;
+    plan_name: string;
+    catalog_price: number | string;
+    duration_days: number;
+    start_date: string;
+    end_date: string;
+    status: string;
+    agreed_fee?: number | string | null;
+    opening_paid_amount?: number | string | null;
+    opening_due_amount?: number | string | null;
+    verified_paid_total: number | string;
+    remaining_due: number | string | null;
+    is_balance_known: boolean;
+    is_imported: boolean;
+    is_transferred_contract?: boolean;
+    created_at?: string;
+  }
+
+  const summaryRows =
+    !isTrainer && Array.isArray(summaryRes?.data)
+      ? (summaryRes.data as ServicingSummaryRow[])
+      : [];
+  const summaryReadError = Boolean(!isTrainer && summaryRes?.error);
   const rawPayments = paymentsReady ? paymentsRes.data ?? [] : [];
   const rawAttendance = attendanceRes.data || [];
-  const hasFinancialReadError = !isCompleteRead(membershipsRes) || !isCompleteRead(paymentsRes);
+  const hasFinancialReadError =
+    !isCompleteRead(membershipsRes) || !isCompleteRead(paymentsRes) || summaryReadError;
   const hasReadError = Boolean(
     plansRes.error || hasFinancialReadError || attendanceRes.error
   );
@@ -249,6 +282,41 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
       createdAt: m.created_at,
     };
   });
+
+  for (const s of summaryRows) {
+    if (!formattedMemberships.some((m) => m.id === s.membership_id)) {
+      const lifecycle = classifyMembershipLifecycle({
+        status: s.status,
+        startDate: s.start_date,
+        endDate: s.end_date,
+        todayIST: todayStr,
+      });
+      formattedMemberships.push({
+        id: s.membership_id,
+        planId: s.plan_id,
+        planName: s.plan_name || "Standard Membership",
+        planPrice:
+          s.agreed_fee !== null && s.agreed_fee !== undefined
+            ? Number(s.agreed_fee)
+            : Number(s.catalog_price || 0),
+        catalogPrice: Number(s.catalog_price || 0),
+        durationDays: Number(s.duration_days || 30),
+        startDate: s.start_date,
+        endDate: s.end_date,
+        status:
+          lifecycle.status === "expired" && s.status === "active"
+            ? "expired"
+            : s.status,
+        isUpcoming: lifecycle.isUpcoming,
+        isMigrated: Boolean(s.is_imported),
+        agreedFee: s.agreed_fee ?? null,
+        openingPaidAmount: s.opening_paid_amount ?? null,
+        openingDueAmount: s.opening_due_amount ?? null,
+        notes: null,
+        createdAt: s.created_at || "",
+      });
+    }
+  }
 
   // Find current active contract first, then upcoming future contract
   const rawCurrent =
@@ -304,9 +372,16 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
   const confirmedPayments = formattedPayments.filter(
     (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
   );
+  const directConfirmedTotal = confirmedPayments.reduce((acc, curr) => acc + curr.amount, 0);
+  const hasTransferredSummaryContracts = summaryRows.some((s) => s.is_transferred_contract);
+  const summaryPaidTotal = roundMoney(
+    summaryRows.reduce((acc, s) => acc + Number(s.verified_paid_total || 0), 0)
+  );
   const totalPaid = !paymentsReady || hasFinancialReadError
     ? null
-    : confirmedPayments.reduce((acc, curr) => acc + curr.amount, 0);
+    : hasTransferredSummaryContracts
+      ? summaryPaidTotal
+      : directConfirmedTotal;
 
   const memberImportedAt = member.imported_at ?? null;
   const memberJoiningDate = member.joining_date ?? null;
@@ -319,28 +394,42 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
   const duesByContract = new Map<string, number>();
 
   if (paymentsReady && !hasFinancialReadError) {
-    for (const contract of formattedMemberships) {
-      if (contract.status === "cancelled" || contract.status === "frozen") continue;
-      const paidForContract = confirmedPayments
-        .filter((p) => p.membershipId === contract.id)
-        .reduce((acc, curr) => acc + curr.amount, 0);
-      const financials = computeMembershipFinancials({
-        isMigrated: contract.isMigrated,
-        agreedFee: contract.agreedFee,
-        openingPaidAmount: contract.openingPaidAmount,
-        openingDueAmount: contract.openingDueAmount,
-        planPrice: contract.catalogPrice,
-        verifiedPaymentsTotal: paidForContract,
-        memberImportedAt,
-        membershipCreatedAt: contract.createdAt,
-        membershipNotes: contract.notes,
-      });
-      if (financials.isBalanceKnown && financials.currentDue !== null) {
-        duesByContract.set(contract.id, financials.currentDue);
-        hasKnownBalanceContract = true;
-        knownPositiveDuesSum += financials.currentDue;
-      } else {
-        hasUnknownContract = true;
+    if (summaryRows.length > 0) {
+      for (const s of summaryRows) {
+        if (s.status === "cancelled" || s.status === "frozen") continue;
+        if (s.is_balance_known && s.remaining_due !== null) {
+          const rem = roundMoney(Number(s.remaining_due));
+          duesByContract.set(s.membership_id, rem);
+          hasKnownBalanceContract = true;
+          knownPositiveDuesSum += rem;
+        } else {
+          hasUnknownContract = true;
+        }
+      }
+    } else {
+      for (const contract of formattedMemberships) {
+        if (contract.status === "cancelled" || contract.status === "frozen") continue;
+        const paidForContract = confirmedPayments
+          .filter((p) => p.membershipId === contract.id)
+          .reduce((acc, curr) => acc + curr.amount, 0);
+        const financials = computeMembershipFinancials({
+          isMigrated: contract.isMigrated,
+          agreedFee: contract.agreedFee,
+          openingPaidAmount: contract.openingPaidAmount,
+          openingDueAmount: contract.openingDueAmount,
+          planPrice: contract.catalogPrice,
+          verifiedPaymentsTotal: paidForContract,
+          memberImportedAt,
+          membershipCreatedAt: contract.createdAt,
+          membershipNotes: contract.notes,
+        });
+        if (financials.isBalanceKnown && financials.currentDue !== null) {
+          duesByContract.set(contract.id, financials.currentDue);
+          hasKnownBalanceContract = true;
+          knownPositiveDuesSum += financials.currentDue;
+        } else {
+          hasUnknownContract = true;
+        }
       }
     }
   }
@@ -399,6 +488,7 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
           canManageMembers: hasCapability(authContext.role, "members:manage"),
           canRecordPayments: hasCapability(authContext.role, "payments:record"),
           canRecordAttendance: hasCapability(authContext.role, "attendance:record"),
+          canOverrideAttendance: hasCapability(authContext.role, "attendance:override"),
         }}
         member={{
           id: member.id,

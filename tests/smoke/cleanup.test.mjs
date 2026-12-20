@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { cleanupRun, recoverOwners } from "./cleanup.mjs";
+import { cleanupRun, recoverOwners, recoverSmokeRun } from "./cleanup.mjs";
 
 // In-memory adapter for cleanup only. No Supabase client or network connection.
 const tag = "faceface-abc";
@@ -29,6 +29,11 @@ function fixture(withGym = false) {
     auth: { admin: {
       getUserById: key => auth.has(key) ? success({ user: auth.get(key) })
         : { error: { code: "user_not_found", status: 404 }, data: { user: null } },
+      listUsers: ({ page = 1, perPage = 100 } = {}) => {
+        const list = [...auth.values()];
+        const start = (page - 1) * perPage;
+        return success({ users: list.slice(start, start + perPage) });
+      },
       deleteUser(key) {
         writes.push("auth.users");
         if (faults.has("auth.users")) return faults.get("auth.users");
@@ -145,4 +150,80 @@ test("smoke approval alone cannot enable recovery", () => {
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Separate owner approval required/);
+});
+
+test("parameterized recoverSmokeRun dry-run preserves everything and --apply cleans only target run", async () => {
+  const f = fixture(true);
+  const unrelatedOwner = randomUUID();
+  const unrelatedAccount = randomUUID();
+  const unrelatedGym = randomUUID();
+  f.auth.set(unrelatedOwner, {
+    id: unrelatedOwner,
+    app_metadata: { smoke_run: "99999999-aaa" },
+    email: "owner-99999999-aaa@gymapra-test.local",
+  });
+  f.data.profiles.push({ id: unrelatedOwner });
+  f.data.accounts.push({ id: unrelatedAccount, owner_id: unrelatedOwner });
+  f.data.gyms.push({ id: unrelatedGym, account_id: unrelatedAccount, name: "Smoke owner 99999999-aaa" });
+  f.data.gym_users = [
+    { id: randomUUID(), gym_id: gym, user_id: id },
+    { id: randomUUID(), gym_id: unrelatedGym, user_id: unrelatedOwner },
+  ];
+
+  const preview = await recoverSmokeRun(f.db, tag, { apply: false });
+  assert.equal(preview.applied, false);
+  assert.equal(preview.users, 1);
+  assert.equal(preview.accounts, 1);
+  assert.equal(preview.gyms, 1);
+  assert.deepEqual(f.writes, []);
+
+  const applied = await recoverSmokeRun(f.db, tag, { apply: true });
+  assert.equal(applied.applied, true);
+  assert.equal(applied.verifiedEmpty, true);
+  assert.equal(f.auth.has(id), false);
+  assert.equal(f.auth.has(unrelatedOwner), true);
+  assert.equal(f.data.accounts.length, 1);
+  assert.equal(f.data.gyms.length, 1);
+  assert.equal(f.data.profiles.length, 1);
+
+  const repeat = await recoverSmokeRun(f.db, tag, { apply: true });
+  assert.equal(repeat.users, 0);
+  assert.equal(repeat.verifiedEmpty, true);
+});
+
+test("recoverSmokeRun rejects invalid tags, foreign workspace links, and orphan gyms", async () => {
+  for (const bad of ["", "short", "FACEFACE-ABC", "faceface-ab*", "../etc/passwd", "final-b-1234"]) {
+    const f = fixture(false);
+    await assert.rejects(recoverSmokeRun(f.db, bad, { apply: false }), /Invalid or malformed/);
+    assert.deepEqual(f.writes, []);
+  }
+
+  const withForeignStaff = fixture(true);
+  withForeignStaff.data.gym_users.push({ id: randomUUID(), gym_id: gym, user_id: randomUUID() });
+  await assert.rejects(recoverSmokeRun(withForeignStaff.db, tag, { apply: true }), /non-fixture staff/);
+  assert.deepEqual(withForeignStaff.writes, []);
+
+  for (const prefix of ["Smoke owner", "Owner Single", "Updated Single"]) {
+    const orphan = fixture(false);
+    orphan.auth.clear();
+    orphan.data.gyms.push({ id: randomUUID(), account_id: randomUUID(), name: `${prefix} ${tag}` });
+    await assert.rejects(recoverSmokeRun(orphan.db, tag, { apply: true }), /unverified orphan/);
+    assert.deepEqual(orphan.writes, []);
+  }
+});
+
+test("parameterized recover.mjs CLI rejects malformed run tags and unapproved --apply", () => {
+  const bad = spawnSync(process.execPath, ["tests/smoke/recover.mjs", "--run=bad-tag"], {
+    encoding: "utf8",
+    env: {},
+  });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /Invalid or malformed/);
+
+  const unapproved = spawnSync(process.execPath, ["tests/smoke/recover.mjs", `--run=${tag}`, "--apply"], {
+    encoding: "utf8",
+    env: { GYMAPRA_SMOKE_APPROVED: "YES_STAGING_SMOKE" },
+  });
+  assert.equal(unapproved.status, 1);
+  assert.match(unapproved.stderr, /Separate owner approval required/);
 });

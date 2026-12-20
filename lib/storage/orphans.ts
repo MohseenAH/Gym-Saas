@@ -1,10 +1,11 @@
 import { createStorageAdminClient } from "@/lib/supabase/service";
-import type { StorageBucketId } from "./constants";
+import { isBucketObjectPath, type StorageBucketId } from "./constants";
 
 // Call only after the serialized claim. Storage can acknowledge a delete with zero affected rows.
 export async function removeClaimedObject(
   admin: ReturnType<typeof createStorageAdminClient>, bucket: StorageBucketId, path: string
 ) {
+  if (!isBucketObjectPath(bucket, path)) return new Error("Invalid storage object path");
   const files = admin.storage.from(bucket);
   const { error, data } = await files.remove([path]);
   if (error) return error;
@@ -59,6 +60,10 @@ export async function cleanupStorageOrphans(params?: {
   let failed = 0;
 
   for (const row of rows) {
+    if (!isBucketObjectPath(row.bucket_id, row.object_path)) {
+      failed += 1;
+      continue;
+    }
     const isReferenced = await checkObjectStillReferenced(admin, row.bucket_id, row.object_path);
     if (isReferenced) {
       skippedReferenced += 1;

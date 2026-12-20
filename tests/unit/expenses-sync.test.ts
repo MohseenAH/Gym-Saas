@@ -38,13 +38,20 @@ vi.mock("react-dom", async () => {
 });
 
 vi.mock("@/lib/auth/guard", () => ({
+  AuthorizationError: class AuthorizationError extends Error {},
   getAuthorizedActionContext: mockGetAuthorizedActionContext,
+  getCachedGymAuthContext: async () => ({
+    role: "owner", branchIds: [BRANCH_A], accessibleBranches: [{ id: BRANCH_A, name: "Branch A" }],
+  }),
 }));
+
+vi.mock("next/headers", () => ({ cookies: async () => new Map() }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: mockCreateClient,
 }));
 
+import { AuthorizationError } from "@/lib/auth/guard";
 import {
   createExpenseAction,
   updateExpenseAction,
@@ -59,6 +66,9 @@ import {
   isCountableExpenseStatus,
 } from "@/lib/expenses/expense-analytics";
 import { ExpenseOverviewClient } from "@/components/expenses/expense-overview-client";
+import ExpensesPage from "@/app/app/[gymId]/expenses/page";
+import AppLoadingSkeleton from "@/app/app/[gymId]/loading";
+import { getTodayIST } from "@/lib/utils";
 import { ExpenseLedgerClient } from "@/components/expenses/expense-ledger-client";
 import { ViewExpenseModal, type ExpenseItem } from "@/components/expenses/expense-modals";
 
@@ -71,6 +81,7 @@ const USER_ID = "55555555-5555-4555-8555-555555555555";
 function createQueryChain(resolvedValue: { data?: unknown; error?: unknown }) {
   const chain: Record<string, unknown> = {
     select: vi.fn(() => chain),
+    order: vi.fn(() => chain),
     insert: vi.fn(() => chain),
     update: vi.fn(() => chain),
     delete: vi.fn(() => chain),
@@ -95,6 +106,22 @@ describe("Batch 05-D — Expense Actions Security, Validation & Lifecycle (Mocke
     });
   });
 
+  it("keeps backend exception details out of expense responses", async () => {
+    const payload = { gymId: GYM_ID, branchId: BRANCH_A, expenseId: EXPENSE_ID, amount: 500,
+      category: "rent" as const, paymentMethod: "cash" as const, expenseDate: "2026-12-15" };
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: "internal diagnostic" } });
+    mockCreateClient.mockResolvedValue({
+      from: () => createQueryChain({ data: { id: EXPENSE_ID, branch_id: BRANCH_A, status: "recorded" } }), rpc,
+    });
+    const failure = { success: false, error: "Unable to confirm this expense change. Check the ledger before retrying." };
+    expect(await createExpenseAction(payload)).toEqual(failure);
+    expect(await updateExpenseAction(payload)).toEqual(failure);
+    expect(await deleteExpenseAction(payload)).toEqual(failure);
+    expect(rpc).toHaveBeenCalledTimes(3);
+    mockCreateClient.mockRejectedValueOnce(new Error("internal diagnostic"));
+    expect(await createExpenseAction(payload)).toEqual(failure);
+  });
+
   it("creates valid expense with actor attribution and handles duplicate submission safely", async () => {
     const branchChain = createQueryChain({
       data: { id: BRANCH_A, gym_id: GYM_ID, is_active: true },
@@ -117,7 +144,7 @@ describe("Batch 05-D — Expense Actions Security, Validation & Lifecycle (Mocke
         if (hit.fingerprint !== fingerprint) {
           return {
             data: null,
-            error: { message: "Duplicate submission key reused with different expense details." },
+            error: { code: "23505", message: "Idempotency key conflict: expense parameters differ from original submission" },
           };
         }
         return { data: { success: true, expense_id: hit.expenseId, is_duplicate: true }, error: null };
@@ -286,7 +313,7 @@ describe("Batch 05-D — Expense Actions Security, Validation & Lifecycle (Mocke
 
     // Unauthorized role (staff/trainer lack expenses:manage)
     mockGetAuthorizedActionContext.mockRejectedValueOnce(
-      new Error("Missing capability expenses:manage")
+      new AuthorizationError("Missing capability expenses:manage")
     );
     const unauthCreate = await createExpenseAction({
       gymId: GYM_ID,
@@ -415,6 +442,51 @@ describe("Batch 05-D — Financial Periods, Void Statuses & Branch Views", () =>
     expect(filterExpensesByPeriod([], todayOpt)).toEqual([]);
     expect(buildExpenseTrendBuckets([], todayOpt, null)).toEqual([]);
     expect(buildCategoryBreakdown([])).toEqual({ total: 0, items: [] });
+  });
+
+  async function renderOverview(data: ExpenseItem[] | null, error: object | null = null) {
+    mockCreateClient.mockResolvedValueOnce({
+      from: (table: string) => createQueryChain(table === "expenses" ? { data, error } : { data: null }),
+    });
+    return renderToStaticMarkup(await ExpensesPage({ params: Promise.resolve({ gymId: GYM_ID }) }));
+  }
+
+  it("shows a loading skeleton without a financial result", () => {
+    const html = renderToStaticMarkup(React.createElement(AppLoadingSkeleton));
+    expect(html).toContain("animate-pulse");
+    expect(html).not.toMatch(/₹|No expenses recorded|Unavailable/);
+  });
+
+  it("keeps successful empty expense totals and the empty state", async () => {
+    const html = await renderOverview([]);
+    expect(html).toContain(">₹0<");
+    expect(html).toContain("0 vouchers");
+    expect(html).toContain("No expenses recorded");
+    expect(html).not.toContain("Unavailable");
+  });
+
+  it("aggregates recorded expenses and excludes voided amounts", async () => {
+    const expense_date = getTodayIST();
+    const html = await renderOverview([
+      { ...mixedExpenses[0], expense_date, amount: 500 },
+      { ...mixedExpenses[0], expense_date, id: "another", amount: 50 },
+      { ...mixedExpenses[3], expense_date },
+    ]);
+    expect(html).toContain(">₹550<");
+    expect(html).toContain("2 vouchers");
+    expect(html).not.toMatch(/No expenses recorded|Unavailable/);
+  });
+
+  it("does not present failed or missing reads as confirmed zeros", async () => {
+    for (const html of [
+      await renderOverview(null, { message: "private backend detail" }),
+      await renderOverview([], { message: "" }),
+      await renderOverview(null),
+    ]) {
+      expect(html).toContain('role="alert"');
+      expect(html.match(/>Unavailable</g)).toHaveLength(2);
+      expect(html).not.toMatch(/₹0|0 vouchers|No expenses recorded|private backend detail/);
+    }
   });
 
   it("initializes ExpenseOverviewClient & ExpenseLedgerClient with server selectedBranchId and excludes voided totals", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
@@ -141,9 +142,9 @@ export function BranchSelectorControl({
     setOpen(false);
     const cookieName = `gymapra_branch_${gymId}`;
     if (!newBranchId || newBranchId === "all") {
-      document.cookie = `${cookieName}=; path=/; max-age=0`;
+      setPreferenceCookie(cookieName, "", 0);
     } else {
-      document.cookie = `${cookieName}=${newBranchId}; path=/; max-age=31536000; SameSite=Lax`;
+      setPreferenceCookie(cookieName, newBranchId, 31536000);
     }
 
     const params = new URLSearchParams(searchParams.toString());

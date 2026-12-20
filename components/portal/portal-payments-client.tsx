@@ -6,7 +6,9 @@ import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
 
 interface PortalPaymentItem {
   id: string;
+  receiptNumber?: string;
   amount: number;
+  currency?: string;
   paymentMethod: string;
   paymentStatus: string;
   paymentDate: string;
@@ -24,14 +26,15 @@ interface PortalPaymentsClientProps {
   gymPhone?: string;
   gymEmail?: string;
   gymAddress?: string;
-  branchName: string;
+  branchName?: string;
   memberId?: string;
-  memberName: string;
-  memberPhone: string;
+  memberName?: string;
+  memberPhone?: string;
   memberEmail?: string;
   memberAvatarUrl?: string;
   planName?: string;
   payments: PortalPaymentItem[];
+  readOnlyReceiptsOnly?: boolean;
 }
 
 export function PortalPaymentsClient({
@@ -39,13 +42,14 @@ export function PortalPaymentsClient({
   gymPhone,
   gymEmail,
   gymAddress,
-  branchName,
+  branchName = "",
   memberId,
-  memberName,
-  memberPhone,
+  memberName = "Member",
+  memberPhone = "",
   memberEmail,
   memberAvatarUrl,
   payments,
+  readOnlyReceiptsOnly = false,
 }: PortalPaymentsClientProps) {
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
 
@@ -53,26 +57,26 @@ export function PortalPaymentsClient({
     setSelectedReceipt({
       id: p.id,
       gymName,
-      gymPhone,
-      gymEmail,
-      gymAddress,
-      branchName,
-      memberId,
-      memberName,
-      memberPhone,
-      memberEmail,
-      memberAvatarUrl,
+      gymPhone: readOnlyReceiptsOnly ? undefined : gymPhone,
+      gymEmail: readOnlyReceiptsOnly ? undefined : gymEmail,
+      gymAddress: readOnlyReceiptsOnly ? undefined : gymAddress,
+      branchName: readOnlyReceiptsOnly ? "" : branchName,
+      memberId: readOnlyReceiptsOnly ? undefined : memberId,
+      memberName: readOnlyReceiptsOnly ? "Member" : memberName,
+      memberPhone: readOnlyReceiptsOnly ? "" : memberPhone,
+      memberEmail: readOnlyReceiptsOnly ? undefined : memberEmail,
+      memberAvatarUrl: readOnlyReceiptsOnly ? undefined : memberAvatarUrl,
       planName: p.planName || "Membership Fee",
       membershipStartDate: p.membershipStartDate,
       membershipEndDate: p.membershipEndDate,
-      outstandingDues: p.outstandingDues,
+      outstandingDues: readOnlyReceiptsOnly ? undefined : p.outstandingDues,
       amount: p.amount,
       paymentMethod: p.paymentMethod,
       paymentStatus: p.paymentStatus,
       paymentDate: p.paymentDate,
-      createdAt: p.createdAt,
-      utr: p.utr,
-      notes: p.notes || undefined,
+      createdAt: readOnlyReceiptsOnly ? undefined : p.createdAt,
+      utr: readOnlyReceiptsOnly ? undefined : p.utr,
+      notes: readOnlyReceiptsOnly ? undefined : p.notes || undefined,
     });
   }
 
@@ -108,11 +112,12 @@ export function PortalPaymentsClient({
                           : p.paymentStatus === "refunded"
                             ? "Refund"
                             : "Receipt"}{" "}
-                      #{p.id.slice(0, 8).toUpperCase()}
+                      {p.receiptNumber || `#${p.id.slice(0, 8).toUpperCase()}`}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {p.paymentDate} &bull; <span className="uppercase font-semibold">{p.paymentMethod}</span>
-                      {p.notes && ` &bull; ${p.notes}`}
+                      {!readOnlyReceiptsOnly && p.notes && ` • ${p.notes}`}
+                      {readOnlyReceiptsOnly && p.planName && ` • ${p.planName}`}
                     </div>
                   </div>
                 </div>

@@ -3,10 +3,18 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthorizedActionContext } from "@/lib/auth/guard";
+import { AuthorizationError, getAuthorizedActionContext } from "@/lib/auth/guard";
 import { isValidCalendarISODate } from "@/lib/member-form-utils";
 import { roundMoney } from "@/lib/utils/membership-dues";
 import { isCountableExpenseStatus } from "@/lib/expenses/expense-analytics";
+
+const expenseFailure = "Unable to confirm this expense change. Check the ledger before retrying.";
+
+function expenseActionError(error: unknown) {
+  if (error instanceof AuthorizationError) return error.message;
+  if (error instanceof z.ZodError) return error.issues[0]?.message || "Invalid expense details.";
+  return expenseFailure;
+}
 
 const EXPENSE_CATEGORY_VALUES = [
   "rent",
@@ -141,7 +149,12 @@ export async function createExpenseAction(input: CreateExpenseInput) {
     });
 
     if (rpcExpErr) {
-      return { success: false, error: `Failed to record expense: ${rpcExpErr.message}` };
+      return {
+        success: false,
+        error: rpcExpErr.code === "23505" && rpcExpErr.message?.startsWith("Idempotency key conflict")
+          ? "Duplicate submission key. Check the original expense before retrying."
+          : expenseFailure,
+      };
     }
 
     if (!rpcExp || typeof rpcExp !== "object") {
@@ -161,7 +174,7 @@ export async function createExpenseAction(input: CreateExpenseInput) {
     if (expObj.success !== true || typeof expObj.expense_id !== "string" || !expObj.expense_id) {
       return {
         success: false,
-        error: expObj.error || "Failed to record expense.",
+        error: expenseFailure,
       };
     }
 
@@ -177,8 +190,7 @@ export async function createExpenseAction(input: CreateExpenseInput) {
       })
     );
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return JSON.parse(JSON.stringify({ success: false, error: message }));
+    return { success: false, error: expenseActionError(err) };
   }
 }
 
@@ -251,7 +263,7 @@ export async function updateExpenseAction(input: UpdateExpenseInput) {
     if (rpcUpdErr) {
       return {
         success: false,
-        error: `Failed to update expense: ${rpcUpdErr.message}`,
+        error: expenseFailure,
       };
     }
 
@@ -266,7 +278,7 @@ export async function updateExpenseAction(input: UpdateExpenseInput) {
     if (updObj.success !== true) {
       return {
         success: false,
-        error: updObj.error || "Failed to update expense.",
+        error: expenseFailure,
       };
     }
 
@@ -277,8 +289,7 @@ export async function updateExpenseAction(input: UpdateExpenseInput) {
 
     return JSON.parse(JSON.stringify({ success: true }));
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return JSON.parse(JSON.stringify({ success: false, error: message }));
+    return { success: false, error: expenseActionError(err) };
   }
 }
 
@@ -341,7 +352,7 @@ export async function deleteExpenseAction(params: {
     });
 
     if (rpcVoidErr) {
-      return { success: false, error: rpcVoidErr.message };
+      return { success: false, error: expenseFailure };
     }
 
     if (!rpcVoid || typeof rpcVoid !== "object") {
@@ -355,7 +366,7 @@ export async function deleteExpenseAction(params: {
     if (voidObj.success !== true) {
       return {
         success: false,
-        error: voidObj.error || "Failed to void expense record.",
+        error: expenseFailure,
       };
     }
 
@@ -366,7 +377,6 @@ export async function deleteExpenseAction(params: {
 
     return JSON.parse(JSON.stringify({ success: true, voided: true }));
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return JSON.parse(JSON.stringify({ success: false, error: message }));
+    return { success: false, error: expenseActionError(err) };
   }
 }

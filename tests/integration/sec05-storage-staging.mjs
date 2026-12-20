@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
@@ -116,6 +116,25 @@ async function startLoopbackServer(port) {
   });
   if (buildRes.status !== 0) {
     throw new Error(`Staging Next.js build failed with status ${buildRes.status}`);
+  }
+  if (process.argv.includes("--local-build-check")) {
+    const assets = path.join(cwd, ".next", "static");
+    const files = readdirSync(assets, { recursive: true });
+    assert.ok(!files.some(file => file.endsWith(".map")), "Unexpected browser source maps");
+    const scripts = files.filter(file => file.endsWith(".js"));
+    assert.ok(scripts.length > 0, "Missing browser output");
+    let sawPublicKey = false;
+    for (const file of scripts) {
+      const bytes = readFileSync(path.join(assets, file));
+      sawPublicKey ||= bytes.includes(ANON_KEY);
+      assert.ok(!bytes.includes(SERVICE_KEY), "Server credential marker found in browser output");
+    }
+    assert.ok(sawPublicKey, "Missing public credential control");
+    console.log("Browser credential boundary and source maps verified", scripts.length, "scripts");
+    Object.assign(childEnv, {
+      NODE_OPTIONS: '--require="' + path.resolve("tests/smoke/network.cjs").replaceAll("\\", "/") + '"',
+      SMOKE_OFFLINE: "1", SMOKE_DIR: cwd, SMOKE_LOCAL: childEnv.NEXT_PUBLIC_APP_URL,
+    });
   }
 
   console.log(`[2/5] Starting isolated loopback Next.js server on 127.0.0.1:${port}...`);
@@ -282,8 +301,13 @@ async function apiRemove(baseUrl, cookieHeader, payload) {
 async function run() {
   console.log(`SEC-05 Staging Integration (${runTag}) against ${APPROVED_STAGING_ORIGIN}`);
   if (process.argv.includes("--local-build-check")) {
-    const { serverProc } = await startLoopbackServer(await getFreePort());
-    await terminateChildProcess(serverProc);
+    const { serverProc, baseUrl } = await startLoopbackServer(await getFreePort());
+    try {
+      const { checkRuntime } = await import("./core-runtime-local.mjs");
+      await checkRuntime(baseUrl, nativeFetch);
+    } finally {
+      await terminateChildProcess(serverProc);
+    }
     console.log("Local build, isolated startup and shutdown passed.");
     process.exit(0);
   }

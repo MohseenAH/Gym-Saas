@@ -64,7 +64,10 @@ export default async function ExpensesPage({ params, searchParams }: ExpensesPag
     supabase.from("gyms").select("created_at").eq("id", gymId).maybeSingle(),
   ]);
 
-  const rawExpenses = expensesRes.data || [];
+  const queryError = expensesRes.error || !Array.isArray(expensesRes.data)
+    ? "Expense records are unavailable. Please try again."
+    : null;
+  const rawExpenses = queryError ? [] : expensesRes.data ?? [];
 
   // Resolve actor names for recorded expenses cleanly
   const creatorIds = Array.from(
@@ -124,7 +127,7 @@ export default async function ExpensesPage({ params, searchParams }: ExpensesPag
         canDelete={canDelete}
         todayStr={todayStr}
         gymCreatedDate={gymCreatedDate}
-        queryError={expensesRes.error?.message || null}
+        queryError={queryError}
       />
     </div>
   );

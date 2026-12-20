@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
+import {
+  APPROVED_STAGING_ORIGIN,
+  APPROVED_STAGING_REF,
+  FORBIDDEN_PROD_REF,
+  assertStagingEnvironment,
+} from "../helpers/staging-env.mjs";
 
-export const APPROVED_STAGING_ORIGIN = "https://qlnixtidydervmkldiyw.supabase.co";
-export const APPROVED_STAGING_REF = "qlnixtidydervmkldiyw";
-export const FORBIDDEN_PROD_REF = "isuuitopdcplbmsbboel";
+export { APPROVED_STAGING_ORIGIN, APPROVED_STAGING_REF, FORBIDDEN_PROD_REF };
 
 export class CleanupError extends Error {
   constructor(message, failures = []) {
@@ -14,69 +18,15 @@ export class CleanupError extends Error {
   }
 }
 
-function decodeJwtPayload(jwt) {
-  if (typeof jwt !== "string") return null;
-  const parts = jwt.split(".");
-  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
-  try {
-    return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * @param {Record<string, string | undefined>} [env]
  */
 export function verifyStagingEnvironment(env = process.env) {
-  const supabaseUrl = env.TEST_SUPABASE_URL;
-  const anonKey = env.TEST_SUPABASE_ANON_KEY;
-  const serviceKey = env.TEST_SUPABASE_SERVICE_ROLE_KEY;
-  const confirm = env.CONFIRM_ISOLATED_TEST_PROJECT;
-
-  if (!supabaseUrl || !anonKey || !serviceKey || confirm !== "YES_ISOLATED_TEST_DB") {
-    throw new Error(
-      "Aborted: Set TEST_SUPABASE_URL, TEST_SUPABASE_ANON_KEY, TEST_SUPABASE_SERVICE_ROLE_KEY, and CONFIRM_ISOLATED_TEST_PROJECT=YES_ISOLATED_TEST_DB."
-    );
-  }
-
-  let parsedOrigin;
-  try {
-    parsedOrigin = new URL(supabaseUrl).origin;
-  } catch {
-    throw new Error("Aborted: TEST_SUPABASE_URL is not a valid URL.");
-  }
-
-  if (supabaseUrl !== parsedOrigin || parsedOrigin.includes(FORBIDDEN_PROD_REF) || parsedOrigin !== APPROVED_STAGING_ORIGIN) {
-    throw new Error(
-      `Aborted: Refusing to run against non-staging origin (${parsedOrigin}). Only ${APPROVED_STAGING_ORIGIN} is permitted.`
-    );
-  }
-
-  const nowSec = Date.now() / 1000;
-  const anonPayload = decodeJwtPayload(anonKey);
-  const servicePayload = decodeJwtPayload(serviceKey);
-
-  if (
-    !anonPayload ||
-    (anonPayload.ref !== APPROVED_STAGING_REF ||
-      anonPayload.role !== "anon" ||
-      (!Number.isFinite(anonPayload.exp) || anonPayload.exp <= nowSec))
-  ) {
-    throw new Error("Aborted: TEST_SUPABASE_ANON_KEY does not match active staging anon JWT.");
-  }
-
-  if (
-    !servicePayload ||
-    (servicePayload.ref !== APPROVED_STAGING_REF ||
-      servicePayload.role !== "service_role" ||
-      (!Number.isFinite(servicePayload.exp) || servicePayload.exp <= nowSec))
-  ) {
-    throw new Error(
-      "Aborted: TEST_SUPABASE_SERVICE_ROLE_KEY does not match active staging service_role JWT."
-    );
-  }
-
+  const { supabaseUrl, parsedOrigin, anonKey, serviceKey } = assertStagingEnvironment({
+    vars: env,
+    stagingFile: null,
+    requireServiceKey: true,
+  });
   return { supabaseUrl, parsedOrigin, anonKey, serviceKey };
 }
 

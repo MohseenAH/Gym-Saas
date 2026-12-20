@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { resolvePostLoginRedirect, isSafeInternalRedirect } from "@/lib/auth/redirect";
+import { getAppBaseUrl } from "@/lib/auth/invitations";
 import { newPasswordSchema, resetPasswordSchema } from "@/lib/auth/password-policy";
 import {
   LAST_GYM_COOKIE,
@@ -13,52 +14,281 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+function isNetworkFailureError(err: unknown): boolean {
+  const errObj =
+    err && typeof err === "object"
+      ? (err as { code?: string; message?: string; name?: string })
+      : {};
+  const code = (errObj.code || "").toLowerCase();
+  const msg = (errObj.message || "").toLowerCase();
+  const name = (errObj.name || "").toLowerCase();
+
+  return (
+    name.includes("fetcherror") ||
+    msg.includes("fetch failed") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("network error") ||
+    msg.includes("enotfound") ||
+    msg.includes("eai_again") ||
+    msg.includes("econnrefused") ||
+    msg.includes("econnreset") ||
+    msg.includes("etimedout") ||
+    msg.includes("timeout") ||
+    code === "enotfound" ||
+    code === "eai_again" ||
+    code === "econnrefused" ||
+    code === "econnreset" ||
+    code === "etimedout"
+  );
+}
+
+function logDevAuthError(context: string, err: unknown) {
+  if (process.env.NODE_ENV !== "development") {
+    return;
+  }
+  const errObj =
+    err && typeof err === "object"
+      ? (err as { code?: string; status?: number; name?: string; message?: string })
+      : {};
+  console.warn(`[auth:${context}]`, {
+    name: errObj.name || undefined,
+    code: errObj.code || undefined,
+    status: typeof errObj.status === "number" ? errObj.status : undefined,
+    message: errObj.message ? errObj.message.slice(0, 160) : undefined,
+  });
+}
+
 const signupSchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters"),
   gymName: z.string().min(2, "Gym name must be at least 2 characters"),
-  email: z.string().email("Valid email required"),
+  email: z.string().trim().email("Valid email required"),
   phone: z.string().min(10, "Phone number must be at least 10 digits"),
   password: newPasswordSchema,
 });
 
-export async function signupOwnerAction(formData: FormData) {
+export type SignupOwnerActionResult =
+  | {
+      success: true;
+      requiresEmailVerification: true;
+      email: string;
+    }
+  | {
+      success: false;
+      errorCode?: "validation" | "rate_limited" | "network" | "service" | "provisioning";
+      error: string;
+    };
+
+export async function signupOwnerAction(
+  formData: FormData
+): Promise<SignupOwnerActionResult | never> {
   const rawData = {
-    fullName: formData.get("fullName") as string,
-    gymName: formData.get("gymName") as string,
-    email: formData.get("email") as string,
-    phone: formData.get("phone") as string,
-    password: formData.get("password") as string,
+    fullName: typeof formData.get("fullName") === "string" ? (formData.get("fullName") as string).trim() : "",
+    gymName: typeof formData.get("gymName") === "string" ? (formData.get("gymName") as string).trim() : "",
+    email: typeof formData.get("email") === "string" ? (formData.get("email") as string).trim() : "",
+    phone: typeof formData.get("phone") === "string" ? (formData.get("phone") as string).trim() : "",
+    password: typeof formData.get("password") === "string" ? (formData.get("password") as string) : "",
   };
 
   const validation = signupSchema.safeParse(rawData);
   if (!validation.success) {
     return {
       success: false,
+      errorCode: "validation",
       error: validation.error.issues[0]?.message || "Invalid input",
     };
   }
 
   const { fullName, gymName, email, phone, password } = validation.data;
   const supabase = await createClient();
+  const emailRedirectTo = `${getAppBaseUrl()}/auth/callback`;
+
+  if (process.env.NODE_ENV !== "production") {
+    console.info("[auth:signup] emailRedirectTo:", emailRedirectTo);
+  }
 
   // One signup attempt. Never probe credentials or bypass email confirmation.
-  const { data, error } = await supabase.auth.signUp({
-    email, password, options: { data: { full_name: fullName, phone } },
-  });
-  if (error || !data.session || !data.user || data.session.user.id !== data.user.id) {
-    return { success: false, error: error?.status === 429
-      ? "Too many attempts. Please try again later."
-      : "Check your email to confirm your account, then sign in to finish setup. If already registered, sign in." };
+  let data: Awaited<ReturnType<typeof supabase.auth.signUp>>["data"] | null = null;
+  let error: Awaited<ReturnType<typeof supabase.auth.signUp>>["error"] = null;
+  try {
+    const res = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        emailRedirectTo,
+        data: {
+          full_name: fullName,
+          gym_name: gymName,
+          phone,
+        },
+      },
+    });
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    logDevAuthError("signup", err);
+    if (isNetworkFailureError(err)) {
+      return {
+        success: false,
+        errorCode: "network",
+        error: "Unable to connect right now. Check your internet connection and try again.",
+      };
+    }
+    return {
+      success: false,
+      errorCode: "service",
+      error: "Authentication service is temporarily unavailable. Please try again in a moment.",
+    };
   }
+
+  if (error) {
+    logDevAuthError("signup", error);
+    const code = (error.code || "").toLowerCase();
+    if (
+      error.status === 429 ||
+      code === "over_email_send_rate_limit" ||
+      code === "over_request_rate_limit"
+    ) {
+      return {
+        success: false,
+        errorCode: "rate_limited",
+        error: "Too many attempts. Please try again later.",
+      };
+    }
+    if (isNetworkFailureError(error)) {
+      return {
+        success: false,
+        errorCode: "network",
+        error: "Unable to connect right now. Check your internet connection and try again.",
+      };
+    }
+    if (typeof error.status === "number" && error.status >= 500) {
+      return {
+        success: false,
+        errorCode: "service",
+        error: "Authentication service is temporarily unavailable. Please try again in a moment.",
+      };
+    }
+    // Non-enumerating pending-verification response for already-registered or ambiguous errors
+    return {
+      success: true,
+      requiresEmailVerification: true,
+      email,
+    };
+  }
+
+  if (!data?.session || !data.user || data.session.user.id !== data.user.id) {
+    return {
+      success: true,
+      requiresEmailVerification: true,
+      email,
+    };
+  }
+
   const { data: workspace, error: provisionError } = await supabase.rpc("onboard_workspace_v1", {
-    p_full_name: fullName, p_phone: phone, p_gym_name: gymName,
-    p_branch_name: "Main Branch", p_code: null,
+    p_full_name: fullName,
+    p_phone: phone,
+    p_gym_name: gymName,
+    p_branch_name: "Main Branch",
+    p_code: null,
   });
   if (provisionError || !workspace?.gym_id || !workspace.account_id || !workspace.branch_id) {
-    console.warn("Owner provisioning failed");
-    return { success: false, error: "Unable to confirm workspace setup. Sign in to resume onboarding." };
+    logDevAuthError("signup_provision", provisionError);
+    return {
+      success: false,
+      errorCode: "provisioning",
+      error: "Unable to confirm gym setup. Sign in to resume onboarding.",
+    };
   }
   redirect(`/app/${workspace.gym_id}/dashboard`);
+}
+
+const resendEmailSchema = z.string().trim().email("Enter a valid email address.");
+
+export type ResendVerificationActionResult =
+  | { success: true; message: string }
+  | {
+      success: false;
+      errorCode: "validation" | "rate_limited" | "network" | "service";
+      error: string;
+    };
+
+export async function resendVerificationEmailAction(
+  email: string
+): Promise<ResendVerificationActionResult> {
+  const parsed = resendEmailSchema.safeParse(email);
+  if (!parsed.success) {
+    return {
+      success: false,
+      errorCode: "validation",
+      error: parsed.error.issues[0]?.message || "Enter a valid email address.",
+    };
+  }
+
+  const supabase = await createClient();
+  const emailRedirectTo = `${getAppBaseUrl()}/auth/callback`;
+
+  try {
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: parsed.data,
+      options: { emailRedirectTo },
+    });
+
+    if (error) {
+      logDevAuthError("resend_verification", error);
+      const code = (error.code || "").toLowerCase();
+      const msg = (error.message || "").toLowerCase();
+      if (
+        error.status === 429 ||
+        code === "over_email_send_rate_limit" ||
+        code === "over_request_rate_limit" ||
+        msg.includes("rate limit") ||
+        msg.includes("too many") ||
+        msg.includes("security purposes")
+      ) {
+        return {
+          success: false,
+          errorCode: "rate_limited",
+          error: "Too many requests. Please wait a few minutes and try again.",
+        };
+      }
+      if (isNetworkFailureError(error)) {
+        return {
+          success: false,
+          errorCode: "network",
+          error: "Unable to connect right now. Check your internet connection and try again.",
+        };
+      }
+      if (typeof error.status === "number" && error.status >= 500) {
+        return {
+          success: false,
+          errorCode: "service",
+          error: "Authentication service is temporarily unavailable. Please try again in a moment.",
+        };
+      }
+    }
+  } catch (err) {
+    logDevAuthError("resend_verification", err);
+    if (isNetworkFailureError(err)) {
+      return {
+        success: false,
+        errorCode: "network",
+        error: "Unable to connect right now. Check your internet connection and try again.",
+      };
+    }
+    return {
+      success: false,
+      errorCode: "service",
+      error: "Authentication service is temporarily unavailable. Please try again in a moment.",
+    };
+  }
+
+  return {
+    success: true,
+    message:
+      "If an unverified account exists for this email, we have sent a verification link.",
+  };
 }
 
 const loginSchema = z.object({
@@ -72,6 +302,7 @@ export type LoginErrorCode =
   | "unverified"
   | "suspended"
   | "rate_limited"
+  | "service"
   | "network"
   | "unexpected";
 
@@ -82,6 +313,7 @@ export interface LoginActionResult {
 }
 
 function mapSignInError(err: unknown): LoginActionResult {
+  logDevAuthError("login", err);
   const errObj =
     err && typeof err === "object"
       ? (err as { code?: string; message?: string; status?: number })
@@ -121,7 +353,7 @@ function mapSignInError(err: unknown): LoginActionResult {
     return {
       success: false,
       errorCode: "invalid",
-      error: "Incorrect email or password.",
+      error: "Invalid email or password.",
     };
   }
 
@@ -138,13 +370,16 @@ function mapSignInError(err: unknown): LoginActionResult {
     };
   }
 
-  if (
-    msg.includes("fetch") ||
-    msg.includes("network") ||
-    msg.includes("timeout") ||
-    msg.includes("econn") ||
-    (typeof errObj.status === "number" && errObj.status >= 500)
-  ) {
+  if (typeof errObj.status === "number" && errObj.status >= 500) {
+    return {
+      success: false,
+      errorCode: "service",
+      error:
+        "Authentication service is temporarily unavailable. Please try again in a moment.",
+    };
+  }
+
+  if (isNetworkFailureError(err)) {
     return {
       success: false,
       errorCode: "network",
@@ -367,7 +602,18 @@ export async function updateRecoveredPasswordAction(input: {
       };
     }
 
-    if (msg.includes("fetch") || msg.includes("network") || msg.includes("timeout")) {
+    logDevAuthError("update_password", updateError);
+
+    if (typeof updateError.status === "number" && updateError.status >= 500) {
+      return {
+        success: false,
+        stage: "update",
+        error:
+          "Authentication service is temporarily unavailable. Please try again in a moment.",
+      };
+    }
+
+    if (isNetworkFailureError(updateError)) {
       return {
         success: false,
         stage: "update",

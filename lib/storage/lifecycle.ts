@@ -354,7 +354,7 @@ async function persistAttachmentWithCas(params: {
         ok: false,
         conflict: error.code === "23505",
         unauthorized: error.code === "42501",
-        error: error.message,
+        error: error.code === "23505" ? "Image reference changed. Refresh and try again." : "Image reference could not be saved.",
       };
     }
     const ok = Boolean(data && typeof data === "object" && (data as { success?: boolean }).success);
@@ -372,7 +372,7 @@ async function persistAttachmentWithCas(params: {
         ok: false,
         conflict: error.code === "23505",
         unauthorized: error.code === "42501",
-        error: error.message,
+        error: error.code === "23505" ? "Image reference changed. Refresh and try again." : "Image reference could not be saved.",
       };
     }
     const ok = Boolean(data && typeof data === "object" && (data as { success?: boolean }).success);
@@ -391,7 +391,7 @@ async function persistAttachmentWithCas(params: {
         ok: false,
         conflict: error.code === "23505",
         unauthorized: error.code === "42501",
-        error: error.message,
+        error: error.code === "23505" ? "Image reference changed. Refresh and try again." : "Image reference could not be saved.",
       };
     }
     const ok = Boolean(data && typeof data === "object" && (data as { success?: boolean }).success);
@@ -408,7 +408,7 @@ async function persistAttachmentWithCas(params: {
       ok: false,
       conflict: error.code === "23505",
       unauthorized: error.code === "42501",
-      error: error.message,
+      error: error.code === "23505" ? "Image reference changed. Refresh and try again." : "Image reference could not be saved.",
     };
   }
   const ok = Boolean(data && typeof data === "object" && (data as { success?: boolean }).success);
@@ -466,7 +466,7 @@ export async function uploadAndAttachImage(params: {
     if (uploadError) {
       return {
         success: false,
-        error: `Storage upload failed: ${uploadError.message}`,
+        error: "Storage upload failed.",
         statusCode: 502,
       };
     }
@@ -484,7 +484,7 @@ export async function uploadAndAttachImage(params: {
         entityId: params.entityId,
         mode: "write",
       });
-    } catch (authErr) {
+    } catch {
       await safeDeleteObject({
         bucket: target.bucket,
         objectPath,
@@ -496,7 +496,7 @@ export async function uploadAndAttachImage(params: {
       });
       return {
         success: false,
-        error: authErr instanceof Error ? authErr.message : "Authorization revoked.",
+        error: "Authorization revoked.",
         statusCode: 403,
       };
     }
@@ -573,7 +573,7 @@ export async function uploadAndAttachImage(params: {
     }
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Unexpected storage upload error.",
+      error: "Unexpected storage upload error.",
       statusCode: 500,
     };
   }
@@ -646,7 +646,7 @@ export async function removeNonFinancialImage(params: {
     }
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Failed to remove image.",
+      error: "Failed to remove image.",
       statusCode: 500,
     };
   }

@@ -58,7 +58,7 @@ function fixture() {
         in(key, values) {
           const matches = r => values.includes(r[key]);
           const rows = tables[table] ?? [];
-          if (!mutation) return { data: rows.filter(matches) };
+          if (!mutation) return { data: rows.filter(matches), count: rows.filter(matches).length + Number(admin.fail === "truncated") };
           writes.push(table);
           if (admin.fail === table) return { error: { message: "failed" } };
           tables[table] = rows.filter(r => !matches(r));
@@ -87,6 +87,18 @@ test("refuses cross-run relationships before the first write", async () => {
   tables.gyms[0].name = run;
   tables.gym_users[0].user_id = "other";
   await assert.rejects(recoverFinalB(admin, run, approved), /Non-fixture/);
+  assert.deepEqual(writes, []);
+});
+
+test("refuses truncated inventories and foreign member links before cleanup", async () => {
+  const { admin, tables, user, writes } = fixture();
+  admin.fail = "truncated";
+  await assert.rejects(recoverFinalB(admin, run, approved), /Incomplete inventory/);
+  admin.fail = "";
+  tables.members = [{ gym_id: "gym", user_id: "other" }];
+  await assert.rejects(recoverFinalB(admin, run, approved), /Non-fixture linked member/);
+  tables.members = [{ gym_id: "other", user_id: user.id }];
+  await assert.rejects(recoverFinalB(admin, run, approved), /Foreign member workspace/);
   assert.deepEqual(writes, []);
 });
 

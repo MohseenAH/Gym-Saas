@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test as base, expect, type Page } from "@playwright/test";
-import { cleanupRun, stagingAdmin } from "./cleanup.mjs";
+import { cleanupRun, recoverSmokeRun, stagingAdmin } from "./cleanup.mjs";
 import { failureLog, faultFile, local, staging } from "./environment.mjs";
 
 export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -9,7 +9,17 @@ export const shift = (date: string, days: number) =>
   new Date(Date.parse(date + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
 export const phone = () => "98" + randomInt(10000000, 100000000);
 export type User = { id: string; email: string; password: string };
-export type Gym = { id: string; branch: string; other: string; owner: User; name: string };
+export type GymOptions = { branches?: 1 | 2; branchName?: string };
+export type Gym = {
+  id: string;
+  branch: string;
+  other: string | null;
+  owner: User;
+  name: string;
+  branchCount: 1 | 2;
+};
+export type TwoBranchGym = Gym & { other: string; branchCount: 2 };
+export type SingleBranchGym = Gym & { other: null; branchCount: 1 };
 
 function checked<T>(result: { data: T; error: { code?: string } | null }, label: string): NonNullable<T> {
   if (result.error || result.data == null) throw Error(label + " failed (" + (result.error?.code || "missing data") + ")");
@@ -55,16 +65,36 @@ export class Run {
     return { id: user.id, email, password };
   }
 
-  async gym(label: "owner" | "foreign" = "owner"): Promise<Gym> {
+  async gym(label?: "owner" | "foreign"): Promise<TwoBranchGym>;
+  async gym(
+    label: "owner" | "foreign",
+    options: { branches: 1; branchName?: string }
+  ): Promise<SingleBranchGym>;
+  async gym(
+    label: "owner" | "foreign",
+    options: { branches?: 2; branchName?: string }
+  ): Promise<TwoBranchGym>;
+  async gym(
+    label: "owner" | "foreign" = "owner",
+    options: GymOptions = {}
+  ): Promise<Gym> {
+    const branchCount = options.branches ?? 2;
+    if (branchCount !== 1 && branchCount !== 2) {
+      throw Error("Unsupported fixture branch count: " + String(branchCount));
+    }
     const owner = await this.user(label);
     await this.insert("profiles", { id: owner.id, full_name: "Smoke Owner" });
     const account = await this.insert("accounts", { owner_id: owner.id, subscription_tier: "starter" });
     const name = "Smoke " + label + " " + this.tag;
     const id = await this.insert("gyms", { account_id: account, name });
-    const branch = await this.insert("branches", { gym_id: id, name: "Smoke Central" });
-    const other = await this.insert("branches", { gym_id: id, name: "Smoke West" });
+    const branch = await this.insert("branches", {
+      gym_id: id,
+      name: options.branchName || "Smoke Central",
+    });
+    const other =
+      branchCount === 2 ? await this.insert("branches", { gym_id: id, name: "Smoke West" }) : null;
     await this.insert("gym_users", { gym_id: id, user_id: owner.id, role: "owner", status: "active" });
-    return { id, branch, other, owner, name };
+    return { id, branch, other, owner, name, branchCount };
   }
 
   async employee(g: Gym, role: "manager" | "partner" | "trainer" | "staff", scope: "assigned" | "unassigned" | "suspended" = "assigned") {
@@ -97,8 +127,15 @@ export class Run {
     return { member, membership, start, end };
   }
 
-  cleanup() {
-    return cleanupRun(this.db, this.tag, this.owners, this.users);
+  async cleanup(checkInventory = false) {
+    if (checkInventory) await recoverSmokeRun(this.db, this.tag);
+    await cleanupRun(this.db, this.tag, this.owners, this.users);
+    if (checkInventory) {
+      expect(await recoverSmokeRun(this.db, this.tag)).toMatchObject({
+        users: 0, owners: 0, accounts: 0, gyms: 0, branches: 0, gymUsers: 0, members: 0, profiles: 0,
+      });
+      console.log("Owner cleanup verified", this.tag);
+    }
   }
 }
 
@@ -125,9 +162,23 @@ export const test = base.extend<{ run: Run; evidence: void }>({
     if (baseURL !== local || process.env.GYMAPRA_SMOKE_APPROVED !== "YES_STAGING_SMOKE")
       throw Error("Owner-approved staging run required");
     const errors: string[] = [];
+    const ownerAcceptance = info.title.startsWith("OWN-");
     const offset = readFileSync(failureLog, "utf8").length;
-    await context.route("**/*", route => {
-      const url = new URL(route.request().url());
+    await context.route("**/*", async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      // Next dev streams Flight tails that Chromium cancels on refresh/navigation.
+      // Read the real action once in full. Never replay a POST or follow a redirect.
+      if (ownerAcceptance && url.origin === local && request.method() === "POST" && request.headers()["next-action"]) {
+        try {
+          const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 75_000 });
+          await route.fulfill({ response });
+        } catch {
+          errors.push("local server action transfer failed");
+          await route.abort();
+        }
+        return;
+      }
       if (url.origin === local || (url.origin === staging && !/^\/auth\/v1\/(signup|recover|otp|invite)/.test(url.pathname)))
         return route.continue();
       errors.push("disallowed browser origin or delivery request");
@@ -141,14 +192,22 @@ export const test = base.extend<{ run: Run; evidence: void }>({
         errors.push("unexpected browser response " + response.status());
     });
     page.on("requestfailed", req => {
-      if (req.failure()?.errorText !== "net::ERR_ABORTED" || req.method() === "POST") errors.push("browser request failed");
+      const failure = req.failure()?.errorText ?? "";
+      if (failure === "net::ERR_ABORTED" && req.method() !== "POST") return;
+      const url = new URL(req.url());
+      const origin = url.origin === local ? "loopback" : url.origin === staging ? "staging" : "external";
+      const path = url.pathname.split("/").slice(1, 5)
+        .map(part => /^[a-z_-]{1,24}$/.test(part) ? part : "*").join("/");
+      const code = failure.match(/^net::ERR_[A-Z_]+/)?.[0] ?? "unknown";
+      errors.push(`browser request failed ${req.method()} ${req.resourceType()} ${origin}/${path} ${code}`);
     });
     await verify(page);
     const run = new Run();
+    if (ownerAcceptance) console.log("Owner fixture marker", run.tag);
     try { await runTest(run); }
     finally {
       try { writeFileSync(faultFile, ""); }
-      finally { await run.cleanup(); }
+      finally { await run.cleanup(ownerAcceptance); }
       const events = readFileSync(failureLog, "utf8").slice(offset).split("\n").filter(Boolean);
       expect([...errors, ...events.filter(e => e !== "intentional read outage" || !info.title.startsWith("SMK-10b "))], "browser/server faults").toEqual([]);
     }

@@ -88,6 +88,171 @@ function message(error) {
   return error instanceof CleanupError ? error.message : sanitized(error);
 }
 
+const SMOKE_DEPENDENT_TABLES = [
+  "branches",
+  "gym_users",
+  "members",
+  "memberships",
+  "payments",
+  "attendance",
+  "expenses",
+  "invitations",
+];
+
+export const SMOKE_RUN_TAG_RE = /^[a-f0-9]{8}-[a-f0-9]{3}$/;
+
+export function validateSmokeRunTag(tag) {
+  if (typeof tag !== "string" || !SMOKE_RUN_TAG_RE.test(tag)) {
+    throw new CleanupError("Invalid or malformed smoke run identifier (expected <8hex>-<3hex>).");
+  }
+  return tag;
+}
+
+async function selectFields(db, table, match, fields = "id") {
+  return request("read public." + table, () => db.from(table).select(fields).match(scope(match)));
+}
+
+async function discoverSmokeUsers(db, tag) {
+  validateSmokeRunTag(tag);
+  const matched = [];
+  const seenPages = new Set();
+  for (let page = 1; ; page++) {
+    const batch = await request("list auth.users", () =>
+      db.auth.admin.listUsers({ page, perPage: 100 })
+    );
+    const users = batch?.users || [];
+    if (!users.length) break;
+    const firstId = users[0]?.id;
+    if (!firstId || seenPages.has(firstId)) {
+      throw new CleanupError("list auth.users - repeated page during run discovery");
+    }
+    seenPages.add(firstId);
+    for (const user of users) {
+      if (user?.app_metadata?.smoke_run !== tag) continue;
+      if (!uuid.test(user.id || "") || !user.email?.endsWith("-" + tag + "@gymapra-test.local")) {
+        throw new CleanupError("verify auth.users - unexpected fixture identity or email for " + tag);
+      }
+      matched.push(user);
+    }
+  }
+  return matched;
+}
+
+export async function recoverSmokeRun(db, tag, { apply = false } = {}) {
+  validateSmokeRunTag(tag);
+  const users = await discoverSmokeUsers(db, tag);
+  const userIds = new Set(users.map((u) => u.id));
+  for (const user of users) {
+    await identity(db, user.id, tag);
+  }
+
+  const accounts = [];
+  const ownerIds = new Set();
+  for (const user of users) {
+    const ownedAccounts = await rows(db, "accounts", { owner_id: user.id });
+    for (const acc of ownedAccounts) {
+      accounts.push(acc);
+      ownerIds.add(user.id);
+    }
+  }
+
+  const gyms = [];
+  const gymIds = new Set();
+  for (const acc of accounts) {
+    const ownedGyms = await rows(db, "gyms", { account_id: acc.id });
+    for (const gym of ownedGyms) {
+      gyms.push(gym);
+      gymIds.add(gym.id);
+    }
+  }
+
+  // Verify no foreign staff/members live in run gyms, and no tagged users belong to foreign gyms.
+  let branchCount = 0;
+  let staffCount = 0;
+  let memberCount = 0;
+  for (const gym of gyms) {
+    const branches = await rows(db, "branches", { gym_id: gym.id });
+    branchCount += branches.length;
+    const staff = await selectFields(db, "gym_users", { gym_id: gym.id }, "id,user_id");
+    staffCount += staff.length;
+    if (staff.some((s) => !userIds.has(s.user_id))) {
+      throw new CleanupError("Refusing recovery: non-fixture staff found in workspace " + gym.id);
+    }
+    const members = await selectFields(db, "members", { gym_id: gym.id }, "id,user_id");
+    memberCount += members.length;
+    if (members.some((m) => m.user_id && !userIds.has(m.user_id))) {
+      throw new CleanupError("Refusing recovery: non-fixture linked member in workspace " + gym.id);
+    }
+  }
+
+  let profileCount = 0;
+  for (const uid of userIds) {
+    const staffAssignments = await selectFields(db, "gym_users", { user_id: uid }, "id,gym_id");
+    if (staffAssignments.some((s) => !gymIds.has(s.gym_id))) {
+      throw new CleanupError("Refusing recovery: fixture user belongs to unrelated workspace");
+    }
+    const memberLinks = await selectFields(db, "members", { user_id: uid }, "id,gym_id");
+    if (memberLinks.some((m) => !gymIds.has(m.gym_id))) {
+      throw new CleanupError("Refusing recovery: fixture member linked to unrelated workspace");
+    }
+    profileCount += (await rows(db, "profiles", { id: uid })).length;
+  }
+
+  // Guard against orphaned run-named gyms when Auth metadata is missing.
+  const runNames = ["Smoke owner", "Smoke foreign", "Smoke Gym", "Owner Single", "Updated Single"]
+    .map(prefix => `${prefix} ${tag}`);
+  for (const candidateName of runNames) {
+    const matchingGyms = await request("read public.gyms", () =>
+      db.from("gyms").select("id,account_id").match({ name: candidateName })
+    );
+    for (const g of matchingGyms) {
+      if (!gymIds.has(g.id)) {
+        throw new CleanupError("verify public.gyms - unverified orphan workspace for " + tag);
+      }
+    }
+  }
+
+  const summary = {
+    runTag: tag,
+    applied: false,
+    users: users.length,
+    owners: ownerIds.size,
+    accounts: accounts.length,
+    gyms: gyms.length,
+    branches: branchCount,
+    gymUsers: staffCount,
+    members: memberCount,
+    profiles: profileCount,
+  };
+
+  if (!apply) {
+    return summary;
+  }
+
+  if (users.length > 0 || accounts.length > 0 || gyms.length > 0) {
+    await cleanupRun(db, tag, Array.from(ownerIds), Array.from(userIds));
+  }
+
+  const remainingUsers = await discoverSmokeUsers(db, tag);
+  if (remainingUsers.length > 0) {
+    throw new CleanupError("verify auth.users - residual fixture users remain for " + tag);
+  }
+  for (const uid of userIds) {
+    await absent(db, "accounts", { owner_id: uid });
+    await absent(db, "profiles", { id: uid });
+  }
+  for (const candidateName of runNames) {
+    const lingering = await request("verify empty public.gyms", () =>
+      db.from("gyms").select("id").match({ name: candidateName })
+    );
+    if (lingering.length > 0) {
+      throw new CleanupError("verify empty public.gyms - residual workspace remains for " + tag);
+    }
+  }
+
+  return { ...summary, applied: true, verifiedEmpty: true };
+}
+
 export async function cleanupRun(db, tag, owners, users) {
   const failures = [];
   async function attempt(id, operation) {
@@ -107,7 +272,7 @@ export async function cleanupRun(db, tag, owners, users) {
           const staff = await rows(db, "gym_users", byGym);
           await remove(db, "gyms", { id: gym.id, account_id: account.id });
           // Verification errors fail the run but must not strand the now-empty account.
-          for (const table of ["branches", "gym_users", "members", "memberships", "payments", "attendance", "expenses", "invitations"])
+          for (const table of SMOKE_DEPENDENT_TABLES)
             await attempt(gym.id, () => absent(db, table, byGym));
           for (const b of branches) await attempt(b.id, () => absent(db, "membership_plans", { branch_id: b.id }));
           for (const s of staff) await attempt(s.id, () => absent(db, "user_branch_access", { gym_user_id: s.id }));

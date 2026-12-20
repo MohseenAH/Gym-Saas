@@ -186,14 +186,14 @@ function PlanFormBody(props: PlanFormModalProps) {
             branchId: parsed.data.branchId,
             isActive: parsed.data.isActive,
           });
-        } catch (cbErr) {
-          console.error("Post-save UI update warning:", cbErr);
+        } catch {
+          console.warn("Post-save UI update warning");
         }
         setTimeout(() => {
           startTransition(() => router.refresh());
         }, 200);
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to create membership plan");
+      } catch {
+        setError("Failed to create membership plan");
         setLoading(false);
       }
       return;
@@ -234,14 +234,14 @@ function PlanFormBody(props: PlanFormModalProps) {
           durationDays: parsed.data.durationDays,
           isActive: Boolean(parsed.data.isActive),
         });
-      } catch (cbErr) {
-        console.error("Post-update UI update warning:", cbErr);
+      } catch {
+        console.warn("Post-update UI update warning");
       }
       setTimeout(() => {
         startTransition(() => router.refresh());
       }, 200);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to update membership plan");
+    } catch {
+      setError("Failed to update membership plan");
       setLoading(false);
     }
   }

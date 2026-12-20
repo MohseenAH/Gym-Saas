@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 
 const SCREENSHOT_DIR =
   "C:/Users/Arc/.gemini/antigravity/brain/eafc90cf-554a-4290-bd47-a2f4bd235824/scratch/batch-01b-screenshots";

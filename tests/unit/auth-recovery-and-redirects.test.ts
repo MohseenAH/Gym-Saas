@@ -331,6 +331,8 @@ describe("Authentication Reliability & Password Recovery Suite (Batch 01)", () =
       const markerCookie = res.cookies.get(RECOVERY_CONTEXT_COOKIE);
       expect(markerCookie?.value).toContain('"via":"verify_otp"');
       expect(markerCookie?.httpOnly).toBe(true);
+      expect(markerCookie?.secure).toBe(true);
+      expect(markerCookie?.sameSite).toBe("lax");
     });
 
     it("handles missing PKCE code verifier gracefully by redirecting to /reset-password?recovery=pkce_mismatch", async () => {

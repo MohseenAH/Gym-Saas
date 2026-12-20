@@ -116,6 +116,40 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   const members = membersRes.data || [];
   const allPayments = hasLedgerError ? [] : paymentsRes.data ?? [];
 
+  const missingHistoricalMemberIds = Array.from(
+    new Set(
+      allPayments
+        .filter((p) => !p.members && p.member_id)
+        .map((p) => p.member_id)
+    )
+  );
+
+  interface HistoricalMemberRef {
+    member_id: string;
+    member_label: string;
+    reference_code: string;
+    is_transferred: boolean;
+  }
+
+  const historicalMemberRefMap = new Map<string, HistoricalMemberRef>();
+  if (
+    canViewLedger &&
+    !hasLedgerError &&
+    missingHistoricalMemberIds.length > 0 &&
+    typeof supabase.rpc === "function"
+  ) {
+    const { data: refsData } = await supabase.rpc(
+      "get_historical_financial_member_refs_v1",
+      {
+        p_gym_id: gymId,
+        p_member_ids: missingHistoricalMemberIds,
+      }
+    );
+    for (const ref of (refsData || []) as HistoricalMemberRef[]) {
+      historicalMemberRefMap.set(ref.member_id, ref);
+    }
+  }
+
   const rawAvatarPaths = [
     ...members.map((m) => m.avatar_url),
     ...allPayments.map((p) => {
@@ -216,11 +250,13 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
           })
         : null;
 
+    const historicalRef = !member ? historicalMemberRefMap.get(p.member_id) : undefined;
+
     return {
       id: p.id,
       memberId: p.member_id,
-      memberName: member?.full_name || "Unknown Member",
-      memberPhone: member?.phone || "",
+      memberName: member?.full_name || historicalRef?.member_label || "Unknown Member",
+      memberPhone: member?.phone || historicalRef?.reference_code || "",
       memberEmail: member?.email || null,
       memberAvatarUrl:
         (member?.avatar_url ? avatarSignedMap.get(member.avatar_url) : undefined) || null,
@@ -230,7 +266,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       membershipStartDate: membership?.start_date || null,
       membershipEndDate: membership?.end_date || null,
       outstandingDues:
-        derivedFinancials && derivedFinancials.currentDue !== null
+        member && derivedFinancials && derivedFinancials.currentDue !== null
           ? derivedFinancials.currentDue
           : undefined,
       amount: Number(p.amount),

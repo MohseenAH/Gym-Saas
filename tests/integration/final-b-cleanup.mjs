@@ -33,6 +33,10 @@ async function discover(admin, run) {
 
 // Both automated teardown and recovery rediscover committed fixtures even after
 // a lost createUser response. Never use an email prefix as deletion authority.
+/** @param {import("@supabase/supabase-js").SupabaseClient} admin
+ * @param {string} run
+ * @param {{apply?: boolean, approval?: string, expectedUsers?: string[]}} [options]
+ */
 export async function recoverFinalB(admin, run, { apply = false, approval = "", expectedUsers = [] } = {}) {
   requireState(marker.test(run), "Invalid FINAL-B marker");
   requireState(!apply || approval === run, "Cleanup requires approval for this exact run");
@@ -48,8 +52,9 @@ export async function recoverFinalB(admin, run, { apply = false, approval = "", 
 
   async function list(table, key, ids, fields = key) {
     if (!ids.length) return [];
-    const values = await checked(admin.from(table).select(fields).in(key, ids), "read " + table);
-    requireState(Array.isArray(values), "Incomplete inventory for " + table);
+    const result = await admin.from(table).select(fields, { count: "exact" }).in(key, ids);
+    const values = await checked(result, "read " + table);
+    requireState(Array.isArray(values) && result.count === values.length, "Incomplete inventory for " + table);
     return values;
   }
   const accounts = await list("accounts", "owner_id", users, "id,owner_id");
@@ -63,6 +68,10 @@ export async function recoverFinalB(admin, run, { apply = false, approval = "", 
   requireState(staff.every(u => users.includes(u.user_id)), "Non-fixture staff in workspace");
   const assignments = await list("gym_users", "user_id", users, "gym_id");
   requireState(assignments.every(u => gymIds.includes(u.gym_id)), "Foreign workspace assignment");
+  const members = await list("members", "gym_id", gymIds, "user_id");
+  requireState(members.every(m => m.user_id == null || users.includes(m.user_id)), "Non-fixture linked member");
+  const links = await list("members", "user_id", users, "gym_id");
+  requireState(links.every(m => gymIds.includes(m.gym_id)), "Foreign member workspace");
   const branches = await list("branches", "gym_id", gymIds, "id");
   const grants = await list("pilot_grants", "recipient_id", users, "account_id");
   requireState(grants.every(g => !g.account_id || accountIds.includes(g.account_id)), "Foreign pilot grant");
@@ -78,6 +87,7 @@ export async function recoverFinalB(admin, run, { apply = false, approval = "", 
     ["subscription_events", "account_id", accountIds], ["account_limits", "account_id", accountIds],
     ["pilot_grants", "account_id", accountIds], ["invitations", "gym_id", gymIds],
     ["gym_users", "gym_id", gymIds], ["branches", "gym_id", gymIds], ["members", "gym_id", gymIds],
+    ...["memberships","payments","attendance","follow_up_states","follow_up_activities"].map(table => [table,"gym_id",gymIds]),
     ["user_branch_access", "gym_user_id", staff.map(u => u.id)],
     ["membership_plans", "branch_id", branches.map(b => b.id)],
   ];

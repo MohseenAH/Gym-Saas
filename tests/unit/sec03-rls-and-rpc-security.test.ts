@@ -159,7 +159,7 @@ describe("SEC-03.2 & SEC-04 application compatibility callers", () => {
     });
 
     const result = await memberSelfCheckInAction({ gymId });
-    expect(result).toEqual({ success: false, error: "missing" });
+    expect(result).toEqual({ success: false, error: "Unable to confirm self check-in." });
     expect(mockFrom).not.toHaveBeenCalled();
   });
 

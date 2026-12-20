@@ -29,21 +29,38 @@ export default async function MemberPortalLayout({
 
   const supabase = await createClient();
 
-  // Verify member profile in this gym
-  const { data: member, error } = await supabase
+  // Verify active member profile first; fall back to status-checked receipt-only portal for inactive members
+  const { data: activeMember } = await supabase
     .from("members")
     .select("id, full_name, branch_id, branches!inner(gym_id, gyms(name))")
     .eq("user_id", user.id)
     .eq("branches.gym_id", gymId)
     .eq("status", "active")
-    .single();
+    .maybeSingle();
 
-  if (error || !member) {
-    redirect("/select-workspace");
+  let isReceiptOnlyInactive = false;
+  let gymName = "Member Portal";
+
+  if (activeMember) {
+    const branchData = activeMember.branches as unknown as BranchRelation | null;
+    gymName = branchData?.gyms?.name || "Member Portal";
+  } else {
+    const workspacesRes =
+      typeof supabase.rpc === "function"
+        ? await supabase.rpc("get_member_receipt_workspaces_v1")
+        : { data: [], error: null };
+    const matched = ((workspacesRes.data || []) as Array<{
+      gym_id: string;
+      gym_name: string;
+      member_status: string;
+    }>).find((w) => w.gym_id === gymId && w.member_status === "inactive");
+
+    if (!matched) {
+      redirect("/select-workspace");
+    }
+    isReceiptOnlyInactive = true;
+    gymName = matched.gym_name || "Member Portal";
   }
-
-  const branchData = member.branches as unknown as BranchRelation | null;
-  const gymName = branchData?.gyms?.name || "Member Portal";
 
   return (
     <div className="relative min-h-screen bg-canvas text-foreground flex flex-col justify-between">
@@ -58,37 +75,43 @@ export default async function MemberPortalLayout({
               {gymName}
             </div>
             <div className="text-[10px] text-primary font-bold uppercase tracking-wider">
-              Member Portal
+              {isReceiptOnlyInactive ? "Historical Receipts" : "Member Portal"}
             </div>
           </div>
         </div>
 
         {/* Desktop Nav Links */}
         <div className="hidden md:flex items-center gap-6">
-          <Link
-            href={`/portal/${gymId}/dashboard`}
-            className="text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
-          >
-            Home
-          </Link>
-          <Link
-            href={`/portal/${gymId}/attendance`}
-            className="text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
-          >
-            Attendance
-          </Link>
+          {!isReceiptOnlyInactive && (
+            <>
+              <Link
+                href={`/portal/${gymId}/dashboard`}
+                className="text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
+              >
+                Home
+              </Link>
+              <Link
+                href={`/portal/${gymId}/attendance`}
+                className="text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
+              >
+                Attendance
+              </Link>
+            </>
+          )}
           <Link
             href={`/portal/${gymId}/payments`}
             className="text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
           >
-            Payments & Dues
+            {isReceiptOnlyInactive ? "Payment Receipts" : "Payments & Dues"}
           </Link>
-          <Link
-            href={`/portal/${gymId}/notices`}
-            className="text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
-          >
-            Notices
-          </Link>
+          {!isReceiptOnlyInactive && (
+            <Link
+              href={`/portal/${gymId}/notices`}
+              className="text-xs font-bold text-muted-foreground hover:text-primary transition-colors"
+            >
+              Notices
+            </Link>
+          )}
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
@@ -120,34 +143,40 @@ export default async function MemberPortalLayout({
 
       {/* Mobile Bottom Navigation */}
       <nav className="sm:hidden fixed bottom-0 left-0 right-0 h-16 bg-mobile-nav border-t border-border flex items-center justify-around z-40 px-2 transition-colors">
-        <Link
-          href={`/portal/${gymId}/dashboard`}
-          className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"
-        >
-          <Home className="w-5 h-5" />
-          <span>Home</span>
-        </Link>
-        <Link
-          href={`/portal/${gymId}/attendance`}
-          className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"
-        >
-          <CalendarCheck className="w-5 h-5" />
-          <span>Check-in</span>
-        </Link>
+        {!isReceiptOnlyInactive && (
+          <>
+            <Link
+              href={`/portal/${gymId}/dashboard`}
+              className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"
+            >
+              <Home className="w-5 h-5" />
+              <span>Home</span>
+            </Link>
+            <Link
+              href={`/portal/${gymId}/attendance`}
+              className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"
+            >
+              <CalendarCheck className="w-5 h-5" />
+              <span>Check-in</span>
+            </Link>
+          </>
+        )}
         <Link
           href={`/portal/${gymId}/payments`}
           className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"
         >
           <CreditCard className="w-5 h-5" />
-          <span>Payments</span>
+          <span>{isReceiptOnlyInactive ? "Receipts" : "Payments"}</span>
         </Link>
-        <Link
-          href={`/portal/${gymId}/notices`}
-          className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"
-        >
-          <Bell className="w-5 h-5" />
-          <span>Notices</span>
-        </Link>
+        {!isReceiptOnlyInactive && (
+          <Link
+            href={`/portal/${gymId}/notices`}
+            className="flex flex-col items-center gap-1 text-muted-foreground hover:text-primary active:text-primary text-[11px] font-bold transition-colors"
+          >
+            <Bell className="w-5 h-5" />
+            <span>Notices</span>
+          </Link>
+        )}
       </nav>
     </div>
   );

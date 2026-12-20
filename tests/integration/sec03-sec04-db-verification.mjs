@@ -14,27 +14,34 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import {
+  assertStagingEnvironment,
+  createStagingOriginPinnedFetch,
+} from "../helpers/staging-env.mjs";
 
-const SUPABASE_URL = process.env.TEST_SUPABASE_URL;
-const ANON_KEY = process.env.TEST_SUPABASE_ANON_KEY;
-const SERVICE_KEY = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
-const ISOLATED_CONFIRM = process.env.CONFIRM_ISOLATED_TEST_PROJECT;
-
-if (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY || ISOLATED_CONFIRM !== "YES_ISOLATED_TEST_DB") {
-  console.error(
-    "Aborted: Set TEST_SUPABASE_URL, TEST_SUPABASE_ANON_KEY, TEST_SUPABASE_SERVICE_ROLE_KEY, and CONFIRM_ISOLATED_TEST_PROJECT=YES_ISOLATED_TEST_DB."
-  );
+let SUPABASE_URL;
+let ANON_KEY;
+let SERVICE_KEY;
+try {
+  const verified = assertStagingEnvironment({
+    vars: process.env,
+    stagingFile: null,
+    requireServiceKey: true,
+    approvalEnv: "GYMAPRA_SEC03_04_APPROVED",
+    allowedApprovalValues: ["YES_STAGING_SEC03_04", "YES_STAGING_HOSTED_TESTS"],
+  });
+  SUPABASE_URL = verified.supabaseUrl;
+  ANON_KEY = verified.anonKey;
+  SERVICE_KEY = verified.serviceKey;
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
   process.exit(2);
 }
 
-// Restrict this harness to the explicitly approved GymApra staging project.
-if (new URL(SUPABASE_URL).origin !== "https://qlnixtidydervmkldiyw.supabase.co") {
-  console.error("Aborted: TEST_SUPABASE_URL must be the approved gymapra-staging project.");
-  process.exit(2);
-}
-
+const pinnedFetch = createStagingOriginPinnedFetch();
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
+  global: { fetch: pinnedFetch },
 });
 
 const createdUserIds = [];
@@ -90,6 +97,7 @@ async function createAuthedUser(label, createProfile = true) {
 
   const client = createClient(SUPABASE_URL, ANON_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: pinnedFetch },
   });
   mustSucceed(await client.auth.signInWithPassword({ email, password }), `signIn:${label}`);
   if (createProfile) {
@@ -118,6 +126,7 @@ async function runTest(name, fn) {
 async function main() {
   const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: pinnedFetch },
   });
 
   // --- Provision Two Independent Gyms + All Roles ---
@@ -132,10 +141,12 @@ async function main() {
   const owner2 = await createAuthedUser("owner2");
 
   const g1 = mustSucceed(
-    await owner1.client.rpc("create_owner_account_v2", {
+    await owner1.client.rpc("onboard_workspace_v1", {
       p_full_name: "Owner One",
       p_gym_name: "SEC Test Gym 1",
       p_phone: "9876543210",
+      p_branch_name: "Main Branch",
+      p_code: null,
     }),
     "onboard:gym1"
   );
@@ -145,10 +156,12 @@ async function main() {
   const branchAId = g1.branch_id;
 
   const g2 = mustSucceed(
-    await owner2.client.rpc("create_owner_account_v2", {
+    await owner2.client.rpc("onboard_workspace_v1", {
       p_full_name: "Owner Two",
       p_gym_name: "SEC Test Gym 2",
       p_phone: "9876543211",
+      p_branch_name: "Main Branch",
+      p_code: null,
     }),
     "onboard:gym2"
   );
@@ -190,7 +203,7 @@ async function main() {
     [suspended1, "manager", "suspended", [branchAId]],
   ]) {
     const gu = mustSucceed(
-      await owner1.client
+      await admin
         .from("gym_users")
         .insert({ gym_id: gym1Id, user_id: u.userId, role, status })
         .select("id")
@@ -199,7 +212,7 @@ async function main() {
     );
     for (const bId of branches) {
       mustSucceed(
-        await owner1.client.from("user_branch_access").insert({ gym_user_id: gu.id, branch_id: bId }).select("id").single(),
+        await admin.from("user_branch_access").insert({ gym_user_id: gu.id, branch_id: bId }).select("id").single(),
         `uba:${role}`
       );
     }

@@ -15,6 +15,7 @@ const mockCookieStore = {
 const mockSupabaseAuth = {
   signInWithPassword: vi.fn(),
   signUp: vi.fn(),
+  resend: vi.fn(),
   signOut: vi.fn(),
   getUser: vi.fn(),
   getClaims: vi.fn(),
@@ -92,10 +93,95 @@ describe("Auth Server Actions (Batch 01)", () => {
     expect((await signupOwnerAction(fd)).success).toBe(false);
     expect(mockSupabaseAuth.signUp).not.toHaveBeenCalled();
     fd.set("password", "12345678");
-    mockSupabaseAuth.signUp.mockResolvedValueOnce({ data: { session: null }, error: null });
-    expect((await signupOwnerAction(fd)).error).toContain("confirm");
+    mockSupabaseAuth.signUp.mockResolvedValueOnce({ data: { session: null, user: { id: "u-pending" } }, error: null });
+    const pendingRes = await signupOwnerAction(fd);
+    expect(pendingRes).toEqual({
+      success: true,
+      requiresEmailVerification: true,
+      email: "test@example.org",
+    });
+    expect(mockSupabaseAuth.signUp).toHaveBeenCalledWith({
+      email: "test@example.org",
+      password: "12345678",
+      options: {
+        emailRedirectTo: expect.stringMatching(/\/auth\/callback$/),
+        data: {
+          full_name: "Test Owner",
+          gym_name: "Test Gym",
+          phone: "1234567890",
+        },
+      },
+    });
     expect(mockSupabaseAuth.signInWithPassword).not.toHaveBeenCalled();
     expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("classifies status >= 500 separately from genuine network errors in loginAction", async () => {
+    const { loginAction } = await import("@/lib/actions/auth");
+    const fd = new FormData();
+    fd.set("email", "owner@gym.com");
+    fd.set("password", "GymApra@26");
+
+    mockSupabaseAuth.signInWithPassword.mockResolvedValueOnce({
+      data: { user: null },
+      error: { status: 500, message: "Internal Server Error" },
+    });
+    await expect(loginAction(fd)).resolves.toEqual({
+      success: false,
+      errorCode: "service",
+      error: "Authentication service is temporarily unavailable. Please try again in a moment.",
+    });
+
+    mockSupabaseAuth.signInWithPassword.mockRejectedValueOnce(
+      Object.assign(new TypeError("fetch failed"), { code: "ECONNREFUSED" })
+    );
+    await expect(loginAction(fd)).resolves.toEqual({
+      success: false,
+      errorCode: "network",
+      error: "Unable to connect right now. Check your internet connection and try again.",
+    });
+  });
+
+  it("handles resendVerificationEmailAction safely for valid, invalid, rate-limited, 5xx, and network errors", async () => {
+    const { resendVerificationEmailAction } = await import("@/lib/actions/auth");
+
+    await expect(resendVerificationEmailAction("not-an-email")).resolves.toMatchObject({
+      success: false,
+      errorCode: "validation",
+    });
+    expect(mockSupabaseAuth.resend).not.toHaveBeenCalled();
+
+    mockSupabaseAuth.resend.mockResolvedValueOnce({ error: null });
+    await expect(resendVerificationEmailAction("owner@gym.com")).resolves.toMatchObject({
+      success: true,
+    });
+    expect(mockSupabaseAuth.resend).toHaveBeenCalledWith({
+      type: "signup",
+      email: "owner@gym.com",
+      options: { emailRedirectTo: expect.stringMatching(/\/auth\/callback$/) },
+    });
+
+    mockSupabaseAuth.resend.mockResolvedValueOnce({
+      error: { status: 429, code: "over_email_send_rate_limit", message: "Too many requests" },
+    });
+    await expect(resendVerificationEmailAction("owner@gym.com")).resolves.toMatchObject({
+      success: false,
+      errorCode: "rate_limited",
+    });
+
+    mockSupabaseAuth.resend.mockResolvedValueOnce({
+      error: { status: 503, message: "Service unavailable" },
+    });
+    await expect(resendVerificationEmailAction("owner@gym.com")).resolves.toMatchObject({
+      success: false,
+      errorCode: "service",
+    });
+
+    mockSupabaseAuth.resend.mockRejectedValueOnce(new TypeError("fetch failed"));
+    await expect(resendVerificationEmailAction("owner@gym.com")).resolves.toMatchObject({
+      success: false,
+      errorCode: "network",
+    });
   });
 
   it("rejects an incomplete staff lookup before honoring a redirect", async () => {
@@ -146,7 +232,7 @@ describe("Auth Server Actions (Batch 01)", () => {
       await expect(loginAction(fdInvalid)).resolves.toEqual({
         success: false,
         errorCode: "invalid",
-        error: "Incorrect email or password.",
+        error: "Invalid email or password.",
       });
 
       mockSupabaseAuth.signInWithPassword.mockResolvedValueOnce({

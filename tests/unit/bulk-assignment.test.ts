@@ -49,7 +49,17 @@ let mockPlans: Array<{
   branches: { gym_id: string };
 }> = [];
 
-let mockMembers: Array<{
+interface MockPaymentRow {
+  gym_id?: string;
+  branch_id?: string;
+  member_id?: string;
+  amount?: number;
+  payment_method?: string;
+  payment_status?: string;
+  notes?: string;
+}
+
+type MockMemberRow = {
   id: string;
   full_name: string;
   phone: string;
@@ -57,9 +67,9 @@ let mockMembers: Array<{
   branch_id: string;
   status: string;
   branches: { gym_id: string };
-}> = [];
+};
 
-let mockMemberships: Array<{
+type MockMembershipRow = {
   id: string;
   member_id: string;
   plan_id: string;
@@ -69,9 +79,13 @@ let mockMemberships: Array<{
   end_date: string;
   status: string;
   notes?: string;
-}> = [];
+};
 
-let mockPayments: any[] = [];
+let mockMembers: MockMemberRow[] = [];
+
+let mockMemberships: MockMembershipRow[] = [];
+
+let mockPayments: MockPaymentRow[] = [];
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockImplementation(async () => ({
@@ -156,7 +170,7 @@ vi.mock("@/lib/supabase/server", () => ({
               }),
             }),
           }),
-          update: (updates: any) => ({
+          update: (updates: Partial<MockMemberRow>) => ({
             eq: (_col: string, memberId: string) => {
               const idx = mockMembers.findIndex((m) => m.id === memberId);
               if (idx !== -1) {
@@ -185,7 +199,7 @@ vi.mock("@/lib/supabase/server", () => ({
               }),
             }),
           }),
-          insert: (rows: any[]) => {
+          insert: (rows: Array<Omit<MockMembershipRow, "id">>) => {
             const inserted = rows.map((r, i) => ({
               id: `membership-auto-${Date.now()}-${i}`,
               ...r,
@@ -198,7 +212,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
       if (table === "payments") {
         return {
-          insert: (rows: any[]) => {
+          insert: (rows: MockPaymentRow[]) => {
             mockPayments.push(...rows);
             return Promise.resolve({ error: null });
           },

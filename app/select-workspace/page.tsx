@@ -92,30 +92,52 @@ export default async function SelectWorkspacePage() {
 
   const staffRoles = Array.from(staffRolesMap.values());
 
-  // Fetch member portals
-  const { data: rawMemberPortals } = await supabase
-    .from("members")
-    .select("id, full_name, branch_id, branches ( id, name, gym_id, gyms ( id, name ) )")
-    .eq("user_id", user.id)
-    .eq("status", "active");
+  // Fetch active member portals + inactive receipt-only portals (suspended members excluded)
+  const [{ data: rawMemberPortals }, receiptWorkspacesRes] = await Promise.all([
+    supabase
+      .from("members")
+      .select("id, full_name, branch_id, branches ( id, name, gym_id, gyms ( id, name ) )")
+      .eq("user_id", user.id)
+      .eq("status", "active"),
+    typeof supabase.rpc === "function"
+      ? supabase.rpc("get_member_receipt_workspaces_v1")
+      : Promise.resolve({ data: [], error: null }),
+  ]);
 
   const memberPortals = (rawMemberPortals || []) as unknown as MemberPortalEntry[];
   const validMemberPortals = memberPortals.filter((m) => Boolean(m.branches?.gym_id));
+  const activeMemberGymIds = new Set(
+    validMemberPortals
+      .map((m) => m.branches?.gym_id)
+      .filter((id): id is string => Boolean(id))
+  );
+  const inactiveReceiptPortals = ((receiptWorkspacesRes.data || []) as Array<{
+    gym_id: string;
+    gym_name: string;
+    member_status: string;
+  }>).filter(
+    (w) => w.gym_id && w.member_status === "inactive" && !activeMemberGymIds.has(w.gym_id)
+  );
 
   // =========================================================================
   // SINGLE-WORKSPACE ACCOUNTS MUST BYPASS THE WORKSPACE SELECTOR
   // =========================================================================
   // 1. Exactly one staff/owner gym and zero member portals -> direct to staff dashboard
-  if (staffRoles.length === 1 && validMemberPortals.length === 0) {
+  if (staffRoles.length === 1 && validMemberPortals.length === 0 && inactiveReceiptPortals.length === 0) {
     redirect(`/app/${staffRoles[0].gym_id}/dashboard`);
   }
 
-  // 2. Exactly zero staff gyms and one member portal -> direct to member portal
-  if (staffRoles.length === 0 && validMemberPortals.length === 1) {
+  // 2. Exactly zero staff gyms and one active member portal -> direct to member portal
+  if (staffRoles.length === 0 && validMemberPortals.length === 1 && inactiveReceiptPortals.length === 0) {
     const targetGymId = validMemberPortals[0].branches?.gym_id;
     if (targetGymId) {
       redirect(`/portal/${targetGymId}/dashboard`);
     }
+  }
+
+  // 3. Exactly zero staff gyms and one inactive receipt-only portal -> direct to receipts
+  if (staffRoles.length === 0 && validMemberPortals.length === 0 && inactiveReceiptPortals.length === 1) {
+    redirect(`/portal/${inactiveReceiptPortals[0].gym_id}/payments`);
   }
 
   let thumbCounter = 0;
@@ -300,8 +322,47 @@ export default async function SelectWorkspacePage() {
             );
           })}
 
+          {/* Inactive Member Receipt-Only Archives */}
+          {inactiveReceiptPortals.map((w) => {
+            const thumb = THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
+            return (
+              <Link
+                key={`receipt-${w.gym_id}`}
+                href={`/portal/${w.gym_id}/payments`}
+                className="group flex items-center justify-between p-3 rounded-xl border border-[#B8D0E6]/70 bg-white hover:border-amber-500 hover:bg-amber-50/20 transition-all shadow-2xs"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-[#B8D0E6]/60">
+                    <Image
+                      src={thumb}
+                      alt={w.gym_name || "Gym"}
+                      fill
+                      sizes="44px"
+                      className="object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-amber-600 block">
+                      Receipt History Only
+                    </span>
+                    <h3 className="font-bold text-[#10243E] text-xs sm:text-sm group-hover:text-amber-600 transition-colors truncate">
+                      {w.gym_name || "Gym"}
+                    </h3>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60 shrink-0">
+                        <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>Inactive · Receipts Only</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 text-[#94A3B8] group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
+              </Link>
+            );
+          })}
+
           {/* Empty State */}
-          {staffRoles.length === 0 && validMemberPortals.length === 0 && (
+          {staffRoles.length === 0 && validMemberPortals.length === 0 && inactiveReceiptPortals.length === 0 && (
             <div className="text-center py-6 text-[#64748B] text-xs">
               <p className="mb-1 text-[#10243E] font-bold text-sm">No active gym workspaces found.</p>
               <p className="text-xs text-[#64748B] mb-4">
@@ -330,7 +391,7 @@ export default async function SelectWorkspacePage() {
             </button>
           </form>
 
-          {(staffRoles.length > 0 || validMemberPortals.length > 0) && (
+          {(staffRoles.length > 0 || validMemberPortals.length > 0 || inactiveReceiptPortals.length > 0) && (
             <Link
               href="/onboarding"
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8] hover:underline transition-colors"

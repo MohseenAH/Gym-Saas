@@ -1,20 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
 import { AlertTriangle, RefreshCw, ArrowLeft } from "lucide-react";
 
 export default function DashboardError({
-  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  useEffect(() => {
-    console.error("Dashboard render error:", error);
-  }, [error]);
-
   return (
     <div className="max-w-2xl mx-auto my-8 bg-card border border-border rounded-2xl p-6 sm:p-8 text-center shadow-xs text-card-foreground space-y-4">
       <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 flex items-center justify-center mx-auto">
@@ -23,7 +17,7 @@ export default function DashboardError({
       <div className="space-y-1">
         <h2 className="text-lg font-bold text-foreground">Unable to load Dashboard</h2>
         <p className="text-xs sm:text-sm text-muted-foreground">
-          {error.message || "Something went wrong while loading your gym overview."}
+          Something went wrong while loading your gym overview.
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">

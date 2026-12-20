@@ -1,4 +1,5 @@
 import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
 import { UserCheck, Dumbbell, Calendar, CreditCard, Bell, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { MemberCheckInButton } from "@/components/portal/member-checkin-button";
@@ -33,16 +34,21 @@ export default async function MemberPortalDashboardPage({ params }: PageProps) {
 
   const { data: member } = await supabase
     .from("members")
-    .select("id, full_name, phone, email, status, branch_id, imported_at, branches(name, gyms(name))")
+    .select("id, full_name, phone, email, status, branch_id, imported_at, branches!inner(gym_id, name, gyms(name))")
     .eq("user_id", user?.id)
-    .single();
+    .eq("branches.gym_id", gymId)
+    .eq("status", "active")
+    .maybeSingle();
 
   if (!member) {
-    return (
-      <div className="p-8 text-center text-xs text-muted-foreground font-medium">
-        Member record not found. Please contact gym administration.
-      </div>
+    const workspacesRes =
+      typeof supabase.rpc === "function"
+        ? await supabase.rpc("get_member_receipt_workspaces_v1")
+        : { data: [], error: null };
+    const isInactive = ((workspacesRes.data || []) as Array<{ gym_id: string; member_status: string }>).some(
+      (w) => w.gym_id === gymId && w.member_status === "inactive"
     );
+    redirect(isInactive ? `/portal/${gymId}/payments` : "/select-workspace");
   }
 
   const branchData = member.branches as unknown as BranchRelation | null;

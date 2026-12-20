@@ -28,7 +28,7 @@ vi.mock("@/lib/auth/guard", () => ({
 
 // Mutable mock state for Supabase
 let mockBranches: Array<{ id: string; gym_id: string; name?: string }> = [];
-let mockPlans: Array<{
+interface MockPlanRow {
   id: string;
   branch_id: string;
   name: string;
@@ -37,11 +37,20 @@ let mockPlans: Array<{
   price: number;
   is_active: boolean;
   branches: { gym_id: string };
-}> = [];
+}
+
+type MockPlanInsert = Omit<MockPlanRow, "id" | "branches"> & { id?: string };
+
+interface MockPlanUpdateRecord {
+  planId: string;
+  updates: Partial<MockPlanRow>;
+}
+
+let mockPlans: MockPlanRow[] = [];
 let mockMembershipsCountByPlan: Record<string, number> = {};
 let mockDeletedPlanIds: string[] = [];
-let mockInsertedPlans: any[] = [];
-let mockUpdatedPlans: any[] = [];
+let mockInsertedPlans: MockPlanInsert[] = [];
+let mockUpdatedPlans: MockPlanUpdateRecord[] = [];
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockImplementation(async () => ({
@@ -82,9 +91,9 @@ vi.mock("@/lib/supabase/server", () => ({
               },
             }),
           }),
-          insert: (data: any) => {
+          insert: (data: MockPlanInsert) => {
             const newId = `plan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-            const created = { id: newId, ...data };
+            const created = { ...data, id: newId };
             mockInsertedPlans.push(created);
             return {
               select: () => ({
@@ -92,7 +101,7 @@ vi.mock("@/lib/supabase/server", () => ({
               }),
             };
           },
-          update: (updates: any) => ({
+          update: (updates: Partial<MockPlanRow>) => ({
             eq: (_col: string, planId: string) => {
               mockUpdatedPlans.push({ planId, updates });
               const idx = mockPlans.findIndex((p) => p.id === planId);

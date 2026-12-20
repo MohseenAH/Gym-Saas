@@ -308,7 +308,7 @@ export function GraceOverrideDialog({
         if (!isSubmitting) onClose();
       }}
       title="Grace Period Override"
-      subtitle="Allow check-in for a member with an expired or inactive membership."
+      subtitle="Record a reason to allow an active member to check in after their membership expires."
       icon={<ShieldAlert className="w-4 h-4" />}
       maxWidthClass="md:max-w-[520px]"
       footer={
@@ -342,8 +342,8 @@ export function GraceOverrideDialog({
           <AlertTriangle className="w-4 h-4 text-amber-600 [.dark_&]:text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
             <p className="font-bold text-amber-800 [.dark_&]:text-amber-300">
-              {isExpiredWithDate
-                ? "Membership is Expired"
+              {member.isExpired
+                ? "Membership expired"
                 : "No Active Membership"}
             </p>
             <p className="text-amber-700/90 [.dark_&]:text-amber-200/80">

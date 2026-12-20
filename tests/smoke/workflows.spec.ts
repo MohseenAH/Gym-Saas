@@ -413,6 +413,35 @@ test("SMK-10b interrupted financial reads must not display confirmed balances", 
   }
 });
 
+test("CORE assigned manager sees only assigned expenses and cannot open owner settings", async ({ run, page }) => {
+  console.log("CORE fixture marker", run.tag);
+  const g = await run.gym();
+  const manager = await run.employee(g, "manager");
+  const privateNote = "Other-branch-" + run.tag;
+  const expense = { gymId: g.id, expenseDate: today(), category: "rent", paymentMethod: "cash" };
+  await signIn(page, g.owner);
+  for (const [branchId, amount, description] of [[g.branch, 500, "Central"], [g.other, 750, privateNote]] as const) {
+    const result = await submit(page, "expense", { ...expense, branchId, amount, description, idempotencyKey: randomUUID() });
+    expect(result.success).toBe(true);
+    expect(await run.one("expenses", { id: result.expenseId })).toMatchObject({ branch_id: branchId, amount, description });
+  }
+  await page.goto(route(g, "expenses?branchId=all"));
+  await expectAmount(metric(page, "Expense overview metrics", "Total Expenses"), 1250);
+  await signIn(page, manager);
+  expect(await submit(page, "expense", {
+    ...expense, branchId: g.other, amount: 900, idempotencyKey: randomUUID(),
+  })).toMatchObject(branchDenied);
+  expect(await run.rows("expenses", { gym_id: g.id })).toHaveLength(2);
+  await page.goto(route(g, "settings"));
+  await expect(page).toHaveURL(local + route(g, "dashboard"));
+  for (const branch of ["all", g.other]) {
+    const response = await page.goto(route(g, "expenses?branchId=" + branch));
+    expect(response?.status()).toBe(200);
+    await expectAmount(metric(page, "Expense overview metrics", "Total Expenses"), 500);
+    expect((await response!.text()).includes(privateNote)).toBe(false);
+  }
+});
+
 for (const role of ["staff", "trainer", "unassigned manager", "suspended staff", "foreign owner"] as const) {
   test("SMK-11 reject unauthorized access by " + role, async ({ run, page }) => {
     const g = await run.gym();

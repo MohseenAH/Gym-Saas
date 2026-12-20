@@ -1,3 +1,4 @@
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { VALID_THEMES } from "@/lib/themes/theme-config";
 import {
@@ -109,4 +110,20 @@ describe("Shared Public Dual-Theme Architecture", () => {
     expect(store[PUBLIC_THEME_STORAGE_KEY]).toBe("obsidian-ember");
     expect(store[appThemeKey]).toBe("glacier-frost");
   });
+});
+
+it("secures workspace preferences and deletions on HTTPS and preserves local HTTP", () => {
+  try {
+    vi.stubGlobal("document", { cookie: "" });
+    vi.stubGlobal("window", { location: { protocol: "https:" } });
+    setPreferenceCookie("gymapra_branch_abc", "x;y", 30);
+    expect(document.cookie).toBe("gymapra_branch_abc=x%3By; Path=/; Max-Age=30; SameSite=Lax; Secure");
+    setPreferenceCookie("gymapra_branch_abc", "", 0);
+    expect(document.cookie).toContain("Max-Age=0; SameSite=Lax; Secure");
+    vi.stubGlobal("window", { location: { protocol: "http:" } });
+    setPreferenceCookie("gymapra_last_gym_id", "abc", 30);
+    expect(document.cookie).toMatch(/SameSite=Lax$/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

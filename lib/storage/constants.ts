@@ -87,7 +87,6 @@ export const STORAGE_CATEGORY_SPECS: Record<StorageImageCategory, StorageCategor
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const UUID_SEGMENT = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 export function isUuid(value: string | null | undefined): value is string {
   return typeof value === "string" && UUID_REGEX.test(value);
@@ -122,21 +121,29 @@ export function isValidStorageObjectPath(
   path: string | null | undefined,
   ids?: { gymId?: string; entityId?: string }
 ): path is string {
-  if (typeof path !== "string" || path.includes("..") || path.startsWith("/")) {
-    return false;
-  }
-  const gymSeg = ids?.gymId ? ids.gymId.toLowerCase() : UUID_SEGMENT;
-  const entitySeg = ids?.entityId ? ids.entityId.toLowerCase() : UUID_SEGMENT;
-
+  if (typeof path !== "string" || path.length > 120 || !path.endsWith(".webp")) return false;
+  const parts = path.slice(0, -5).split("/");
+  if (!isUuid(parts.pop())) return false;
+  const matches = (segment: string, expected?: string) =>
+    isUuid(segment) && (expected === undefined ||
+      (isUuid(expected) && segment.toLowerCase() === expected.toLowerCase()));
   switch (category) {
     case "gym_logo":
-      return new RegExp(`^${entitySeg}/logos/${UUID_SEGMENT}\\.webp$`, "i").test(path);
+      return parts.length === 2 && parts[1] === "logos" &&
+        matches(parts[0], ids?.entityId) && matches(parts[0], ids?.gymId);
     case "member_avatar":
     case "expense_receipt":
-      return new RegExp(`^${gymSeg}/${entitySeg}/${UUID_SEGMENT}\\.webp$`, "i").test(path);
+      return parts.length === 2 && matches(parts[0], ids?.gymId) && matches(parts[1], ids?.entityId);
     case "profile_avatar":
-      return new RegExp(`^${entitySeg}/${UUID_SEGMENT}\\.webp$`, "i").test(path);
+      return parts.length === 1 && matches(parts[0], ids?.entityId);
+    default:
+      return false;
   }
+}
+
+export function isBucketObjectPath(bucket: StorageBucketId, path: string) {
+  const spec = Object.values(STORAGE_CATEGORY_SPECS).find(item => item.bucket === bucket);
+  return !!spec && isValidStorageObjectPath(spec.category, path);
 }
 
 export function isLegacyHttpUrl(value: string | null | undefined): boolean {

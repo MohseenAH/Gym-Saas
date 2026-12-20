@@ -16,6 +16,7 @@ export interface AuthSplitLayoutProps {
   title?: string;
   subtitle?: string;
   cardWidth?: "default" | "wide";
+  compact?: boolean;
   /** Optional compatibility props for upcoming or migrating screens */
   leftHeadline?: string;
   leftSubheadline?: string;
@@ -38,6 +39,7 @@ export function AuthSplitLayout({
   title,
   subtitle,
   cardWidth = "default",
+  compact = false,
   leftHeadline,
   leftSubheadline,
   desktopTitle,
@@ -55,12 +57,12 @@ export function AuthSplitLayout({
   return (
     <div
       data-auth-surface="true"
-      className="min-h-dvh w-full bg-background text-foreground grid grid-cols-1 lg:grid-cols-[48%_52%] overflow-x-clip"
+      className="min-h-dvh w-full bg-background text-foreground grid grid-cols-1 lg:grid-cols-[48%_52%] lg:h-dvh lg:overflow-hidden overflow-x-clip"
     >
       {/* Full-height left gym photography panel on desktop (>= 1024px) */}
       <aside
         aria-hidden="true"
-        className="hidden lg:block relative lg:sticky lg:top-0 lg:h-dvh overflow-hidden bg-[#0E0E10] select-none"
+        className="hidden lg:block relative lg:h-full overflow-hidden bg-[#0E0E10] select-none"
       >
         {/* Background photography layer kept out of flex flow so mobile never fetches it */}
         <div className="absolute inset-0 z-0">
@@ -114,9 +116,15 @@ export function AuthSplitLayout({
 
       {/* Right authentication panel (~52% desktop / single-column mobile & tablet) */}
       <AuthThemeToggle />
-      <main className="flex min-h-dvh flex-col bg-background px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:px-10 lg:py-8 overflow-y-auto">
+      <main
+        className={`flex min-h-dvh lg:min-h-0 lg:h-full flex-col bg-background px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 ${
+          compact ? "sm:py-4 lg:px-8 lg:py-4" : "sm:py-6 lg:px-10 lg:py-8"
+        } lg:overflow-y-auto overflow-x-clip`}
+      >
         {/* Compact mobile/tablet brand header (< 1024px) kept clear of fixed corner toggle */}
-        <div className="mx-auto flex w-full max-w-[460px] lg:hidden items-center min-h-[38px] pr-12 pb-3 sm:pb-4 shrink-0">
+        <div
+          className={`mx-auto flex w-full ${cardMaxWidthClass} lg:hidden items-center min-h-[38px] pr-12 pb-3 sm:pb-4 shrink-0`}
+        >
           <Link
             href="/"
             aria-label="GymApra home"
@@ -128,12 +136,16 @@ export function AuthSplitLayout({
 
         {/* Independent centered authentication card */}
         <div
-          className={`my-auto mx-auto w-full ${cardMaxWidthClass} rounded-2xl border border-border bg-card text-card-foreground shadow-[var(--shadow-card)] p-5 sm:p-7`}
+          className={`my-auto mx-auto w-full ${cardMaxWidthClass} rounded-2xl border border-border bg-card text-card-foreground shadow-[var(--shadow-card)] ${
+            compact ? "p-5 sm:p-6" : "p-5 sm:p-7"
+          }`}
         >
           {backLink && (
             <Link
               href={backLink.href}
-              className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground mb-4 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              className={`inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded ${
+                compact ? "mb-2.5" : "mb-4"
+              }`}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               {backLink.label}
@@ -141,14 +153,14 @@ export function AuthSplitLayout({
           )}
 
           {(resolvedTitle || resolvedSubtitle) && (
-            <div className="mb-4 sm:mb-5">
+            <div className={compact ? "mb-3" : "mb-4 sm:mb-5"}>
               {resolvedTitle && (
-                <h1 className="text-2xl font-bold tracking-[-0.025em] text-foreground">
+                <h1 className="text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight">
                   {resolvedTitle}
                 </h1>
               )}
               {resolvedSubtitle && (
-                <p className="text-xs sm:text-sm text-muted-foreground mt-1 leading-relaxed">
+                <p className="text-xs sm:text-[13px] text-muted-foreground mt-1 leading-snug">
                   {resolvedSubtitle}
                 </p>
               )}

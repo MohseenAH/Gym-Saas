@@ -219,15 +219,15 @@ export function RenewMembershipModal({
           amountPaid: safeAmount,
           paymentMethod,
         });
-      } catch (cbErr) {
-        console.error("Post-renewal callback warning:", cbErr);
+      } catch {
+        console.warn("Post-renewal callback warning");
       }
 
       setTimeout(() => {
         startTransition(() => router.refresh());
       }, 200);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to renew membership");
+    } catch {
+      setError("Failed to renew membership");
     } finally {
       submittingRef.current = false;
       setLoading(false);

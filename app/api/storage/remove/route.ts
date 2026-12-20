@@ -1,3 +1,4 @@
+import { getCachedUser } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { removeNonFinancialImage } from "@/lib/storage/lifecycle";
@@ -15,6 +16,12 @@ const removeSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (!(await getCachedUser())) {
+      return NextResponse.json(
+        { success: false, error: "Authentication required." },
+        { status: 401, headers: NO_STORE_HEADERS }
+      );
+    }
     const body = await request.json().catch(() => null);
     const parsed = removeSchema.safeParse(body);
     if (!parsed.success) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useMemo, startTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -150,10 +151,10 @@ export function BranchManagerClient({
   function handleSwitchBranch(branchId: string | null) {
     const cookieName = `gymapra_branch_${gymId}`;
     if (!branchId) {
-      document.cookie = `${cookieName}=; path=/; max-age=0`;
+      setPreferenceCookie(cookieName, "", 0);
       router.push(`/app/${gymId}/dashboard`);
     } else {
-      document.cookie = `${cookieName}=${branchId}; path=/; max-age=31536000; SameSite=Lax`;
+      setPreferenceCookie(cookieName, branchId, 31536000);
       router.push(`/app/${gymId}/dashboard?branchId=${branchId}`);
     }
     router.refresh();
@@ -203,7 +204,7 @@ export function BranchManagerClient({
         return;
       }
       if (!nextIsActive && currentBranchId === managingBranch.id) {
-        document.cookie = `gymapra_branch_${gymId}=; path=/; max-age=0`;
+        setPreferenceCookie("gymapra_branch_" + gymId, "", 0);
       }
       setManagingBranch(null);
       startTransition(() => router.refresh());

@@ -1,4 +1,5 @@
 import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
 import { Bell, Flame, AlertTriangle, Info, Calendar } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { isNoticeExpired } from "@/lib/validations/notices";
@@ -33,11 +34,14 @@ export default async function MemberNoticesPage({ params }: NoticesPageProps) {
     .maybeSingle();
 
   if (!member) {
-    return (
-      <div className="p-8 text-center text-xs text-muted-foreground font-medium">
-        Member notice board is unavailable for this workspace.
-      </div>
+    const workspacesRes =
+      typeof supabase.rpc === "function"
+        ? await supabase.rpc("get_member_receipt_workspaces_v1")
+        : { data: [], error: null };
+    const isInactive = ((workspacesRes.data || []) as Array<{ gym_id: string; member_status: string }>).some(
+      (w) => w.gym_id === gymId && w.member_status === "inactive"
     );
+    redirect(isInactive ? `/portal/${gymId}/payments` : "/select-workspace");
   }
 
   const { nowMs, nowIso } = getCurrentTimeSnapshot();

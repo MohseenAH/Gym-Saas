@@ -344,6 +344,7 @@ describe("SEC-05 Authorization & Storage Lifecycle", () => {
       declaredMimeType: "image/png",
     });
     expect(failUpload.success).toBe(false);
+    expect(failUpload.error).toBe("Storage upload failed.");
     expect(mockState.memberRow.avatar_url).toBe(prevPath);
 
     // Concurrent CAS conflict cleans up new unreferenced upload and preserves existing active object
@@ -440,8 +441,15 @@ it("keeps an orphan pending if a zero-row Storage removal leaves the file presen
       list: async () => ({ data: names.map(name => ({name})), error: null }),
     }) } };
     return removeClaimedObject(client as unknown as Parameters<typeof removeClaimedObject>[0],
-      "member-avatars", "gym/member/profile.webp");
+      "member-avatars", `${GYM_ID}/${MEMBER_ID}/${USER_ID}.webp`);
   };
-  expect(await attempt(["profile.webp"])).toBeInstanceOf(Error);
+  expect(await attempt([`${USER_ID}.webp`])).toBeInstanceOf(Error);
   expect(await attempt([])).toBeNull();
+});
+
+it("refuses invalid paths before opening a privileged Storage bucket", async () => {
+  const from = vi.fn();
+  const client = { storage: { from } } as unknown as Parameters<typeof removeClaimedObject>[0];
+  expect(await removeClaimedObject(client, "gym-assets", `${GYM_ID}/${MEMBER_ID}/${USER_ID}.webp`)).toBeInstanceOf(Error);
+  expect(from).not.toHaveBeenCalled();
 });

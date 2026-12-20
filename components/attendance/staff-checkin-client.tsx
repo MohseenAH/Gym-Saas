@@ -404,9 +404,8 @@ export function StaffCheckInClient({
       } else {
         setFeedbackBanner({ type: "error", message: errMsg });
       }
-    } catch (err) {
-      const errMsg =
-        err instanceof Error ? err.message : "Unable to complete check-in. Please try again.";
+    } catch {
+      const errMsg = "Unable to complete check-in. Please try again.";
       if (isOverride) {
         setOverrideError(errMsg);
       } else {
@@ -437,6 +436,15 @@ export function StaffCheckInClient({
       return;
     }
 
+    if (member.status !== "active" || (!member.hasActiveMembership && !member.isExpired && !member.isUpcoming)) {
+      setFeedbackBanner({
+        type: "error",
+        message: member.status !== "active"
+          ? "Inactive or suspended members cannot check in."
+          : "No eligible membership. Grace requires an expired membership.",
+      });
+      return;
+    }
     if (member.isUpcoming) {
       setFeedbackBanner({
         type: "error",
@@ -462,7 +470,7 @@ export function StaffCheckInClient({
       } else {
         setFeedbackBanner({
           type: "error",
-          message: `${member.fullName} does not have an active membership. Manager override is required.`,
+          message: `${member.fullName} does not have an active membership. Grace requires an owner, partner or assigned manager.`,
         });
       }
       return;
@@ -684,7 +692,7 @@ export function StaffCheckInClient({
               {filteredMembers.map((member) => {
                 const isPending = Boolean(pendingMemberIds[member.id]);
                 const needsOverride = !member.hasActiveMembership;
-                const isRestricted = needsOverride && !canOverride;
+                const isRestricted = needsOverride && (!canOverride || !member.isExpired || member.status !== "active");
 
                 return (
                   <div

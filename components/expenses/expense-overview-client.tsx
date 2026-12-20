@@ -1,5 +1,6 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useMemo, startTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -138,9 +139,7 @@ export function ExpenseOverviewClient({
   function handleBranchChange(nextBranchId: string) {
     setSelectedBranchId(nextBranchId);
     if (typeof document !== "undefined") {
-      document.cookie = `gymapra_branch_${gymId}=${encodeURIComponent(
-        nextBranchId
-      )}; path=/; max-age=2592000; samesite=lax`;
+      setPreferenceCookie("gymapra_branch_" + gymId, nextBranchId, 2592000);
     }
     const query =
       nextBranchId === "all"
@@ -353,11 +352,11 @@ export function ExpenseOverviewClient({
           solid
           density="responsive"
           label="Total Expenses"
-          value={formatINR(totalExpenses, totalExpenses % 1 !== 0)}
+          value={queryError ? "Unavailable" : formatINR(totalExpenses, totalExpenses % 1 !== 0)}
           variant="slate"
           icon={<Wallet />}
           trend={
-            comparisonBadge ? (
+            !queryError && comparisonBadge ? (
               <span
                 className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
                   comparisonBadge.isDecrease
@@ -369,17 +368,17 @@ export function ExpenseOverviewClient({
               </span>
             ) : undefined
           }
-          subtext={!comparisonBadge ? activePeriodOption?.shortLabel : undefined}
+          subtext={!queryError && !comparisonBadge ? activePeriodOption?.shortLabel : undefined}
         />
 
         <KpiCard
           solid
           density="responsive"
           label="Number of Expenses"
-          value={expenseCount}
+          value={queryError ? "Unavailable" : expenseCount}
           variant="slate"
           icon={<Receipt />}
-          subtext={expenseCount === 1 ? "1 voucher" : `${expenseCount} vouchers`}
+          subtext={queryError ? undefined : expenseCount === 1 ? "1 voucher" : `${expenseCount} vouchers`}
         />
       </KpiGrid>
 

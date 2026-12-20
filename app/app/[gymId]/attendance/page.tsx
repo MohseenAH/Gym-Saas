@@ -201,7 +201,8 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
     if (m.status === "active" && m.start_date && m.start_date > todayStr) {
       return 2;
     }
-    return 3;
+    if (["active", "expired"].includes(m.status) && m.end_date < todayStr) return 3;
+    return 4;
   }
   const typedMemberships = (memberships || []) as unknown as Array<{
     member_id: string;
@@ -306,12 +307,12 @@ export default async function AttendancePage({ params, searchParams }: Attendanc
       branchId: m.branch_id,
       branchName: branchInfo?.name || "Main Branch",
       status: m.status,
-      hasActiveMembership: validation.isValid,
+      hasActiveMembership: m.status === "active" && validation.isValid,
       planName: mem?.membership_plans?.name,
       planStartDate: mem?.start_date ?? undefined,
       planEndDate: mem?.end_date,
       daysLeft,
-      isExpired: validation.isExpired,
+      isExpired: !!mem && getAttendanceContractRank(mem) === 3,
       isUpcoming: validation.isUpcoming,
       checkedInToday: !!checkedInInfo,
       checkInTime: checkedInInfo?.time,

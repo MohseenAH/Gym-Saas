@@ -1,5 +1,6 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import {
   useState,
   useMemo,
@@ -726,9 +727,7 @@ export function FollowUpsClient({
     setSelectedPlanId("all");
     setCurrentPage(1);
     if (typeof document !== "undefined") {
-      document.cookie = `gymapra_branch_${gymId}=${encodeURIComponent(
-        nextBranchId
-      )}; path=/; max-age=2592000; samesite=lax`;
+      setPreferenceCookie("gymapra_branch_" + gymId, nextBranchId, 2592000);
     }
     const query =
       nextBranchId === "all"

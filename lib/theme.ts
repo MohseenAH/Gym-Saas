@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useCallback, useSyncExternalStore } from "react";
 import {
   ThemeId,
   VALID_THEMES,
@@ -132,56 +132,43 @@ export function setGymTheme(theme: ThemeId | string) {
 export const applyTheme = setGymTheme;
 export const setTheme = setGymTheme;
 
-export function useGymTheme() {
-  const [theme, setThemeState] = useState<ThemeId>(DEFAULT_THEME_ID);
+function applyThemeToDocument(theme: ThemeId) {
+  if (typeof document === "undefined") return;
+  const dark = isDarkTheme(theme);
+  document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+}
 
-  const syncTheme = useCallback(() => {
-    const current = getStoredTheme();
-    setThemeState(current);
-    if (typeof document !== "undefined") {
-      const dark = isDarkTheme(current);
-      document.documentElement.setAttribute("data-theme", current);
-      document.documentElement.dataset.theme = current;
-      document.documentElement.classList.toggle("dark", dark);
-      document.documentElement.style.colorScheme = dark ? "dark" : "light";
+function subscribeThemeStore(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === "gymapra_theme") {
+      onStoreChange();
     }
-  }, []);
+  };
+  window.addEventListener("gymapra-theme-change", onStoreChange);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener("gymapra-theme-change", onStoreChange);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+export function useGymTheme() {
+  const theme = useSyncExternalStore(
+    subscribeThemeStore,
+    getStoredTheme,
+    () => DEFAULT_THEME_ID
+  );
 
   useEffect(() => {
-    // Apply immediately on mount
-    syncTheme();
-
-    // Listen for theme changes across components and browser tabs
-    const handleThemeChange = (e: Event) => {
-      const customEvt = e as CustomEvent<ThemeId | string>;
-      if (customEvt && customEvt.detail) {
-        const valid = normalizeTheme(customEvt.detail);
-        setThemeState(valid);
-        if (typeof document !== "undefined") {
-          const dark = isDarkTheme(valid);
-          document.documentElement.setAttribute("data-theme", valid);
-          document.documentElement.dataset.theme = valid;
-          document.documentElement.classList.toggle("dark", dark);
-          document.documentElement.style.colorScheme = dark ? "dark" : "light";
-        }
-      } else {
-        syncTheme();
-      }
-    };
-
-    window.addEventListener("gymapra-theme-change", handleThemeChange);
-    window.addEventListener("storage", handleThemeChange);
-
-    return () => {
-      window.removeEventListener("gymapra-theme-change", handleThemeChange);
-      window.removeEventListener("storage", handleThemeChange);
-    };
-  }, [syncTheme]);
+    applyThemeToDocument(theme);
+  }, [theme]);
 
   const changeTheme = useCallback((newTheme: ThemeId | string) => {
-    const valid = normalizeTheme(newTheme);
-    setThemeState(valid);
-    setGymTheme(valid);
+    setGymTheme(newTheme);
   }, []);
 
   return {

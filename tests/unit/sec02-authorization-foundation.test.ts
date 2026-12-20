@@ -399,12 +399,15 @@ describe("SEC-02 — Authorization Foundation & Attendance Security", () => {
     expect(routineRes.success).toBe(true);
 
     // Trainer cannot override expired membership
-    mockSupabaseState.memberships = [];
+    mockSupabaseState.memberships = [
+      { id: "ms-1", status: "expired", start_date: "2026-01-01", end_date: "2026-02-01" },
+    ];
     const overrideDenied = await staffCheckInAction({
       gymId: GYM_B,
       branchId: BRANCH_B1,
       memberId: MEMBER_1,
       isOverride: true,
+      overrideReason: "Trainer cannot grant grace",
     });
     expect(overrideDenied.success).toBe(false);
     expect(overrideDenied.needsManagerOverride).toBe(true);

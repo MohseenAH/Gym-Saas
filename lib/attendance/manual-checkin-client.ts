@@ -61,12 +61,13 @@ export async function performManualCheckIn(
           p_branch_id: params.branchId,
           p_member_id: params.memberId,
           p_is_override: Boolean(params.isOverride),
+          p_override_reason: params.isOverride ? params.overrideReason?.trim() || null : null,
         });
 
         if (error) {
           const code = (error.code || "").toUpperCase();
           if (code === "42501" || code === "22023") {
-            return { success: false, error: error.message };
+            return { success: false, error: "Check-in is not permitted for this member or branch." };
           }
           // Fall through to staffCheckInAction for server-side RPC execution
         } else if (data && typeof data === "object") {

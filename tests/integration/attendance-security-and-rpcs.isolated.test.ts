@@ -1,35 +1,24 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { type SupabaseClient } from "@supabase/supabase-js";
+import { recoverFinalB } from "./final-b-cleanup.mjs";
 import crypto from "node:crypto";
 import { getISTDateString, getTodayIST } from "@/lib/utils";
 import { shiftISTDateString } from "@/lib/attendance-utils";
+import { getIsolatedStagingClients } from "../helpers/supabase-test-client";
 
 /**
  * Isolated Hosted Supabase Test Integration Suite for Batch 03-B1
  * (Attendance Security, Atomic RPCs, Eligibility Matrix, Concurrency, Undo & Profiles RLS)
  *
- * Strictly skips unless explicit isolated test project credentials are provided.
- * Refuses to execute against the production Supabase ref (isuuitopdcplbmsbboel).
- * Never touches live production records.
- *
- * Run against an isolated Supabase test project (after applying 20261215000002 & 20261215000003
- * and optionally 20261215000004):
- *   TEST_SUPABASE_URL="https://<your-test-ref>.supabase.co" \
- *   TEST_SUPABASE_ANON_KEY="..." \
- *   TEST_SUPABASE_SERVICE_ROLE_KEY="..." \
- *   npx vitest run tests/integration/attendance-security-and-rpcs.isolated.test.ts
+ * Fails closed unless explicit isolated staging credentials (qlnixtidydervmkldiyw)
+ * and GYMAPRA_HOSTED_TEST_APPROVED=YES_STAGING_HOSTED_TESTS are verified.
+ * Refuses execution against production (isuuitopdcplbmsbboel) or `.env.local`.
  */
 
-const TEST_URL = process.env.TEST_SUPABASE_URL || "";
-const TEST_ANON_KEY = process.env.TEST_SUPABASE_ANON_KEY || "";
-const TEST_SERVICE_KEY = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY || "";
-const PRODUCTION_REF = "isuuitopdcplbmsbboel";
-
-const hasIsolatedCredentials = Boolean(TEST_URL && TEST_ANON_KEY && TEST_SERVICE_KEY);
-
-describe.skipIf(!hasIsolatedCredentials)(
+describe(
   "Batch 03-B1 Attendance Security, Atomic RPCs & Profiles RLS (Isolated Test DB)",
   () => {
+    let createAnonSessionClient: () => SupabaseClient;
     let serviceClient: SupabaseClient;
     let anonClient: SupabaseClient;
     let gymAOwnerClient: SupabaseClient;
@@ -47,11 +36,12 @@ describe.skipIf(!hasIsolatedCredentials)(
     let gymBId: string;
     let branchA1Id: string;
     let branchA2Id: string;
-    let branchB1Id: string;
+
     let planActiveId: string;
 
     const createdUserIds: string[] = [];
-    const createdMemberIds: string[] = [];
+    const marker = "final-b-" + crypto.randomUUID();
+    let planSouthId: string;
 
     let ownerAUserId: string;
     let staffAUserId: string;
@@ -63,13 +53,14 @@ describe.skipIf(!hasIsolatedCredentials)(
     let nextMonthIST: string;
     let lastWeekIST: string;
 
-    const createAuthenticatedUser = async (tag: string, suffix: string) => {
-      const email = `att-${tag}-${suffix}@gymapra-test.local`;
-      const password = `TestPass!${suffix}99`;
+    const createAuthenticatedUser = async (tag: string) => {
+      const email = `${marker}-att-${tag}@gymapra-test.local`;
+      const password = crypto.randomUUID() + "Aa1!";
       const { data, error } = await serviceClient.auth.admin.createUser({
         email,
         password,
         email_confirm: true,
+        app_metadata: { final_b_run: marker },
         user_metadata: { full_name: `Att ${tag}` },
       });
       if (error || !data.user) {
@@ -80,11 +71,9 @@ describe.skipIf(!hasIsolatedCredentials)(
       await serviceClient.from("profiles").upsert({
         id: data.user.id,
         full_name: `Att ${tag}`,
-      });
+      }).throwOnError();
 
-      const client = createClient(TEST_URL, TEST_ANON_KEY, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
+      const client = createAnonSessionClient();
       const signIn = await client.auth.signInWithPassword({ email, password });
       if (signIn.error) {
         throw new Error(`Failed sign-in ${tag}: ${signIn.error.message}`);
@@ -108,7 +97,7 @@ describe.skipIf(!hasIsolatedCredentials)(
       } | null;
     }) => {
       const randPhone = `9${String(Math.floor(100000000 + Math.random() * 899999999))}`;
-      const { data: member, error: mErr } = await serviceClient
+      const { data: member } = await serviceClient
         .from("members")
         .insert({
           gym_id: opts.gymId,
@@ -120,28 +109,29 @@ describe.skipIf(!hasIsolatedCredentials)(
           imported_at: opts.importedAt ?? null,
         })
         .select("id")
-        .single();
-      if (mErr || !member) throw new Error(mErr?.message || "Member seed failed");
-      createdMemberIds.push(member.id);
+        .single().throwOnError();
+
+
 
       let membershipId: string | null = null;
       if (opts.membership) {
-        const { data: ms, error: msErr } = await serviceClient
+        const { data: ms } = await serviceClient
           .from("memberships")
           .insert({
             gym_id: opts.gymId,
             branch_id: opts.branchId,
             member_id: member.id,
-            plan_id: planActiveId,
+            plan_id: opts.branchId === branchA2Id ? planSouthId : planActiveId,
             start_date: opts.membership.startDate,
             end_date: opts.membership.endDate,
             status: opts.membership.status,
             agreed_fee: opts.membership.agreedFee ?? 1000,
-            opening_due_amount: opts.membership.openingDueAmount ?? 0,
+            opening_due_amount: opts.membership.openingDueAmount ?? null,
+            is_imported: Boolean(opts.importedAt),
           })
           .select("id")
-          .single();
-        if (msErr || !ms) throw new Error(msErr?.message || "Membership seed failed");
+          .single().throwOnError();
+
         membershipId = ms.id;
       }
 
@@ -149,11 +139,10 @@ describe.skipIf(!hasIsolatedCredentials)(
     };
 
     beforeAll(async () => {
-      if (TEST_URL.includes(PRODUCTION_REF)) {
-        throw new Error(
-          `Refusing to run isolated tests against production Supabase project (${PRODUCTION_REF}).`
-        );
-      }
+      const clients = getIsolatedStagingClients();
+      serviceClient = clients.serviceClient;
+      anonClient = clients.anonClient;
+      createAnonSessionClient = clients.createAnonSessionClient;
 
       todayIST = getTodayIST();
       yesterdayIST = shiftISTDateString(todayIST, -1);
@@ -161,22 +150,15 @@ describe.skipIf(!hasIsolatedCredentials)(
       nextMonthIST = shiftISTDateString(todayIST, 30);
       lastWeekIST = shiftISTDateString(todayIST, -7);
 
-      serviceClient = createClient(TEST_URL, TEST_SERVICE_KEY, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
-      anonClient = createClient(TEST_URL, TEST_ANON_KEY, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
-
-      const suffix = crypto.randomBytes(4).toString("hex");
-      const ownerA = await createAuthenticatedUser("owner-a", suffix);
-      const mgrA = await createAuthenticatedUser("mgr-a", suffix);
-      const staffA = await createAuthenticatedUser("staff-a", suffix);
-      const trainerA = await createAuthenticatedUser("trainer-a", suffix);
-      const unmappedA = await createAuthenticatedUser("unmapped-a", suffix);
-      const suspendedA = await createAuthenticatedUser("suspended-a", suffix);
-      const ownerB = await createAuthenticatedUser("owner-b", suffix);
-      const portalUser = await createAuthenticatedUser("portal-member", suffix);
+      console.log("Attendance fixture marker", marker);
+      const ownerA = await createAuthenticatedUser("owner-a");
+      const mgrA = await createAuthenticatedUser("mgr-a");
+      const staffA = await createAuthenticatedUser("staff-a");
+      const trainerA = await createAuthenticatedUser("trainer-a");
+      const unmappedA = await createAuthenticatedUser("unmapped-a");
+      const suspendedA = await createAuthenticatedUser("suspended-a");
+      const ownerB = await createAuthenticatedUser("owner-b");
+      const portalUser = await createAuthenticatedUser("portal-member");
 
       ownerAUserId = ownerA.userId;
       gymAOwnerClient = ownerA.client;
@@ -193,30 +175,30 @@ describe.skipIf(!hasIsolatedCredentials)(
       // Seed two independent tenants (Gym A w/ 2 branches, Gym B w/ 1 branch)
       const { data: acctA } = await serviceClient
         .from("accounts")
-        .insert({ name: `Att Test A ${suffix}`, owner_id: ownerAUserId })
+        .insert({ owner_id: ownerAUserId })
         .select("id")
-        .single();
+        .single().throwOnError();
       accountAId = acctA!.id;
 
       const { data: acctB } = await serviceClient
         .from("accounts")
-        .insert({ name: `Att Test B ${suffix}`, owner_id: ownerB.userId })
+        .insert({ owner_id: ownerB.userId })
         .select("id")
-        .single();
+        .single().throwOnError();
       accountBId = acctB!.id;
 
       const { data: gymA } = await serviceClient
         .from("gyms")
-        .insert({ account_id: accountAId, name: `Gym A ${suffix}` })
+        .insert({ account_id: accountAId, name: marker })
         .select("id")
-        .single();
+        .single().throwOnError();
       gymAId = gymA!.id;
 
       const { data: gymB } = await serviceClient
         .from("gyms")
-        .insert({ account_id: accountBId, name: `Gym B ${suffix}` })
+        .insert({ account_id: accountBId, name: marker })
         .select("id")
-        .single();
+        .single().throwOnError();
       gymBId = gymB!.id;
 
       const { data: branchesA } = await serviceClient
@@ -225,7 +207,7 @@ describe.skipIf(!hasIsolatedCredentials)(
           { gym_id: gymAId, name: "Branch A1", is_active: true },
           { gym_id: gymAId, name: "Branch A2", is_active: true },
         ])
-        .select("id, name");
+        .select("id, name").throwOnError();
       branchA1Id = branchesA!.find((b) => b.name === "Branch A1")!.id;
       branchA2Id = branchesA!.find((b) => b.name === "Branch A2")!.id;
 
@@ -233,15 +215,19 @@ describe.skipIf(!hasIsolatedCredentials)(
         .from("branches")
         .insert({ gym_id: gymBId, name: "Branch B1", is_active: true })
         .select("id")
-        .single();
-      branchB1Id = branchB!.id;
+        .single().throwOnError();
+      expect(branchB.id).toBeTruthy();
 
       const { data: planA } = await serviceClient
         .from("membership_plans")
         .insert({ branch_id: branchA1Id, name: "Monthly Test", duration_days: 30, price: 1000 })
         .select("id")
-        .single();
+        .single().throwOnError();
       planActiveId = planA!.id;
+      const southPlan = await serviceClient.from("membership_plans").insert({
+        branch_id: branchA2Id, name: "South monthly", duration_days: 30, price: 1000,
+      }).select("id").single().throwOnError();
+      planSouthId = southPlan.data.id;
 
       // Deliberately do NOT insert ownerAUserId into gym_users to verify account-owner fallback
       // across attendance RPCs and can_view_profile()!
@@ -254,7 +240,7 @@ describe.skipIf(!hasIsolatedCredentials)(
           { gym_id: gymAId, user_id: unmappedA.userId, role: "staff", status: "active" },
           { gym_id: gymAId, user_id: suspendedA.userId, role: "staff", status: "suspended" },
         ])
-        .select("id, user_id");
+        .select("id, user_id").throwOnError();
 
       const findGu = (uid: string) => guRows!.find((g) => g.user_id === uid)!.id;
       await serviceClient.from("user_branch_access").insert([
@@ -263,437 +249,169 @@ describe.skipIf(!hasIsolatedCredentials)(
         { gym_user_id: findGu(trainerA.userId), branch_id: branchA1Id },
         // suspendedA mapped intentionally to verify status='suspended' overrides branch mapping
         { gym_user_id: findGu(suspendedA.userId), branch_id: branchA1Id },
-      ]);
-    });
+      ]).throwOnError();
+    }, 120_000);
 
     afterAll(async () => {
       if (!serviceClient) return;
-      if (createdMemberIds.length > 0) {
-        await serviceClient.from("attendance").delete().in("member_id", createdMemberIds);
-        await serviceClient.from("memberships").delete().in("member_id", createdMemberIds);
-        await serviceClient.from("members").delete().in("id", createdMemberIds);
-      }
-      if (gymAId) await serviceClient.from("gyms").delete().eq("id", gymAId);
-      if (gymBId) await serviceClient.from("gyms").delete().eq("id", gymBId);
-      if (accountAId) await serviceClient.from("accounts").delete().eq("id", accountAId);
-      if (accountBId) await serviceClient.from("accounts").delete().eq("id", accountBId);
-      for (const uid of createdUserIds) {
-        await serviceClient.auth.admin.deleteUser(uid);
-      }
+      const result = await recoverFinalB(serviceClient, marker, {
+        apply: true, approval: marker, expectedUsers: createdUserIds,
+      });
+      expect(result).toMatchObject({ verifiedEmpty: true });
+    }, 120_000);
+
+    const checkIn = (client: SupabaseClient, member: string, branch = branchA1Id, reason?: string) =>
+      client.rpc("quick_manual_checkin_v1", {
+        p_gym_id: gymAId, p_branch_id: branch, p_member_id: member,
+        p_is_override: reason !== undefined, p_override_reason: reason ?? null,
+      });
+    const undo = (client: SupabaseClient, id: string) =>
+      client.rpc("undo_attendance_checkin_v1", { p_gym_id: gymAId, p_attendance_id: id }).throwOnError();
+    const history = async (member: string, client = serviceClient) => {
+      const result = await client.from("attendance")
+        .select("id,member_id,branch_id,check_in_date,check_in_method,verified_by,is_override,override_reason")
+        .eq("gym_id", gymAId).eq("member_id", member).order("check_in_date").throwOnError();
+      return result.data;
+    };
+    const activeContract = () => ({ status: "active" as const, startDate: lastWeekIST, endDate: nextMonthIST });
+
+    it("checks in an imported member on the last eligible day with unpaid dues", async () => {
+      const m = await seedMember({ gymId: gymAId, branchId: branchA1Id, name: "Expiring",
+        importedAt: new Date().toISOString(), membership: {
+          ...activeContract(), endDate: todayIST, agreedFee: 1500, openingDueAmount: 500,
+        } });
+      const { data } = await checkIn(gymAStaffAClient, m.memberId).throwOnError();
+      expect(data).toMatchObject({ success: true, already_checked_in: false });
+      expect(await history(m.memberId)).toEqual([expect.objectContaining({
+        id: data.check_in_id, check_in_method: "staff_manual", verified_by: staffAUserId, is_override: false,
+      })]);
     });
 
-    it("allows active, expiring, pending-dues, and imported members and blocks method tampering", async () => {
-      const expiringMember = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Expiring With Dues",
-        importedAt: new Date().toISOString(),
-        membership: {
-          status: "active",
-          startDate: lastWeekIST,
-          endDate: todayIST,
-          agreedFee: 1500,
-          openingDueAmount: 500,
-        },
+    it("preserves the authorized override actor and original reason through renewal and retry", async () => {
+      const m = await seedMember({ gymId: gymAId, branchId: branchA1Id, name: "Expired",
+        membership: { status: "expired", startDate: lastWeekIST, endDate: yesterdayIST } });
+      const attempt = (client: SupabaseClient, reason: string) =>
+        checkIn(client, m.memberId, branchA1Id, reason).throwOnError();
+      expect((await attempt(gymAStaffAClient, "Exception")).data).toMatchObject({
+        success: false, needs_manager_override: true,
       });
-
-      const { data, error } = await gymAStaffAClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: expiringMember.memberId,
+      expect((await attempt(gymAManagerClient, " ")).data).toMatchObject({
+        success: false, error: "Override reason required (maximum 300 characters)",
       });
-
-      expect(error).toBeNull();
+      expect(await history(m.memberId)).toEqual([]);
+      const { data } = await attempt(gymAManagerClient, "Reception approved grace");
       expect(data.success).toBe(true);
-      expect(data.code).toBe("checked_in");
-      expect(data.check_in_method).toBe("staff_manual");
-      expect(data.is_override).toBe(false);
-      expect(data.membership_id).toBe(expiringMember.membershipId);
+      await serviceClient.from("memberships").insert({ member_id: m.memberId, gym_id: gymAId,
+        branch_id: branchA1Id, plan_id: planActiveId, start_date: todayIST, end_date: nextMonthIST,
+        status: "active", agreed_fee: 1000 }).throwOnError();
+      expect((await checkIn(gymAOwnerClient, m.memberId).throwOnError()).data).toMatchObject({
+        already_checked_in: true, check_in_id: data.check_in_id,
+      });
+      expect(await history(m.memberId, gymAOwnerClient)).toEqual([expect.objectContaining({
+        id: data.check_in_id, is_override: true, override_reason: "Reception approved grace",
+        verified_by: (await gymAManagerClient.auth.getUser()).data.user!.id,
+      })]);
     });
 
-    it("enforces expired override authorization, requires non-empty reason, and blocks overrides on blocked states", async () => {
-      const expired = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Expired Member",
-        membership: { status: "expired", startDate: lastWeekIST, endDate: yesterdayIST },
-      });
-
-      // Staff cannot override expired plan
-      const staffRes = await gymAStaffAClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: expired.memberId,
-        p_is_override: true,
-        p_override_reason: "Reception trying override",
-      });
-      expect(staffRes.data.code).toBe("override_not_permitted");
-
-      // Manager with blank override reason rejected
-      const emptyReasonRes = await gymAManagerClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: expired.memberId,
-        p_is_override: true,
-        p_override_reason: "   ",
-      });
-      expect(emptyReasonRes.data.code).toBe("invalid_override_reason");
-
-      // Manager with valid reason succeeds and persists audit fields
-      const mgrRes = await gymAManagerClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: expired.memberId,
-        p_is_override: true,
-        p_override_reason: "Grace promised for Friday",
-      });
-      expect(mgrRes.data.success).toBe(true);
-      expect(mgrRes.data.code).toBe("checked_in");
-      expect(mgrRes.data.is_override).toBe(true);
-      expect(mgrRes.data.override_reason).toBe("Grace promised for Friday");
-
-      // Historical override stability after later renewal
-      await serviceClient.from("memberships").insert({
-        gym_id: gymAId,
-        branch_id: branchA1Id,
-        member_id: expired.memberId,
-        plan_id: planActiveId,
-        start_date: todayIST,
-        end_date: nextMonthIST,
-        status: "active",
-      });
-      const histRes = await gymAOwnerClient.rpc("get_attendance_history_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_date: todayIST,
-      });
-      const item = (histRes.data.records as Array<Record<string, unknown>>).find(
-        (r) => r.memberId === expired.memberId
-      );
-      expect(item?.isOverride).toBe(true);
-      expect(item?.overrideReason).toBe("Grace promised for Friday");
-
-      // Future, frozen, inactive, suspended, unassigned cannot be overridden even by Owner
-      const upcoming = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Future Member",
-        membership: { status: "active", startDate: tomorrowIST, endDate: nextMonthIST },
-      });
-      const frozen = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Frozen Member",
-        membership: { status: "frozen", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-      const inactive = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Inactive Member",
-        status: "inactive",
-        membership: { status: "active", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-      const suspended = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Suspended Member",
-        status: "suspended",
-        membership: { status: "active", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-      const unassigned = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Unassigned Member",
-        membership: null,
-      });
-
-      for (const [label, mId, expectedCode] of [
-        ["upcoming", upcoming.memberId, "membership_upcoming"],
-        ["frozen", frozen.memberId, "membership_frozen"],
-        ["inactive", inactive.memberId, "member_inactive"],
-        ["suspended", suspended.memberId, "member_suspended"],
-        ["unassigned", unassigned.memberId, "no_membership"],
-      ] as const) {
-        const res = await gymAOwnerClient.rpc("record_attendance_checkin_v1", {
-          p_gym_id: gymAId,
-          p_branch_id: branchA1Id,
-          p_member_id: mId,
-          p_is_override: true,
-          p_override_reason: `Owner attempt on ${label}`,
+    it.each(["upcoming", "inactive", "suspended", "frozen", "unassigned"] as const)(
+      "denies ordinary attendance and owner grace on %s", async state => {
+        const m = await seedMember({ gymId: gymAId, branchId: branchA1Id, name: state,
+          status: state === "inactive" || state === "suspended" ? state : "active",
+          membership: state === "unassigned" ? null : { ...activeContract(),
+            status: state === "frozen" ? "frozen" : "active",
+            startDate: state === "upcoming" ? tomorrowIST : lastWeekIST },
         });
-        expect(res.data.success, `Expected ${label} blocked`).toBe(false);
-        expect(res.data.code).toBe(expectedCode);
+        const normal = await checkIn(gymAOwnerClient, m.memberId, branchA1Id).throwOnError();
+        expect(normal.data).toMatchObject({ success: false, is_expired: false });
+        if (state === "frozen" || state === "unassigned") {
+          expect(normal.data).toMatchObject({ error: "No eligible membership. Grace requires an expired membership.", needs_manager_override: false });
+        }
+        expect(await history(m.memberId)).toEqual([]);
+        const { data } = await checkIn(gymAOwnerClient, m.memberId, branchA1Id, "Owner request").throwOnError();
+        expect(data.success).toBe(false);
+        expect(typeof data.error).toBe("string");
+        expect(await history(m.memberId)).toEqual([]);
+      });
+
+    it("admits an eligible current membership alongside a frozen one", async () => {
+      const m = await seedMember({ gymId: gymAId, branchId: branchA1Id, name: "Mixed membership",
+        membership: { ...activeContract(), status: "frozen" } });
+      await serviceClient.from("memberships").insert({ member_id: m.memberId, gym_id: gymAId,
+        branch_id: branchA1Id, plan_id: planActiveId, start_date: todayIST, end_date: nextMonthIST,
+        status: "active", agreed_fee: 1000 }).throwOnError();
+      const { data } = await checkIn(gymAStaffAClient, m.memberId).throwOnError();
+      expect(data).toMatchObject({ success: true, already_checked_in: false });
+      expect(await history(m.memberId)).toEqual([expect.objectContaining({ id: data.check_in_id, is_override: false })]);
+    });
+
+    it("serializes simultaneous check-ins and enforces same-day privileged undo", async () => {
+      const m = await seedMember({ gymId: gymAId, branchId: branchA1Id, name: "Concurrent",
+        membership: activeContract() });
+      const old = await serviceClient.from("attendance").insert({ gym_id: gymAId, branch_id: branchA1Id,
+        member_id: m.memberId, check_in_date: yesterdayIST, check_in_method: "staff_manual",
+        verified_by: staffAUserId }).select("id").single().throwOnError();
+      const responses = await Promise.all([gymAStaffAClient, gymAOwnerClient, gymAManagerClient]
+        .map(client => checkIn(client, m.memberId).throwOnError()));
+      const id = responses[0].data.check_in_id;
+      expect(responses.every(r => r.data.success && r.data.check_in_id === id)).toBe(true);
+      expect(responses.map(r => r.data.already_checked_in).sort()).toEqual([false,true,true]);
+      expect((await checkIn(gymAStaffAClient, m.memberId).throwOnError()).data.check_in_id).toBe(id);
+      for (const client of [gymATrainerAClient, gymAStaffAClient]) {
+        expect((await undo(client,id)).data).toMatchObject({ success: false, code: "forbidden" });
       }
-    });
-
-    it("handles concurrent check-ins, network retries, and IST day boundary cleanly", async () => {
-      const m = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Concurrent Runner",
-        membership: { status: "active", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-
-      // Seed yesterday check-in directly (IST midnight boundary check)
-      await serviceClient.from("attendance").insert({
-        gym_id: gymAId,
-        branch_id: branchA1Id,
-        member_id: m.memberId,
-        check_in_date: yesterdayIST,
-        check_in_method: "staff_manual",
-        verified_by: staffAUserId,
-      });
-
-      // Fire 3 concurrent check-ins for todayIST
-      const results = await Promise.all([
-        gymAStaffAClient.rpc("record_attendance_checkin_v1", {
-          p_gym_id: gymAId,
-          p_branch_id: branchA1Id,
-          p_member_id: m.memberId,
-        }),
-        gymAOwnerClient.rpc("record_attendance_checkin_v1", {
-          p_gym_id: gymAId,
-          p_branch_id: branchA1Id,
-          p_member_id: m.memberId,
-        }),
-        gymAManagerClient.rpc("record_attendance_checkin_v1", {
-          p_gym_id: gymAId,
-          p_branch_id: branchA1Id,
-          p_member_id: m.memberId,
-        }),
-      ]);
-
-      const checkedInCount = results.filter((r) => r.data?.code === "checked_in").length;
-      const alreadyCount = results.filter((r) => r.data?.code === "already_checked_in").length;
-      expect(checkedInCount).toBe(1);
-      expect(alreadyCount).toBe(2);
-
-      // Network retry returns consistent already_checked_in
-      const retry = await gymAStaffAClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: m.memberId,
-      });
-      expect(retry.data.code).toBe("already_checked_in");
-
-      const { count } = await serviceClient
-        .from("attendance")
-        .select("id", { count: "exact", head: true })
-        .eq("member_id", m.memberId)
-        .eq("check_in_date", todayIST);
-      expect(count).toBe(1);
-    });
-
-    it("enforces same-day undo ownership/roles, blocks historical undo, and allows re-check-in after undo", async () => {
-      const m = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Undo Flow Member",
-        membership: { status: "active", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-
-      const ci = await gymAStaffAClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: m.memberId,
-      });
-      const attId = ci.data.attendance_id as string;
-
-      // Trainer cannot undo Staff A's check-in
-      const trainerUndo = await gymATrainerAClient.rpc("undo_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_attendance_id: attId,
-      });
-      expect(trainerUndo.data.success).toBe(false);
-      expect(trainerUndo.data.code).toBe("undo_not_permitted");
-
-      // Staff A can undo own today check-in
-      const staffUndo = await gymAStaffAClient.rpc("undo_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_attendance_id: attId,
-      });
-      expect(staffUndo.data.success).toBe(true);
-      expect(staffUndo.data.code).toBe("undone");
-
-      // Repeated undo is idempotent
-      const doubleUndo = await gymAStaffAClient.rpc("undo_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_attendance_id: attId,
-      });
-      expect(doubleUndo.data.success).toBe(true);
-      expect(doubleUndo.data.code).toBe("already_removed");
-
-      // Re-check-in after undo succeeds
-      const reCheckIn = await gymATrainerAClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: m.memberId,
-      });
-      expect(reCheckIn.data.code).toBe("checked_in");
-
-      // Manager can undo trainer's same-day check-in
-      const mgrUndo = await gymAManagerClient.rpc("undo_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_attendance_id: reCheckIn.data.attendance_id,
-      });
-      expect(mgrUndo.data.code).toBe("undone");
-
-      // Historical attendance cannot be undone even by Owner
-      const { data: oldRow } = await serviceClient
-        .from("attendance")
-        .insert({
-          gym_id: gymAId,
-          branch_id: branchA1Id,
-          member_id: m.memberId,
-          check_in_date: yesterdayIST,
-          check_in_method: "staff_manual",
-          verified_by: ownerAUserId,
-        })
-        .select("id")
-        .single();
-      const histUndo = await gymAOwnerClient.rpc("undo_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_attendance_id: oldRow!.id,
-      });
-      expect(histUndo.data.success).toBe(false);
-      expect(histUndo.data.code).toBe("historical_undo_forbidden");
-    });
-
-    it("enforces cross-tenant, cross-branch, unmapped/suspended staff, anon, and member portal RLS defenses", async () => {
-      const mA2 = await seedMember({
-        gymId: gymAId,
-        branchId: branchA2Id,
-        name: "Branch A2 Member",
-        membership: { status: "active", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-
-      // Unauthenticated anon rejected at function privilege level
-      const anonRes = await anonClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA2Id,
-        p_member_id: mA2.memberId,
-      });
-      expect(anonRes.error).not.toBeNull();
-
-      // Cross-tenant Gym B owner blocked with zero member data
-      const crossTenant = await gymBOwnerClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA2Id,
-        p_member_id: mA2.memberId,
-      });
-      expect(crossTenant.data.code).toBe("forbidden");
-
-      // Cross-branch mismatch (Staff A1 calling Branch A2 or mismatching member/branch)
-      const wrongBranchStaff = await gymAStaffAClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA2Id,
-        p_member_id: mA2.memberId,
-      });
-      expect(wrongBranchStaff.data.code).toBe("forbidden");
-
-      const mismatchBranchOwner = await gymAOwnerClient.rpc("record_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_branch_id: branchA1Id,
-        p_member_id: mA2.memberId,
-      });
-      expect(mismatchBranchOwner.data.code).toBe("forbidden");
-
-      // Unmapped & suspended staff blocked
-      expect(
-        (
-          await gymAUnmappedStaffClient.rpc("record_attendance_checkin_v1", {
-            p_gym_id: gymAId,
-            p_branch_id: branchA1Id,
-            p_member_id: mA2.memberId,
-          })
-        ).data.code
-      ).toBe("forbidden");
-      expect(
-        (
-          await gymASuspendedStaffClient.rpc("record_attendance_checkin_v1", {
-            p_gym_id: gymAId,
-            p_branch_id: branchA1Id,
-            p_member_id: mA2.memberId,
-          })
-        ).data.code
-      ).toBe("forbidden");
-
-      // Member portal direct API bypass blocked for expired contract, and ambiguity handled cleanly
-      const portalExpired = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Portal Expired",
-        userId: portalUserId,
-        membership: { status: "expired", startDate: lastWeekIST, endDate: yesterdayIST },
-      });
-      const directPortalBypass = await portalMemberClient.from("attendance").insert({
-        branch_id: branchA1Id,
-        member_id: portalExpired.memberId,
-        check_in_date: todayIST,
-        check_in_method: "member_portal",
-      });
-      expect(directPortalBypass.error).not.toBeNull();
-
-      // Add second member record in same gym -> test explicit ambiguity detection
-      const portalActive = await seedMember({
-        gymId: gymAId,
-        branchId: branchA2Id,
-        name: "Portal Active",
-        userId: portalUserId,
-        membership: { status: "active", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-      const ambiguousSelf = await portalMemberClient.rpc("member_self_checkin_v1", {
-        p_gym_id: gymAId,
-      });
-      expect(ambiguousSelf.data.code).toBe("ambiguous_member_profile");
-
-      const targetedSelf = await portalMemberClient.rpc("member_self_checkin_v1", {
-        p_gym_id: gymAId,
-        p_member_id: portalActive.memberId,
-      });
-      expect(targetedSelf.data.code).toBe("checked_in");
-      expect(targetedSelf.data.check_in_method).toBe("member_portal");
-
-      // Staff cannot undo member self check-in
-      const staffUndoPortal = await gymAStaffAClient.rpc("undo_attendance_checkin_v1", {
-        p_gym_id: gymAId,
-        p_attendance_id: targetedSelf.data.attendance_id,
-      });
-      expect(staffUndoPortal.data.code).toBe("undo_not_permitted");
-
-      // Profiles RLS isolation: Gym A staff sees ownerA (even without gym_users row) but NOT Gym B owner
-      const { data: visibleProfiles } = await gymAStaffAClient
-        .from("profiles")
-        .select("id, full_name");
-      const visibleIds = (visibleProfiles || []).map((p) => p.id);
-      expect(visibleIds).toContain(ownerAUserId);
-      expect(visibleIds).not.toContain(portalUserId);
-      expect(visibleIds).not.toContain(
-        (await gymBOwnerClient.auth.getUser()).data.user!.id
-      );
-
-      // Concurrent check-in vs simultaneous membership freeze/cancellation
-      const raceMember = await seedMember({
-        gymId: gymAId,
-        branchId: branchA1Id,
-        name: "Concurrent State Flip",
-        membership: { status: "active", startDate: lastWeekIST, endDate: nextMonthIST },
-      });
-      const [ciRace, cancelRace] = await Promise.all([
-        gymAStaffAClient.rpc("record_attendance_checkin_v1", {
-          p_gym_id: gymAId,
-          p_branch_id: branchA1Id,
-          p_member_id: raceMember.memberId,
-        }),
-        serviceClient
-          .from("memberships")
-          .update({ status: "cancelled" })
-          .eq("id", raceMember.membershipId!),
-      ]);
-      expect(cancelRace.error).toBeNull();
-      // Serialized cleanly under row lock: either checked_in before cancel OR no_membership after cancel
-      expect(["checked_in", "no_membership"]).toContain(ciRace.data.code);
+      expect((await undo(gymAOwnerClient,old.data.id)).data.code).toBe("date_locked");
+      expect((await history(m.memberId)).map(r => r.id)).toEqual([old.data.id,id]);
+      expect((await undo(gymAManagerClient,id)).data.code).toBe("undone");
+      expect((await undo(gymAManagerClient,id)).data.code).toBe("already_removed");
+      const fresh = await checkIn(gymATrainerAClient,m.memberId).throwOnError();
+      expect(fresh.data.already_checked_in).toBe(false);
+      expect(fresh.data.check_in_id).not.toBe(id);
+      expect((await history(m.memberId)).map(r => r.id)).toEqual([old.data.id,fresh.data.check_in_id]);
       expect(getISTDateString(new Date())).toBe(todayIST);
+    });
+
+    it("enforces branch scope, portal eligibility, profile scope and revocation", async () => {
+      const south = await seedMember({ gymId: gymAId, branchId: branchA2Id, name: "Portal South",
+        userId: portalUserId, membership: activeContract() });
+      for (const client of [anonClient,gymBOwnerClient,gymAStaffAClient,gymAUnmappedStaffClient,gymASuspendedStaffClient]) {
+        const result = await checkIn(client,south.memberId,branchA2Id);
+        expect(result.error?.code).toBe("42501");
+        expect(result.data).toBeNull();
+      }
+      expect((await checkIn(gymAOwnerClient,south.memberId,branchA1Id)).error?.code).toBe("42501");
+      expect(await history(south.memberId)).toEqual([]);
+      const expired = await seedMember({ gymId: gymAId, branchId: branchA1Id, name: "Portal expired",
+        userId: portalUserId, membership: {status:"expired",startDate:lastWeekIST,endDate:yesterdayIST} });
+      const direct = await portalMemberClient.from("attendance").insert({gym_id:gymAId,branch_id:branchA1Id,
+        member_id:expired.memberId,check_in_date:todayIST,check_in_method:"member_portal"});
+      expect(direct.error?.code).toBe("42501");
+      const self = (id?: string) => portalMemberClient.rpc("member_self_checkin_v1",
+        { p_gym_id: gymAId, p_member_id: id ?? null }).throwOnError();
+      expect((await self()).data.code).toBe("ambiguous");
+      expect((await self(expired.memberId)).data.code).toBe("expired");
+      expect(await history(expired.memberId)).toEqual([]);
+      const portal = await self(south.memberId);
+      expect(portal.data.success).toBe(true);
+      expect((await undo(gymAStaffAClient, portal.data.check_in_id)).data.code).toBe("forbidden");
+      expect(await history(south.memberId)).toEqual([expect.objectContaining({
+        id:portal.data.check_in_id,check_in_method:"member_portal",
+      })]);
+      const foreign = (await gymBOwnerClient.auth.getUser()).data.user!.id;
+      const profiles = await gymAStaffAClient.from("profiles").select("id")
+        .in("id",[ownerAUserId,portalUserId,foreign]).throwOnError();
+      expect(profiles.data).toEqual([{id:ownerAUserId}]);
+
+      const race = await seedMember({ gymId:gymAId,branchId:branchA1Id,name:"Concurrent cancel",
+        membership:activeContract() });
+      const [check] = await Promise.all([checkIn(gymAStaffAClient,race.memberId).throwOnError(),
+        serviceClient.from("memberships").update({status:"cancelled"}).eq("id",race.membershipId!)
+          .select("id").single().throwOnError()]);
+      if (check.data.success) {
+        expect((await history(race.memberId)).map(r => r.id)).toEqual([check.data.check_in_id]);
+      } else {
+        expect(check.data).toMatchObject({success:false,error:"No eligible membership. Grace requires an expired membership.",is_expired:false});
+        expect(await history(race.memberId)).toEqual([]);
+      }
     });
   }
 );

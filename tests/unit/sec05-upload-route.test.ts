@@ -14,7 +14,10 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(),
 }));
 
+vi.mock("server-only", () => ({}));
 import { POST } from "@/app/api/storage/upload/route";
+import { POST as remove } from "@/app/api/storage/remove/route";
+import { POST as sign } from "@/app/api/storage/signed-url/route";
 import { MAX_UPLOAD_REQUEST_BYTES } from "@/lib/storage/constants";
 
 describe("SEC-05 Upload Route Resource Bounds & Auth", () => {
@@ -22,14 +25,18 @@ describe("SEC-05 Upload Route Resource Bounds & Auth", () => {
     mockAuthState.user = { id: "55555555-5555-4555-8555-555555555555", email: "user@gymapra.com" };
   });
 
-  it("rejects unauthenticated requests with 401 before parsing body", async () => {
+  it.each([["upload", POST], ["remove", remove], ["signed-url", sign]] as const)(
+    "rejects anonymous %s before reading the body", async (route, handler) => {
     mockAuthState.user = null;
-    const req = new Request("http://127.0.0.1/api/storage/upload", {
+    const req = new Request("http://127.0.0.1/api/storage/" + route, {
       method: "POST",
       body: "unparsed-body",
     });
-    const res = await POST(req);
+    const res = await handler(req);
     expect(res.status).toBe(401);
+    expect(req.bodyUsed).toBe(false);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(await res.json()).toEqual({ success: false, error: "Authentication required." });
   });
 
   it("rejects oversized declared Content-Length with 413 before multipart parsing", async () => {

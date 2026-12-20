@@ -76,7 +76,7 @@ export default async function MembershipsPage({
   let membershipsQuery = supabase
     .from("memberships")
     .select(
-      "id, member_id, plan_id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(id, name, price, duration_days), members(id, full_name, phone, email, branch_id, imported_at, branches(name))"
+      "id, member_id, branch_id, plan_id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(id, name, price, duration_days), members(id, full_name, phone, email, branch_id, imported_at, branches(name))"
     )
     .order("end_date", { ascending: false });
 
@@ -176,6 +176,7 @@ export default async function MembershipsPage({
   interface RawMembershipRow {
     id: string;
     member_id: string;
+    branch_id?: string | null;
     plan_id: string;
     start_date: string;
     end_date: string;
@@ -191,6 +192,37 @@ export default async function MembershipsPage({
   }
 
   const membershipRows = (membershipsRes.data || []) as unknown as RawMembershipRow[];
+
+  const missingHistoricalMemberIds = Array.from(
+    new Set(
+      membershipRows
+        .filter((m) => !m.members && m.member_id)
+        .map((m) => m.member_id)
+    )
+  );
+  interface HistoricalMemberRef {
+    member_id: string;
+    member_label: string;
+    reference_code: string;
+    is_transferred: boolean;
+  }
+  const historicalMemberRefMap = new Map<string, HistoricalMemberRef>();
+  if (
+    !hasReadError &&
+    missingHistoricalMemberIds.length > 0 &&
+    typeof supabase.rpc === "function"
+  ) {
+    const { data: refsData } = await supabase.rpc(
+      "get_historical_financial_member_refs_v1",
+      {
+        p_gym_id: gymId,
+        p_member_ids: missingHistoricalMemberIds,
+      }
+    );
+    for (const ref of (refsData || []) as HistoricalMemberRef[]) {
+      historicalMemberRefMap.set(ref.member_id, ref);
+    }
+  }
 
   // Plan subscriber & usage counters
   const planUsageCounts = new Map<string, number>();
@@ -218,13 +250,15 @@ export default async function MembershipsPage({
     }
 
     const member = m.members;
-    if (!member) return;
+    const histRef = !member ? historicalMemberRefMap.get(m.member_id) : undefined;
+    const recordBranchId = m.branch_id || member?.branch_id || "";
+    if (!member && !histRef) return;
 
-    // Strict tenant & branch authorization filtering
+    // Strict tenant & branch authorization filtering using historical record branch when member profile is out-of-branch
     if (branchContext.selectedBranchId) {
-      if (member.branch_id !== branchContext.selectedBranchId) return;
+      if (recordBranchId !== branchContext.selectedBranchId) return;
     } else if (branchContext.effectiveBranchIds.length > 0) {
-      if (!branchContext.effectiveBranchIds.includes(member.branch_id)) return;
+      if (!branchContext.effectiveBranchIds.includes(recordBranchId)) return;
     }
 
     const plan = m.membership_plans;
@@ -237,12 +271,14 @@ export default async function MembershipsPage({
       openingDueAmount: m.opening_due_amount,
       planPrice: plan?.price ?? null,
       verifiedPaymentsTotal: paidAmount,
-      memberImportedAt: member.imported_at,
+      memberImportedAt: member?.imported_at,
       membershipCreatedAt: m.created_at,
       membershipNotes: m.notes,
     });
 
-    const memberCode = `#${member.phone ? member.phone.slice(-4) : "1001"}`;
+    const memberCode = member
+      ? `#${member.phone ? member.phone.slice(-4) : "1001"}`
+      : histRef?.reference_code || "#HIST";
     const isTrial =
       planPrice === 0 || (plan?.name || "").toLowerCase().includes("trial");
 
@@ -258,11 +294,14 @@ export default async function MembershipsPage({
     formattedMemberships.push({
       id: m.id,
       memberId: m.member_id,
-      memberName: member.full_name,
-      memberPhone: member.phone,
-      memberEmail: member.email,
-      branchId: member.branch_id,
-      branchName: member.branches?.name || "Main Branch",
+      memberName: member?.full_name || histRef?.member_label || "Transferred Member",
+      memberPhone: member?.phone || histRef?.reference_code || "",
+      memberEmail: member?.email ?? null,
+      branchId: recordBranchId,
+      branchName:
+        member?.branches?.name ||
+        branches.find((b) => b.id === recordBranchId)?.name ||
+        "Historical Branch",
       planId: plan?.id || "",
       planName: plan?.name || "Standard Plan",
       planPrice: financials.effectiveAgreedFee ?? planPrice,
@@ -271,13 +310,13 @@ export default async function MembershipsPage({
       endDate: m.end_date,
       status: effectiveStatus,
       isUpcoming: lifecycle.isUpcoming,
-      isBalanceKnown: balancesUnavailable ? false : financials.isBalanceKnown,
+      isBalanceKnown: balancesUnavailable || !member ? false : financials.isBalanceKnown,
       daysRemaining: lifecycle.daysLeft,
       isExpiringSoon: lifecycle.isExpiringSoon,
       totalPaid: balancesUnavailable
         ? 0
         : (financials.totalKnownPaid ?? Math.round(paidAmount * 100) / 100),
-      totalDue: balancesUnavailable ? null : financials.currentDue,
+      totalDue: balancesUnavailable || !member ? null : financials.currentDue,
       notes: m.notes,
       memberCode,
       isTrial,

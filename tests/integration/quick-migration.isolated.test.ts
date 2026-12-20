@@ -1,28 +1,17 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { type SupabaseClient } from "@supabase/supabase-js";
+import { recoverFinalB } from "./final-b-cleanup.mjs";
 import crypto from "node:crypto";
+import { getIsolatedStagingClients } from "../helpers/supabase-test-client";
 
 /**
  * Isolated Hosted Supabase Test Integration Suite for QM-01 + QM-02
  *
- * Strictly skips unless explicit isolated test project credentials are provided.
- * Refuses to execute against the production Supabase ref (isuuitopdcplbmsbboel).
- *
- * Run against an isolated Supabase test project (with 01, 02, and QM-02 SQL applied):
- *   TEST_SUPABASE_URL="https://<your-test-ref>.supabase.co" \
- *   TEST_SUPABASE_ANON_KEY="..." \
- *   TEST_SUPABASE_SERVICE_ROLE_KEY="..." \
- *   npx vitest run tests/integration/quick-migration.isolated.test.ts
+ * Fails closed unless explicit isolated staging credentials (qlnixtidydervmkldiyw)
+ * and GYMAPRA_HOSTED_TEST_APPROVED=YES_STAGING_HOSTED_TESTS are verified.
  */
 
-const TEST_URL = process.env.TEST_SUPABASE_URL || "";
-const TEST_ANON_KEY = process.env.TEST_SUPABASE_ANON_KEY || "";
-const TEST_SERVICE_KEY = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY || "";
-const PRODUCTION_REF = "isuuitopdcplbmsbboel";
-
-const hasIsolatedCredentials = Boolean(TEST_URL && TEST_ANON_KEY && TEST_SERVICE_KEY);
-
-describe.skipIf(!hasIsolatedCredentials)(
+describe(
   "QM-01 & QM-02 Authenticated Database Integration (Isolated Test DB)",
   () => {
     let serviceClient: SupabaseClient;
@@ -41,30 +30,28 @@ describe.skipIf(!hasIsolatedCredentials)(
     let mappedManagerUserId: string;
     let unmappedManagerUserId: string;
 
+    const marker = "final-b-" + crypto.randomUUID();
+    const users: string[] = [];
+
     beforeAll(async () => {
-      if (TEST_URL.includes(PRODUCTION_REF)) {
-        throw new Error(
-          `Refusing to run isolated integration tests against production project (${PRODUCTION_REF}).`
-        );
-      }
+      const clients = getIsolatedStagingClients();
+      serviceClient = clients.serviceClient;
+      const createAnonSessionClient = clients.createAnonSessionClient;
 
-      serviceClient = createClient(TEST_URL, TEST_SERVICE_KEY, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
-
-      const suffix = crypto.randomBytes(4).toString("hex");
+      console.log("Quick Migration fixture marker", marker);
       const createTestUser = async (tag: string) => {
-        const email = `qm-${tag}-${suffix}@gymapra-test.local`;
-        const password = `TestPass!${suffix}99`;
+        const email = `${marker}-qm-${tag}@gymapra-test.local`;
+        const password = crypto.randomUUID() + "Aa1!";
         const { data, error } = await serviceClient.auth.admin.createUser({
           email,
           password,
           email_confirm: true,
+          app_metadata: { final_b_run: marker },
         });
         if (error || !data.user) throw new Error(`Failed creating test user: ${error?.message}`);
-        const client = createClient(TEST_URL, TEST_ANON_KEY, {
-          auth: { autoRefreshToken: false, persistSession: false },
-        });
+        users.push(data.user.id);
+        await serviceClient.from("profiles").upsert({ id: data.user.id, full_name: tag }).throwOnError();
+        const client = createAnonSessionClient();
         const signIn = await client.auth.signInWithPassword({ email, password });
         if (signIn.error) throw new Error(`Failed sign-in ${tag}: ${signIn.error.message}`);
         return { userId: data.user.id, client };
@@ -85,7 +72,7 @@ describe.skipIf(!hasIsolatedCredentials)(
 
       const { data: acct, error: acctErr } = await serviceClient
         .from("accounts")
-        .insert({ name: `QM Test Account ${suffix}`, owner_id: ownerUserId })
+        .insert({ owner_id: ownerUserId })
         .select("id")
         .single();
       if (acctErr || !acct) throw new Error(acctErr?.message || "Account insert failed");
@@ -93,7 +80,7 @@ describe.skipIf(!hasIsolatedCredentials)(
 
       const { data: gym, error: gymErr } = await serviceClient
         .from("gyms")
-        .insert({ account_id: accountId, name: `QM Gym ${suffix}` })
+        .insert({ account_id: accountId, name: marker })
         .select("id")
         .single();
       if (gymErr || !gym) throw new Error(gymErr?.message || "Gym insert failed");
@@ -117,19 +104,16 @@ describe.skipIf(!hasIsolatedCredentials)(
         { gym_id: gymId, user_id: staffUserId, role: "staff", status: "active" },
         { gym_id: gymId, user_id: mappedManagerUserId, role: "manager", status: "active" },
         { gym_id: gymId, user_id: unmappedManagerUserId, role: "manager", status: "active" },
-      ]);
+      ]).throwOnError();
 
       const { data: mappedGu } = await serviceClient
         .from("gym_users")
         .select("id")
         .eq("gym_id", gymId)
         .eq("user_id", mappedManagerUserId)
-        .single();
-      if (mappedGu) {
-        await serviceClient
-          .from("user_branch_access")
-          .insert({ gym_user_id: mappedGu.id, branch_id: branchAId });
-      }
+        .single().throwOnError();
+      await serviceClient.from("user_branch_access")
+        .insert({ gym_user_id: mappedGu.id, branch_id: branchAId }).throwOnError();
 
       const { data: plan, error: planErr } = await serviceClient
         .from("membership_plans")
@@ -144,28 +128,13 @@ describe.skipIf(!hasIsolatedCredentials)(
         .single();
       if (planErr || !plan) throw new Error(planErr?.message || "Plan insert failed");
       planAId = plan.id;
-    });
+    }, 120_000);
 
     afterAll(async () => {
       if (!serviceClient) return;
-      if (gymId) {
-        await serviceClient.from("attendance").delete().eq("gym_id", gymId);
-        await serviceClient.from("invitations").delete().eq("gym_id", gymId);
-        await serviceClient.from("payments").delete().eq("gym_id", gymId);
-        await serviceClient.from("memberships").delete().eq("gym_id", gymId);
-        await serviceClient.from("members").delete().eq("gym_id", gymId);
-        await serviceClient.from("membership_plans").delete().eq("branch_id", branchAId);
-        await serviceClient.from("gym_users").delete().eq("gym_id", gymId);
-        await serviceClient.from("branches").delete().eq("gym_id", gymId);
-        await serviceClient.from("gyms").delete().eq("id", gymId);
-      }
-      if (accountId) {
-        await serviceClient.from("accounts").delete().eq("id", accountId);
-      }
-      for (const uid of [ownerUserId, staffUserId, mappedManagerUserId, unmappedManagerUserId]) {
-        if (uid) await serviceClient.auth.admin.deleteUser(uid);
-      }
-    });
+      const result = await recoverFinalB(serviceClient, marker, { apply: true, approval: marker, expectedUsers: users });
+      expect(result).toMatchObject({ verifiedEmpty: true });
+    }, 120_000);
 
     it("denies staff, unmapped manager, and cross-branch manager calls to quick_import_members_v1", async () => {
       const sampleRow = [
@@ -184,21 +153,24 @@ describe.skipIf(!hasIsolatedCredentials)(
         p_branch_id: branchAId,
         p_rows: sampleRow,
       });
-      expect(staffCall.error).toBeTruthy();
+      expect(staffCall.error?.code).toBe("42501");
 
       const unmappedCall = await unmappedManagerClient.rpc("quick_import_members_v1", {
         p_gym_id: gymId,
         p_branch_id: branchAId,
         p_rows: sampleRow,
       });
-      expect(unmappedCall.error).toBeTruthy();
+      expect(unmappedCall.error?.code).toBe("42501");
 
       const crossBranchCall = await mappedManagerClient.rpc("quick_import_members_v1", {
         p_gym_id: gymId,
         p_branch_id: branchBId,
         p_rows: sampleRow,
       });
-      expect(crossBranchCall.error).toBeTruthy();
+      expect(crossBranchCall.error?.code).toBe("42501");
+      const { data } = await serviceClient.from("members").select("id").eq("gym_id", gymId)
+        .eq("phone", sampleRow[0].phone).throwOnError();
+      expect(data).toEqual([]);
     });
 
     it("imports atomic members+memberships via RPC without creating fake payments and supports idempotent retry", async () => {
@@ -248,6 +220,17 @@ describe.skipIf(!hasIsolatedCredentials)(
         .select("id", { count: "exact", head: true })
         .eq("gym_id", gymId);
       expect(paymentCount).toBe(0);
+      const ids = first.data.map((r: { member_id: string }) => r.member_id);
+      const { data: contracts } = await serviceClient.from("memberships")
+        .select("member_id,plan_id,is_imported,agreed_fee,opening_paid_amount,opening_due_amount")
+        .in("member_id", ids).throwOnError();
+      expect(contracts).toHaveLength(2);
+      expect(contracts).toEqual(expect.arrayContaining([
+        { member_id: ids[0], plan_id: planAId, is_imported: true, agreed_fee: 1500,
+          opening_paid_amount: 1000, opening_due_amount: 500 },
+        { member_id: ids[1], plan_id: planAId, is_imported: true, agreed_fee: null,
+          opening_paid_amount: null, opening_due_amount: null },
+      ]));
 
       // Idempotent retry returns already_imported
       const retry = await ownerClient.rpc("quick_import_members_v1", {
@@ -256,6 +239,7 @@ describe.skipIf(!hasIsolatedCredentials)(
         p_rows: rows,
       });
       expect(retry.error).toBeNull();
+      expect(retry.data.map((r: { member_id: string }) => r.member_id)).toEqual(ids);
       expect(retry.data.map((r: { status: string }) => r.status)).toEqual([
         "already_imported",
         "already_imported",
@@ -306,6 +290,13 @@ describe.skipIf(!hasIsolatedCredentials)(
       expect(enrollRes.error).toBeNull();
       expect(importRes.error).toBeNull();
 
+      if (enrollRes.data.success) {
+        expect(importRes.data[0]).toMatchObject({ status: "skipped", reason: "Possible duplicate in gym; review manually" });
+      } else {
+        expect(enrollRes.data.code).toBe("DUPLICATE_PHONE");
+        expect(importRes.data[0].status).toBe("imported");
+      }
+
       // Legitimate shared family phone number allowed explicitly
       const familyRes = await ownerClient.rpc("quick_enroll_member_v1", {
         p_gym_id: gymId,
@@ -318,43 +309,40 @@ describe.skipIf(!hasIsolatedCredentials)(
       expect(familyRes.data.success).toBe(true);
     });
 
-    it("enforces database-level payments_gym_idempotency_idx unique index across concurrent payment writes", async () => {
-      const { data: mem } = await serviceClient
-        .from("members")
-        .select("id")
-        .eq("gym_id", gymId)
-        .limit(1)
-        .single();
-      expect(mem).toBeTruthy();
-
-      const idemKey = `pay-conc-${crypto.randomUUID()}`;
-      const [r1, r2] = await Promise.all([
-        ownerClient.from("payments").insert({
-          gym_id: gymId,
-          branch_id: branchAId,
-          member_id: mem!.id,
-          amount: 500,
-          payment_method: "cash",
-          payment_status: "paid",
-          payment_date: "2026-12-14",
-          idempotency_key: idemKey,
-        }),
-        ownerClient.from("payments").insert({
-          gym_id: gymId,
-          branch_id: branchAId,
-          member_id: mem!.id,
-          amount: 500,
-          payment_method: "cash",
-          payment_status: "paid",
-          payment_date: "2026-12-14",
-          idempotency_key: idemKey,
-        }),
-      ]);
-
-      const successes = [r1, r2].filter((r) => !r.error);
-      const uniqueConflicts = [r1, r2].filter((r) => r.error?.code === "23505");
-      expect(successes).toHaveLength(1);
-      expect(uniqueConflicts).toHaveLength(1);
+    it("persists one payment for two concurrent collections using the same key", async () => {
+      const { data: enrolled } = await ownerClient.rpc("quick_enroll_member_v1", {
+        p_gym_id: gymId, p_branch_id: branchAId, p_full_name: "Payment retry",
+        p_phone: "9876501777", p_plan_id: planAId,
+      }).throwOnError();
+      expect(enrolled.success).toBe(true);
+      const key = crypto.randomUUID();
+      const direct = await ownerClient.from("payments").insert({
+        gym_id: gymId, branch_id: branchAId, member_id: enrolled.member_id,
+        membership_id: enrolled.membership_id, amount: 500, payment_method: "cash",
+        payment_status: "paid", idempotency_key: key,
+      });
+      expect(direct.error?.code).toBe("42501");
+      const before = await serviceClient.from("payments").select("id")
+        .eq("membership_id", enrolled.membership_id).throwOnError();
+      expect(before.data).toEqual([]);
+      const collect = () => ownerClient.rpc("record_payment_v1", {
+        p_gym_id: gymId, p_branch_id: branchAId, p_member_id: enrolled.member_id,
+        p_membership_id: enrolled.membership_id, p_amount: 500, p_idempotency_key: key,
+      }).throwOnError();
+      const results = await Promise.all([collect(), collect()]);
+      expect(results.map(r => r.data.is_duplicate).sort()).toEqual([false, true]);
+      expect(results[0].data.payment_id).toBe(results[1].data.payment_id);
+      // Independently exercise the underlying unique constraint using the fixture's
+      // existing key. Only the preceding authenticated RPCs may collect money.
+      const collision = await serviceClient.from("payments").insert({
+        gym_id: gymId, branch_id: branchAId, member_id: enrolled.member_id,
+        membership_id: enrolled.membership_id, amount: 500, payment_method: "cash",
+        payment_status: "paid", status: "paid", created_by: ownerUserId, idempotency_key: key,
+      });
+      expect(collision.error?.code).toBe("23505");
+      const { data } = await serviceClient.from("payments").select("id,amount,idempotency_key")
+        .eq("membership_id", enrolled.membership_id).throwOnError();
+      expect(data).toEqual([{ id: results[0].data.payment_id, amount: 500, idempotency_key: key }]);
     });
   }
 );

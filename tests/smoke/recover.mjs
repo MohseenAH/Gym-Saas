@@ -1,4 +1,4 @@
-import { recoverOwners, stagingAdmin } from "./cleanup.mjs";
+import { recoverOwners, recoverSmokeRun, stagingAdmin, validateSmokeRunTag } from "./cleanup.mjs";
 
 // Fixed owner UUIDs and run tags from the first interrupted SMK execution.
 // Never enumerate Auth users or select candidates by email pattern.
@@ -15,11 +15,40 @@ const roster = [
   ["7b0a5cd4-5d8a-4c30-bb99-3174051ac5e9", "a8a3620c-85a"], // SMK-10
 ];
 
+function parseCliArgs(args) {
+  let runTag = null;
+  let mode = null;
+  for (const arg of args) {
+    if (arg.startsWith("--run=")) {
+      if (runTag !== null) throw Error("Duplicate --run argument");
+      runTag = arg.slice("--run=".length);
+    } else if (arg === "--check" || arg === "--apply") {
+      if (mode !== null) throw Error("Specify either --check or --apply, not both");
+      mode = arg;
+    } else {
+      throw Error("Unsupported argument: " + arg);
+    }
+  }
+  return { runTag, mode };
+}
+
 async function main() {
-  const args = process.argv.slice(2);
-  if (args.length !== 1 || !["--check", "--apply"].includes(args[0]))
-    throw Error("Specify --check or --apply");
-  const apply = args[0] === "--apply";
+  const { runTag, mode } = parseCliArgs(process.argv.slice(2));
+
+  if (runTag !== null) {
+    const validatedTag = validateSmokeRunTag(runTag);
+    const apply = mode === "--apply";
+    const expectedApproval = "YES_RECOVER_SMOKE_" + validatedTag.toUpperCase().replace(/-/g, "_");
+    if (apply && process.env.GYMAPRA_SMOKE_CLEANUP_APPROVED !== expectedApproval) {
+      throw Error("Separate owner approval required: set GYMAPRA_SMOKE_CLEANUP_APPROVED=" + expectedApproval);
+    }
+    const summary = await recoverSmokeRun(stagingAdmin(), validatedTag, { apply });
+    console.log(JSON.stringify(summary, null, 2));
+    return;
+  }
+
+  if (!mode) throw Error("Specify --run=<smoke_tag> [--check|--apply] or --check / --apply");
+  const apply = mode === "--apply";
   if (apply && process.env.GYMAPRA_SMOKE_CLEANUP_APPROVED !== "YES_FIRST_TEN")
     throw Error("Separate owner approval required for staging cleanup");
   if (new Set(roster.map(([id]) => id)).size !== 10 || new Set(roster.map(([, tag]) => tag)).size !== 10 || roster.length !== 10)

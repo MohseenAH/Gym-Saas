@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import {
   isLegacyHttpUrl,
+  isBucketObjectPath,
   SIGNED_URL_TTL_SECONDS,
   type StorageBucketId,
 } from "./constants";
@@ -31,7 +32,7 @@ export async function resolvePrivateStorageUrls(
       result.set(trimmed, trimmed);
       continue;
     }
-    if (!seen.has(trimmed)) {
+    if (isBucketObjectPath(bucket, trimmed) && !seen.has(trimmed)) {
       seen.add(trimmed);
       uniqueStoragePaths.push(trimmed);
     }

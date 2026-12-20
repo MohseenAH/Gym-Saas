@@ -201,13 +201,11 @@ function InviteStaffModalInner({
 
       try {
         onSuccess?.();
-      } catch (err) {
-        console.error("Post-invite callback warning:", err);
+      } catch {
+        console.warn("Post-invite callback warning");
       }
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "An unexpected error occurred";
-      setError(message);
+    } catch {
+      setError("Unable to create invitation. Check the invitation list before retrying.");
       setLoading(false);
     }
   }

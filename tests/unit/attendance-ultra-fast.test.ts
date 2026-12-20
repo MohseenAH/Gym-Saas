@@ -30,6 +30,7 @@ let mockExistingAttendance: { id: string; check_in_time: string } | null = null;
 let mockDeletedAttendance: { id: string } | null = null;
 let mockDeleteFilters: Record<string, unknown> = {};
 let mockServerRpcMode: "ok" | "missing" = "ok";
+const browserCall = vi.fn();
 let mockBrowserRpcMode: "ok" | "missing" = "ok";
 
 const delay = (ms: number) =>
@@ -47,7 +48,8 @@ vi.mock("@/lib/auth/guard", () => ({
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: vi.fn(() => ({
-    rpc: vi.fn().mockImplementation(async (fnName: string) => {
+    rpc: vi.fn().mockImplementation(async (fnName: string, args: unknown) => {
+      browserCall(fnName, args);
       queryEvents.push({ table: `browser_rpc:${fnName}`, op: "rpc", startedAt: performance.now() });
       await delay(simulatedDelayFn());
       if (mockBrowserRpcMode === "missing") {
@@ -416,6 +418,28 @@ describe("Sub-500ms Manual Attendance Suite", () => {
     expect(
       fs.existsSync(path.resolve(process.cwd(), "supabase/migrations/20261215000004_attendance_audit_and_rpc_lockdown.sql"))
     ).toBe(true);
+  });
+
+  it("sends the selected grace reason through the five-argument browser RPC only for overrides", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.invalid");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "offline");
+    try {
+      for (const isOverride of [true, false]) {
+        browserCall.mockClear();
+        const result = await performManualCheckIn({
+          gymId, memberId: memberUuid, branchId: branchA, isOverride, overrideReason: "  Reception  ",
+        });
+        expect(result.success).toBe(true);
+        expect(browserCall).toHaveBeenCalledExactlyOnceWith("quick_manual_checkin_v1", {
+          p_gym_id: gymId, p_member_id: memberUuid, p_branch_id: branchA,
+          p_is_override: isOverride, p_override_reason: isOverride ? "Reception" : null,
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("fails closed when quick_manual_checkin_v1 RPC is missing without direct table insert or cooldown bypass", async () => {

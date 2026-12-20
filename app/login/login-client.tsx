@@ -1,16 +1,22 @@
 "use client";
 
-import React, { useMemo, useRef, useState, useTransition } from "react";
+import React, { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Loader2, Lock, Mail } from "lucide-react";
 import { z } from "zod";
-import { loginAction, type LoginActionResult } from "@/lib/actions/auth";
+import {
+  loginAction,
+  resendVerificationEmailAction,
+  type LoginActionResult,
+} from "@/lib/actions/auth";
 import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
 import {
   AuthBanner,
   AuthInput,
   AuthPasswordInput,
 } from "@/components/auth/auth-primitives";
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 const clientLoginEmailSchema = z
   .string()
@@ -24,6 +30,30 @@ function isRedirectErrorLike(err: unknown): boolean {
     "digest" in err &&
     typeof (err as { digest?: unknown }).digest === "string" &&
     (err as { digest: string }).digest.startsWith("NEXT_REDIRECT")
+  );
+}
+
+function isBrowserNetworkError(err: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true;
+  }
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  const msg =
+    "message" in err && typeof (err as { message?: unknown }).message === "string"
+      ? (err as { message: string }).message.toLowerCase()
+      : "";
+  const name =
+    "name" in err && typeof (err as { name?: unknown }).name === "string"
+      ? (err as { name: string }).name.toLowerCase()
+      : "";
+  return (
+    name === "typeerror" &&
+    (msg.includes("failed to fetch") ||
+      msg.includes("networkerror") ||
+      msg.includes("load failed") ||
+      msg.includes("network"))
   );
 }
 
@@ -50,6 +80,23 @@ export function LoginClient({
     email?: string;
     password?: string;
   }>({});
+  const [lastSubmittedEmail, setLastSubmittedEmail] = useState("");
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendFeedback, setResendFeedback] = useState<{
+    tone: "success" | "warning" | "danger";
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const queryBanner = useMemo(() => {
     if (noticeParam === "password_updated") {
@@ -80,13 +127,47 @@ export function LoginClient({
       const tone =
         actionResult.errorCode === "unverified" ||
         actionResult.errorCode === "rate_limited" ||
-        actionResult.errorCode === "network"
+        actionResult.errorCode === "network" ||
+        actionResult.errorCode === "service"
           ? ("warning" as const)
           : ("danger" as const);
       return { tone, message: actionResult.error };
     }
     return queryBanner;
   }, [actionResult, queryBanner]);
+
+  const handleResendVerification = async () => {
+    const targetEmail = (lastSubmittedEmail || emailRef.current?.value || "").trim();
+    if (!targetEmail || resending || resendCooldown > 0) {
+      return;
+    }
+    setResending(true);
+    setResendFeedback(null);
+    try {
+      const res = await resendVerificationEmailAction(targetEmail);
+      if (res.success) {
+        setResendFeedback({ tone: "success", message: res.message });
+        setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      } else {
+        setResendFeedback({
+          tone: res.errorCode === "rate_limited" ? "warning" : "danger",
+          message: res.error,
+        });
+      }
+    } catch (err) {
+      if (process.env.NODE_ENV === "development") {
+        console.error("[login:resend_verification]", err);
+      }
+      setResendFeedback({
+        tone: "danger",
+        message: isBrowserNetworkError(err)
+          ? "Unable to connect right now. Check your internet connection and try again."
+          : "Something went wrong. Please refresh the page and try again.",
+      });
+    } finally {
+      setResending(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -119,6 +200,7 @@ export function LoginClient({
     if (nextFieldErrors.email || nextFieldErrors.password) {
       setFieldErrors(nextFieldErrors);
       setActionResult(null);
+      setResendFeedback(null);
       if (nextFieldErrors.email) {
         emailRef.current?.focus();
       } else {
@@ -129,6 +211,8 @@ export function LoginClient({
 
     setFieldErrors({});
     setActionResult(null);
+    setResendFeedback(null);
+    setLastSubmittedEmail(emailValidation.data ?? rawEmail.trim());
     submittingRef.current = true;
 
     startTransition(async () => {
@@ -141,12 +225,23 @@ export function LoginClient({
         if (isRedirectErrorLike(err)) {
           throw err;
         }
-        setActionResult({
-          success: false,
-          errorCode: "network",
-          error:
-            "Unable to connect right now. Check your internet connection and try again.",
-        });
+        if (process.env.NODE_ENV === "development") {
+          console.error("[login:submit]", err);
+        }
+        if (isBrowserNetworkError(err)) {
+          setActionResult({
+            success: false,
+            errorCode: "network",
+            error:
+              "Unable to connect right now. Check your internet connection and try again.",
+          });
+        } else {
+          setActionResult({
+            success: false,
+            errorCode: "unexpected",
+            error: "Something went wrong. Please refresh the page and try again.",
+          });
+        }
       } finally {
         submittingRef.current = false;
       }
@@ -154,6 +249,7 @@ export function LoginClient({
   };
 
   const hasCredentialError = actionResult?.errorCode === "invalid";
+  const isUnverifiedError = actionResult?.errorCode === "unverified";
 
   return (
     <AuthSplitLayout
@@ -166,12 +262,60 @@ export function LoginClient({
         <h1 className="text-[25px] font-bold tracking-[-0.025em] text-foreground mb-1.5">
           Welcome back
         </h1>
-        <p className="text-sm text-muted-foreground mb-6">
+        <p className="text-sm text-muted-foreground mb-3">
           Sign in to your GymApra account.
         </p>
 
+        <div className="mb-4 flex items-center gap-2 rounded-[10px] border border-info-border bg-info-bg px-3 py-2 text-[12px] leading-snug text-info-foreground">
+          <Mail className="h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />
+          <span>
+            Email-only authentication for now — provide your email address to continue.
+          </span>
+        </div>
+
         {activeBanner && (
-          <AuthBanner tone={activeBanner.tone}>{activeBanner.message}</AuthBanner>
+          <AuthBanner tone={activeBanner.tone}>
+            {hasCredentialError ? (
+              <span>
+                Invalid email or password. New to GymApra?{" "}
+                <Link
+                  href="/signup"
+                  className="font-semibold underline underline-offset-2 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                >
+                  Create your gym
+                </Link>
+              </span>
+            ) : isUnverifiedError ? (
+              <div className="space-y-2">
+                <p>{activeBanner.message}</p>
+                <button
+                  type="button"
+                  onClick={handleResendVerification}
+                  disabled={resending || resendCooldown > 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-warning-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-hover disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {resending ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      Sending...
+                    </>
+                  ) : resendCooldown > 0 ? (
+                    `Resend verification email (${resendCooldown}s)`
+                  ) : (
+                    "Resend verification email"
+                  )}
+                </button>
+              </div>
+            ) : (
+              activeBanner.message
+            )}
+          </AuthBanner>
+        )}
+
+        {resendFeedback && (
+          <AuthBanner tone={resendFeedback.tone}>
+            {resendFeedback.message}
+          </AuthBanner>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
