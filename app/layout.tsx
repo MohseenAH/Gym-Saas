@@ -3,7 +3,7 @@ import Script from "next/script";
 import "./globals.css";
 
 export const viewport: Viewport = {
-  themeColor: "#09090b",
+  themeColor: "#FFFFFF",
   width: "device-width",
   initialScale: 1,
 };
@@ -50,11 +50,15 @@ export default function RootLayout({
                   p === "/login" ||
                   p === "/signup" ||
                   p === "/forgot-password" ||
-                  p === "/reset-password";
+                  p === "/reset-password" ||
+                  p === "/onboarding" ||
+                  p === "/select-workspace" ||
+                  p.indexOf("/invite/") === 0 ||
+                  p.indexOf("/auth/") === 0;
                 var t;
                 if (isPublicRoute) {
                   var pt = localStorage.getItem("gymapra_public_theme") || localStorage.getItem("gymapra-public-theme");
-                  t = (pt === "titanium-chalk" || pt === "obsidian-ember") ? pt : "obsidian-ember";
+                  t = (pt === "titanium-chalk" || pt === "obsidian-ember") ? pt : "titanium-chalk";
                   localStorage.setItem("gymapra_public_theme", t);
                 } else {
                   var validThemes = ["titanium-chalk", "glacier-frost", "obsidian-champagne", "obsidian-ember"];
@@ -73,6 +77,10 @@ export default function RootLayout({
                 var isDark = t === "obsidian-champagne" || t === "obsidian-ember";
                 document.documentElement.classList.toggle("dark", isDark);
                 document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+                var themeMeta = document.querySelector('meta[name="theme-color"]');
+                if (themeMeta) {
+                  themeMeta.setAttribute("content", isDark ? "#09090b" : "#FFFFFF");
+                }
               } catch (e) {}
             `,
           }}

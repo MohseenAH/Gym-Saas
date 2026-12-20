@@ -136,6 +136,27 @@ input, select, textarea {
   flex-shrink: 0;
 }
 
+/* Minimal CSS-only public route loader (zero JS timers, reduced-motion safe) */
+@keyframes gymapra-loader-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.gymapra-loader-bar {
+  animation: gymapra-loader-slide 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gymapra-loader-bar {
+    animation: none;
+    transform: none;
+  }
+}
+
 /* Token-consistent browser autofill override for all light and dark themes */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,

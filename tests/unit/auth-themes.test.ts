@@ -29,7 +29,7 @@ describe("Shared Public Dual-Theme Architecture", () => {
     ]);
     expect(PUBLIC_DARK_THEME_ID).toBe("obsidian-ember");
     expect(PUBLIC_LIGHT_THEME_ID).toBe("titanium-chalk");
-    expect(DEFAULT_PUBLIC_THEME_ID).toBe("obsidian-ember");
+    expect(DEFAULT_PUBLIC_THEME_ID).toBe("titanium-chalk");
     expect(PUBLIC_THEME_OPTIONS[PUBLIC_DARK_THEME_ID].name).toBe(
       "Black and Orange"
     );
@@ -61,7 +61,7 @@ describe("Shared Public Dual-Theme Architecture", () => {
     expect(resolvePublicTheme("obsidian-champagne")).toBe("obsidian-ember");
     expect(resolvePublicTheme("titanium-chalk")).toBe("titanium-chalk");
     expect(resolvePublicTheme("glacier-frost")).toBe("titanium-chalk");
-    expect(resolvePublicTheme(null)).toBe("obsidian-ember");
+    expect(resolvePublicTheme(null)).toBe("titanium-chalk");
     expect(resolveAuthTheme("glacier-frost")).toBe("titanium-chalk");
   });
 

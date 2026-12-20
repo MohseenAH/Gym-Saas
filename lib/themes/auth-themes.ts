@@ -8,7 +8,7 @@ export const LEGACY_PUBLIC_THEME_STORAGE_KEY = "gymapra-public-theme";
 
 export const PUBLIC_DARK_THEME_ID = "obsidian-ember" as const;
 export const PUBLIC_LIGHT_THEME_ID = "titanium-chalk" as const;
-export const DEFAULT_PUBLIC_THEME_ID = PUBLIC_DARK_THEME_ID;
+export const DEFAULT_PUBLIC_THEME_ID = PUBLIC_LIGHT_THEME_ID;
 
 export const AUTH_LIGHT_THEME_ID = PUBLIC_LIGHT_THEME_ID;
 export const AUTH_DARK_THEME_ID = PUBLIC_DARK_THEME_ID;
