@@ -274,12 +274,12 @@ export function FinancialReportsClient({
     }
 
     const colors = [
-      "var(--primary)",
-      "#38bdf8", // sky
-      "#f59e0b", // amber
-      "#a855f7", // purple
-      "#ec4899", // pink
-      "#64748b", // slate
+      "var(--chart-1)",
+      "var(--chart-2)",
+      "var(--chart-3)",
+      "var(--chart-4)",
+      "var(--chart-5)",
+      "var(--chart-6)",
     ];
 
     let offset = 0;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, startTransition } from "react";
+import { useState, useMemo, startTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Users,
@@ -43,17 +43,21 @@ interface BulkAssignModalProps {
   onSuccess: () => void;
 }
 
-export function BulkAssignModal({
+export function BulkAssignModal(props: BulkAssignModalProps) {
+  if (!props.isOpen) return null;
+  return <BulkAssignModalInner {...props} />;
+}
+
+function BulkAssignModalInner({
   gymId,
   selectedMembers,
   plans,
-  isOpen,
   onClose,
   onSuccess,
 }: BulkAssignModalProps) {
   // 1. All React Hooks declared strictly at the top of the component
   const router = useRouter();
-  const [startDate, setStartDate] = useState<string>(getTodayIST());
+  const [startDate, setStartDate] = useState<string>(() => getTodayIST());
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [skippedList, setSkippedList] = useState<SkippedBulkMember[]>([]);
@@ -75,30 +79,18 @@ export function BulkAssignModal({
     );
   }, [plans, firstBranchId]);
 
-  // Sync selectedPlanId with availablePlans
-  useEffect(() => {
-    if (availablePlans.length > 0) {
-      if (!selectedPlanId || !availablePlans.some((p) => p.id === selectedPlanId)) {
-        setSelectedPlanId(availablePlans[0].id);
-      }
+  // Derive active plan selection without triggering synchronous effects
+  const effectivePlanId = useMemo(() => {
+    if (selectedPlanId && availablePlans.some((p) => p.id === selectedPlanId)) {
+      return selectedPlanId;
     }
+    return availablePlans[0]?.id || "";
   }, [availablePlans, selectedPlanId]);
-
-  // Reset modal state when opening
-  useEffect(() => {
-    if (isOpen) {
-      setError(null);
-      setSkippedList([]);
-      setAssignedCount(null);
-      setLoading(false);
-      setStartDate(getTodayIST());
-    }
-  }, [isOpen]);
 
   // Selected plan calculation
   const selectedPlan = useMemo(() => {
-    return availablePlans.find((p) => p.id === selectedPlanId) || availablePlans[0] || null;
-  }, [availablePlans, selectedPlanId]);
+    return availablePlans.find((p) => p.id === effectivePlanId) || null;
+  }, [availablePlans, effectivePlanId]);
 
   // Compute live expiry preview
   const todayIST = getTodayIST();
@@ -109,9 +101,6 @@ export function BulkAssignModal({
   }, [selectedPlan, startDate]);
 
   const isHistoricalExpired = calculatedEndDate ? calculatedEndDate < todayIST : false;
-
-  // 2. Early return strictly AFTER all hooks have executed
-  if (!isOpen) return null;
 
   function handleClose() {
     const shouldRefresh = assignedCount !== null && assignedCount > 0;
@@ -129,7 +118,7 @@ export function BulkAssignModal({
   }
 
   async function handleAssign() {
-    if (!selectedPlanId || !selectedPlan) {
+    if (!effectivePlanId || !selectedPlan) {
       setError("Please select a valid membership plan");
       return;
     }
@@ -154,11 +143,11 @@ export function BulkAssignModal({
         gymId,
         branchId: firstBranchId,
         memberIds: selectedMembers.map((m) => m.id),
-        planId: selectedPlanId,
+        planId: effectivePlanId,
         startDate,
       });
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to assign membership contracts");
+    } catch {
+      setError("Failed to assign membership contracts");
       setLoading(false);
       return;
     }
@@ -175,8 +164,8 @@ export function BulkAssignModal({
     if (res.assignedCount > 0) {
       try {
         onSuccess();
-      } catch (e) {
-        console.error("Post-assignment callback warning:", e);
+      } catch {
+        console.warn("Post-assignment callback warning");
       }
     }
   }
@@ -296,7 +285,7 @@ export function BulkAssignModal({
                     Select Membership Plan *
                   </label>
                   <select
-                    value={selectedPlanId}
+                    value={effectivePlanId}
                     onChange={(e) => setSelectedPlanId(e.target.value)}
                     className="w-full h-10 sm:h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-xs sm:text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
                   >

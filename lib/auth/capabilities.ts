@@ -13,6 +13,7 @@ export type Capability =
   | "payments:record"
   | "payments:manage"
   | "attendance:record"
+  | "attendance:override"
   | "financial:view"
   | "expenses:manage"
   | "reports:view"
@@ -33,6 +34,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, Capability[]> = {
     "payments:record",
     "payments:manage",
     "attendance:record",
+    "attendance:override",
     "financial:view",
     "expenses:manage",
     "reports:view",
@@ -40,6 +42,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, Capability[]> = {
     "notices:view",
   ],
   partner: [
+    "branches:manage",
     "staff:manage",
     "invitations:manage",
     "plans:manage",
@@ -49,6 +52,7 @@ export const ROLE_CAPABILITIES: Record<StaffRole, Capability[]> = {
     "payments:record",
     "payments:manage",
     "attendance:record",
+    "attendance:override",
     "financial:view",
     "expenses:manage",
     "reports:view",
@@ -56,12 +60,15 @@ export const ROLE_CAPABILITIES: Record<StaffRole, Capability[]> = {
     "notices:view",
   ],
   manager: [
+    "plans:manage",
     "members:manage",
     "memberships:manage",
     "members:view",
     "payments:record",
     "payments:manage",
     "attendance:record",
+    "attendance:override",
+    "financial:view",
     "expenses:manage",
     "reports:view",
     "notices:manage",
@@ -73,7 +80,6 @@ export const ROLE_CAPABILITIES: Record<StaffRole, Capability[]> = {
     "members:view",
     "payments:record",
     "attendance:record",
-    "notices:manage",
     "notices:view",
   ],
   trainer: [

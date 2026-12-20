@@ -4,6 +4,8 @@ import { ChevronRight } from "lucide-react";
 
 export type KpiCardVariant = "green" | "blue" | "purple" | "amber" | "red" | "slate";
 
+export type KpiDensity = "stacked" | "inline" | "responsive";
+
 interface KpiCardProps {
   label: string;
   value: string | number;
@@ -15,11 +17,57 @@ interface KpiCardProps {
   title?: string;
   compact?: boolean;
   expenseCompact?: boolean;
+  solid?: boolean;
+  density?: KpiDensity;
   horizontal?: boolean;
   horizontalMobile?: boolean;
   hideChevron?: boolean;
   onClick?: () => void;
   active?: boolean;
+  className?: string;
+}
+
+const SOLID_TONE_ICON_CLASS: Record<KpiCardVariant, string> = {
+  green: "text-success-foreground",
+  blue: "text-info-foreground",
+  purple: "text-[var(--chart-4)]",
+  amber: "text-warning-foreground",
+  red: "text-destructive-foreground",
+  slate: "text-muted-foreground",
+};
+
+interface KpiGridProps {
+  children?: ReactNode;
+  columns?: "auto" | "4" | "2";
+  className?: string;
+  ariaLabel?: string;
+}
+
+/**
+ * Responsive KPI card grid aligned with the 4 solid GymApra themes.
+ * Uses auto-fit tracks on wide screens so conditionally hidden KPIs leave no empty trailing columns.
+ */
+export function KpiGrid({
+  children,
+  columns = "auto",
+  className = "",
+  ariaLabel,
+}: KpiGridProps) {
+  const columnClasses =
+    columns === "2"
+      ? "grid-cols-2"
+      : columns === "4"
+      ? "grid-cols-2 lg:grid-cols-4"
+      : "grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]";
+
+  return (
+    <section
+      aria-label={ariaLabel}
+      className={`grid ${columnClasses} gap-2 sm:gap-2.5 ${className}`.trim()}
+    >
+      {children}
+    </section>
+  );
 }
 
 const VARIANT_STYLES: Record<
@@ -94,15 +142,172 @@ export function KpiCard({
   title,
   compact = false,
   expenseCompact = false,
+  solid = false,
+  density = "stacked",
   horizontal = false,
   horizontalMobile = false,
   hideChevron = false,
   onClick,
   active = false,
+  className = "",
 }: KpiCardProps) {
   const styles = VARIANT_STYLES[variant];
   const isInteractive = Boolean(href || onClick);
   const showChevron = isInteractive && !hideChevron;
+
+  if (solid) {
+    const isInline = density === "inline";
+    const isResponsive = density === "responsive";
+    const toneClass = SOLID_TONE_ICON_CLASS[variant];
+    const layoutClass = isResponsive
+      ? "min-h-[57px] md:min-h-[71px] p-2 sm:p-2.5 flex flex-row flex-wrap md:flex-col md:flex-nowrap items-center md:items-stretch justify-between gap-x-2 gap-y-1"
+      : isInline
+      ? "min-h-[57px] p-2.5 flex flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1"
+      : "min-h-[71px] p-2.5 flex flex-col justify-between gap-1.5";
+
+    const solidCardClass = [
+      "group min-w-0 rounded-[10px] border bg-card text-left shadow-[var(--shadow-card)] transition-colors",
+      layoutClass,
+      isInteractive
+        ? "hover:bg-hover hover:border-border-strong cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        : "",
+      active
+        ? "border-primary ring-1 ring-inset ring-primary bg-card-elevated"
+        : "border-border",
+      className,
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    const labelRow = (
+      <span
+        className={`flex items-center gap-1.5 text-[12px] font-semibold text-text-secondary leading-[1.25] whitespace-normal break-normal [word-break:normal] ${
+          isResponsive
+            ? "min-w-min flex-1 md:min-w-0 md:flex-none"
+            : isInline
+            ? "min-w-min flex-1"
+            : "min-w-0"
+        }`}
+      >
+        <span
+          className={`inline-flex shrink-0 [&_svg]:w-[15px] [&_svg]:h-[15px] ${toneClass}`}
+          aria-hidden="true"
+        >
+          {icon}
+        </span>
+        <span>{label}</span>
+      </span>
+    );
+
+    const valueRow = (
+      <div
+        className={`flex items-baseline gap-1.5 flex-wrap ${
+          isResponsive
+            ? "justify-end md:justify-between shrink-0 max-w-full"
+            : isInline
+            ? "justify-end shrink-0 max-w-full"
+            : "justify-between"
+        }`}
+      >
+        <span
+          className={`font-bold text-foreground tabular-nums tracking-tight leading-[1.1] ${
+            isResponsive
+              ? "text-[16px] sm:text-[18px] md:text-[23px] whitespace-nowrap max-w-full"
+              : isInline
+              ? "text-[18px] whitespace-nowrap max-w-full"
+              : "text-[22px] sm:text-[23px]"
+          }`}
+        >
+          {value}
+        </span>
+        {trend && (
+          <span className={isResponsive ? "hidden md:inline-flex" : "inline-flex"}>
+            {trend}
+          </span>
+        )}
+      </div>
+    );
+
+    const solidBody = isInline ? (
+      <>
+        {labelRow}
+        {valueRow}
+        {subtext && (
+          <div className="w-full text-[11px] text-muted-foreground leading-tight">
+            {subtext}
+          </div>
+        )}
+      </>
+    ) : isResponsive ? (
+      <>
+        <div className="flex items-center md:items-start justify-between gap-1.5 min-w-min flex-1 md:min-w-0 md:flex-none md:w-full">
+          {labelRow}
+          {showChevron && href && !onClick && (
+            <ChevronRight
+              className="hidden md:block w-3.5 h-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 mt-0.5"
+              aria-hidden="true"
+            />
+          )}
+        </div>
+        <div className="shrink-0 max-w-full ml-auto md:ml-0 md:w-full md:space-y-1">
+          {valueRow}
+          {subtext && (
+            <div className="hidden md:block text-[11px] text-muted-foreground leading-tight">
+              {subtext}
+            </div>
+          )}
+        </div>
+      </>
+    ) : (
+      <>
+        <div className="flex items-start justify-between gap-1.5 min-w-0">
+          {labelRow}
+          {showChevron && href && !onClick && (
+            <ChevronRight
+              className="w-3.5 h-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 mt-0.5"
+              aria-hidden="true"
+            />
+          )}
+        </div>
+        <div className="space-y-1">
+          {valueRow}
+          {subtext && (
+            <div className="text-[11px] text-muted-foreground leading-tight">
+              {subtext}
+            </div>
+          )}
+        </div>
+      </>
+    );
+
+    if (onClick) {
+      return (
+        <button
+          type="button"
+          onClick={onClick}
+          title={title}
+          aria-pressed={active}
+          className={`w-full ${solidCardClass}`}
+        >
+          {solidBody}
+        </button>
+      );
+    }
+
+    if (href) {
+      return (
+        <Link href={href} title={title} className={solidCardClass}>
+          {solidBody}
+        </Link>
+      );
+    }
+
+    return (
+      <div title={title} className={solidCardClass}>
+        {solidBody}
+      </div>
+    );
+  }
 
   if (expenseCompact) {
     const neutralCard = `group rounded-2xl border border-border bg-card px-3 py-2.5 sm:px-4 sm:py-3 min-h-[68px] sm:min-h-[76px] shadow-2xs transition-colors flex items-center gap-2.5 sm:gap-3 min-w-0 text-left ${

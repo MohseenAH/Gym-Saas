@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, startTransition } from "react";
+import { useState, useMemo, useRef, startTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   UserPlus,
@@ -58,6 +58,13 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function createAssignIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `assign-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function AssignMembershipModal({
   gymId,
   members,
@@ -81,6 +88,9 @@ export function AssignMembershipModal({
   const [notes, setNotes] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const assignIdemKeyRef = useRef<string | null>(null);
+  const assignIdemDraftRef = useRef<string | null>(null);
 
   const filteredMembers = useMemo(() => {
     if (!memberSearch.trim()) return members;
@@ -150,7 +160,7 @@ export function AssignMembershipModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
     setError(null);
 
     if (!selectedMember) {
@@ -169,6 +179,13 @@ export function AssignMembershipModal({
       return;
     }
 
+    const trimmedNotes = notes.trim();
+    const draftSignature = `${selectedMember.id}|${currentPlan.id}|${startDate}|${safeAmount}|${paymentMethod}|${trimmedNotes}`;
+    if (!assignIdemKeyRef.current || assignIdemDraftRef.current !== draftSignature) {
+      assignIdemKeyRef.current = createAssignIdempotencyKey();
+      assignIdemDraftRef.current = draftSignature;
+    }
+
     const parsed = assignMembershipSchema.safeParse({
       gymId,
       branchId: selectedMember.branchId,
@@ -177,7 +194,8 @@ export function AssignMembershipModal({
       startDate,
       amountPaid: safeAmount,
       paymentMethod,
-      notes: notes.trim() || undefined,
+      notes: trimmedNotes || undefined,
+      paymentIdempotencyKey: assignIdemKeyRef.current,
     });
 
     if (!parsed.success) {
@@ -185,16 +203,17 @@ export function AssignMembershipModal({
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     try {
       const res = await assignMembershipAction(parsed.data);
       if (!res || !res.success) {
         setError(res?.error || "Failed to assign membership");
-        setLoading(false);
         return;
       }
 
-      setLoading(false);
+      assignIdemKeyRef.current = null;
+      assignIdemDraftRef.current = null;
       onClose();
       try {
         onSuccess?.({
@@ -204,15 +223,17 @@ export function AssignMembershipModal({
           startDate: res.startDate!,
           endDate: res.endDate!,
         });
-      } catch (cbErr) {
-        console.error("Post-assign callback warning:", cbErr);
+      } catch {
+        console.warn("Post-assign callback warning");
       }
 
       setTimeout(() => {
         startTransition(() => router.refresh());
       }, 200);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to assign membership");
+    } catch {
+      setError("Failed to assign membership");
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }

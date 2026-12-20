@@ -1,8 +1,8 @@
 export default function RootLoadingSkeleton() {
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col antialiased">
+    <div className="min-h-screen bg-canvas text-foreground flex flex-col antialiased">
       {/* Topbar Skeleton */}
-      <header className="h-16 border-b border-border bg-card/60 px-4 sm:px-6 flex items-center justify-between">
+      <header className="h-16 border-b border-border bg-topbar px-4 sm:px-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-primary/20 animate-pulse flex items-center justify-center">
             <div className="w-4 h-4 rounded-md bg-primary/40" />

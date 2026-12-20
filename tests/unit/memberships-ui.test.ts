@@ -23,6 +23,8 @@ import { EditOfferModal } from "@/components/memberships/edit-offer-modal";
 import { AssignMembershipModal } from "@/components/memberships/assign-membership-modal";
 import { RenewMembershipModal } from "@/components/members/renew-membership-modal";
 import { ManageMembershipModal } from "@/components/memberships/manage-membership-modal";
+import { MembershipsClient } from "@/components/memberships/memberships-client";
+import { PlansManagerClient } from "@/components/memberships/plans-manager-client";
 import { getTodayIST, calculateMembershipEndDate, getISTDateString } from "@/lib/utils";
 import fs from "node:fs";
 import path from "node:path";
@@ -297,5 +299,134 @@ describe("Batch 02 — Memberships UI Components", () => {
     );
     expect(clientSource).toContain("onOpenRenewModal");
     expect(clientSource).toContain("<RenewMembershipModal");
+  });
+});
+
+describe("Module 2 — Memberships Option B V2 UI", () => {
+  it("renders Option B Overview with Plan distribution, Active offers without seeded fake offers, and shared ExpandableMemberCard", () => {
+    const html = renderToString(
+      React.createElement(MembershipsClient, {
+        gymId: "gym-1",
+        memberships: [
+          {
+            id: "ms-1",
+            memberId: "mem-1",
+            memberName: "Priya Deshmukh",
+            memberPhone: "9876501234",
+            branchId: SAMPLE_BRANCHES[0].id,
+            branchName: "Main Branch",
+            planId: SAMPLE_PLANS[0].id,
+            planName: "Monthly Standard",
+            planPrice: 1500,
+            durationDays: 30,
+            startDate: "2026-12-01",
+            endDate: "2026-12-30",
+            status: "active",
+            daysRemaining: 6,
+            isExpiringSoon: true,
+            totalPaid: 1000,
+            totalDue: 500,
+            memberCode: "#1234",
+          },
+        ],
+        unassignedMembers: [],
+        plans: SAMPLE_PLANS,
+        detailedPlans: [
+          {
+            ...SAMPLE_PLANS[0],
+            branchName: "Main Branch",
+            usageCount: 1,
+            activeSubscribersCount: 1,
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+        ],
+        branches: SAMPLE_BRANCHES,
+        canManagePlans: true,
+        canManageMembers: true,
+      })
+    );
+
+    expect(html).toContain("Overview");
+    expect(html).toContain("Plans &amp; Offers");
+    expect(html).toContain("Plan distribution");
+    expect(html).toContain("Active offers");
+    expect(html).toContain("No active offers right now.");
+    expect(html).toContain("Current plans");
+    expect(html).toContain("Priya Deshmukh");
+    expect(html).toContain("View profile");
+
+    // Conditional Trial and Unassigned KPIs hidden when counts are 0
+    expect(html).not.toContain(">Trial<");
+    expect(html).not.toContain(">Unassigned<");
+
+    // No internal member code badge leaked & no seeded fictional offers
+    expect(html).not.toContain("#1234");
+    expect(html).not.toContain("New Year Special");
+    expect(html).not.toContain("Referral Discount");
+  });
+
+  it("renders Plans & Offers management table headings, consistent alignment slots across Delete/non-Delete rows, and no seeded fake offers", () => {
+    const html = renderToString(
+      React.createElement(PlansManagerClient, {
+        gymId: "gym-1",
+        plans: [
+          {
+            ...SAMPLE_PLANS[0],
+            branchName: "Main Branch",
+            usageCount: 0,
+            activeSubscribersCount: 0,
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+          {
+            ...SAMPLE_PLANS[1],
+            branchName: "Main Branch",
+            usageCount: 4,
+            activeSubscribersCount: 4,
+            createdAt: "2026-01-02T00:00:00Z",
+          },
+        ],
+        branches: SAMPLE_BRANCHES,
+        canManagePlans: true,
+      })
+    );
+
+    expect(html).toContain("Membership plans");
+    expect(html).toContain("Create plan");
+    expect(html).toContain(">Plan<");
+    expect(html).toContain(">Price<");
+    expect(html).toContain(">Subscribers<");
+    expect(html).toContain(">Status<");
+    expect(html).toContain(">Actions<");
+    expect(html).toContain("Monthly Standard");
+    expect(html).toContain("Annual Gold");
+    expect(html).toContain("Archive");
+    expect(html).not.toContain(">Delete<");
+    expect(html).toContain("md:grid-cols-3");
+    expect(html).toContain("Offers &amp; promotions");
+    expect(html).toContain("No offers yet");
+    expect(html).not.toContain("New Year Special");
+  });
+
+  it("hides Actions column and management buttons when canManagePlans is false", () => {
+    const html = renderToString(
+      React.createElement(PlansManagerClient, {
+        gymId: "gym-1",
+        plans: [
+          {
+            ...SAMPLE_PLANS[0],
+            branchName: "Main Branch",
+            usageCount: 0,
+            activeSubscribersCount: 0,
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+        ],
+        branches: SAMPLE_BRANCHES,
+        canManagePlans: false,
+      })
+    );
+
+    expect(html).not.toContain("Create plan");
+    expect(html).not.toContain(">Actions<");
+    expect(html).not.toContain(">Archive<");
   });
 });

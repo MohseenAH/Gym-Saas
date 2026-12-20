@@ -14,12 +14,22 @@ export interface PersonaDestination {
 export function isSafeInternalRedirect(path: string | null | undefined): path is string {
   if (!path || typeof path !== "string") return false;
   const trimmed = path.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/@") ||
+    trimmed.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(trimmed)
+  ) {
     return false;
   }
   try {
-    const url = new URL(trimmed, "http://localhost");
-    return url.origin === "http://localhost" && url.pathname.startsWith("/");
+    const url = new URL(trimmed, "https://gymapra.internal");
+    return (
+      url.origin === "https://gymapra.internal" &&
+      url.pathname.startsWith("/") &&
+      !url.pathname.startsWith("//")
+    );
   } catch {
     return false;
   }
@@ -44,8 +54,8 @@ export async function resolvePostLoginRedirect(
     return { path: "/login", type: "onboarding" };
   }
 
-  // Parallel fetch: owned gyms, staff gyms, and member profiles
-  const [ownedAccountsRes, rawStaffRes, memberProfilesRes] = await Promise.all([
+  // Parallel fetch: owned gyms, staff gyms, active member profiles, and receipt-only inactive workspaces
+  const [ownedAccountsRes, rawStaffRes, memberProfilesRes, receiptWorkspacesRes] = await Promise.all([
     supabase
       .from("accounts")
       .select("id, gyms ( id, name )")
@@ -60,7 +70,14 @@ export async function resolvePostLoginRedirect(
       .select("id, branch_id, branches ( id, gym_id, gyms ( id, name ) )")
       .eq("user_id", user.id)
       .eq("status", "active"),
+    typeof supabase.rpc === "function"
+      ? supabase.rpc("get_member_receipt_workspaces_v1")
+      : Promise.resolve({ data: [], error: null }),
   ]);
+
+  if (ownedAccountsRes.error || rawStaffRes.error || memberProfilesRes.error) {
+    throw new Error("Unable to verify workspace access");
+  }
 
   interface GymItem {
     id: string;
@@ -96,10 +113,11 @@ export async function resolvePostLoginRedirect(
     } else if (acc.gyms) {
       list = [acc.gyms];
     } else if (acc.id) {
-      const { data: directGyms } = await supabase
+      const { data: directGyms, error } = await supabase
         .from("gyms")
         .select("id, name")
         .eq("account_id", acc.id);
+      if (error) throw new Error("Unable to verify owner workspaces");
       if (directGyms) {
         list = directGyms as GymItem[];
       }
@@ -114,11 +132,12 @@ export async function resolvePostLoginRedirect(
     if (!staffMap.has(item.gym_id)) {
       let gymData = item.gyms;
       if (!gymData) {
-        const { data: directGym } = await supabase
+        const { data: directGym, error } = await supabase
           .from("gyms")
           .select("id, name")
           .eq("id", item.gym_id)
           .maybeSingle();
+        if (error) throw new Error("Unable to verify staff workspace");
         gymData = directGym as GymItem | null;
       }
       staffMap.set(item.gym_id, {
@@ -131,13 +150,22 @@ export async function resolvePostLoginRedirect(
 
   const staffList = Array.from(staffMap.values());
 
-  // Distinct member portals by gym_id
+  // Distinct member portals by gym_id (active -> dashboard; inactive -> receipts only; suspended -> excluded)
   const memberPortalMap = new Map<string, string>(); // gymId -> portal URL
   const memberList = (memberProfilesRes.data || []) as unknown as MemberItem[];
   for (const m of memberList) {
     const gymId = m.branches?.gym_id;
     if (gymId) {
       memberPortalMap.set(gymId, `/portal/${gymId}/dashboard`);
+    }
+  }
+  const receiptWorkspaces = (receiptWorkspacesRes?.data || []) as Array<{
+    gym_id?: string;
+    member_status?: string;
+  }>;
+  for (const rw of receiptWorkspaces) {
+    if (rw.gym_id && rw.member_status === "inactive" && !memberPortalMap.has(rw.gym_id)) {
+      memberPortalMap.set(rw.gym_id, `/portal/${rw.gym_id}/payments`);
     }
   }
 

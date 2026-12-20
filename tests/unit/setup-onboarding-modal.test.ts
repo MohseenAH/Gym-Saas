@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import {
@@ -6,8 +6,25 @@ import {
   DashboardHelpSupportBar,
 } from "@/components/dashboard/setup-onboarding-modal";
 
+// Exercise the controlled, mounted dialog in the Node renderer. Only the
+// external-store snapshot and portal destination differ from browser rendering.
+const state = vi.hoisted(() => ({ mounted: true }));
+vi.mock("react", async (load) => {
+  const react = await load<typeof import("react")>();
+  return {
+    ...react,
+    useSyncExternalStore: <T,>(_subscribe: unknown, client: () => T, server: () => T) =>
+      state.mounted ? client() : server(),
+  };
+});
+vi.mock("react-dom", async (load) => ({
+  ...(await load<typeof import("react-dom")>()),
+  createPortal: (children: React.ReactNode) => children,
+}));
+
 describe("SetupOnboardingModal & DashboardHelpSupportBar", () => {
   const baseProps = {
+    manualOpen: true,
     gymId: "gym-123",
     branchId: "branch-1",
     canManagePlans: true,
@@ -15,6 +32,19 @@ describe("SetupOnboardingModal & DashboardHelpSupportBar", () => {
     onOpenCreatePlan: () => {},
     onOpenAddMember: () => {},
   };
+
+  beforeEach(() => {
+    state.mounted = true;
+    vi.stubGlobal("document", { body: {} });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("defers even a controlled dialog until hydration", () => {
+    state.mounted = false;
+    expect(renderToString(React.createElement(SetupOnboardingModal, {
+      ...baseProps, plansCount: 0, membersCount: 0,
+    }))).toBe("");
+  });
 
   it("shows 0% progress and both steps when 0 plans and 0 members", () => {
     const html = renderToString(
@@ -25,6 +55,8 @@ describe("SetupOnboardingModal & DashboardHelpSupportBar", () => {
       })
     ).replace(/<!-- -->/g, "");
 
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-labelledby="setup-gym-title"');
     expect(html).toContain("Set up ");
     expect(html).toContain("your gym");
     expect(html).toContain("0 of 2 steps complete");

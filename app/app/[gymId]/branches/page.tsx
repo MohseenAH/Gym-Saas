@@ -17,10 +17,30 @@ export default async function BranchesPage({ params }: PageProps) {
   const authContext = await getAuthorizedActionContext({ gymId });
 
   const supabase = await createClient();
-  const branches = authContext.branches || [];
-  const authorizedBranchIds = branches.map((b) => b.id);
   const canManageBranches = hasCapability(authContext.role, "branches:manage");
   const canViewFinancials = hasCapability(authContext.role, "financial:view");
+
+  let branches =
+    authContext.accessibleBranches.length > 0
+      ? authContext.accessibleBranches
+      : authContext.branches || [];
+
+  if (canManageBranches || authContext.role === "partner") {
+    const { data: allBranchRows } = await supabase
+      .from("branches")
+      .select("id, name, code, address, city, is_active, created_at")
+      .eq("gym_id", gymId)
+      .order("created_at", { ascending: true });
+
+    if (allBranchRows && allBranchRows.length > 0) {
+      branches = allBranchRows;
+    }
+  }
+
+  const authorizedBranchIds = branches.map((b) => b.id);
+  const activeBranchIds = branches.filter((b) => b.is_active).map((b) => b.id);
+  const primaryBranchId =
+    branches.find((b) => b.is_active)?.id ?? branches[0]?.id ?? null;
 
   const todayStr = getTodayIST();
   const currentMonthPrefix = todayStr.slice(0, 7);
@@ -91,11 +111,9 @@ export default async function BranchesPage({ params }: PageProps) {
   rawStaff.forEach((s) => {
     const access = s.user_branch_access || [];
     const targetBranchIds =
-      access.length > 0
-        ? access.map((a) => a.branch_id)
-        : s.role === "owner" || s.role === "partner" || s.role === "manager"
-        ? authorizedBranchIds
-        : [];
+      s.role === "owner" || s.role === "partner"
+        ? activeBranchIds
+        : access.map((a) => a.branch_id);
 
     targetBranchIds.forEach((bid) => {
       staffCountByBranch.set(bid, (staffCountByBranch.get(bid) || 0) + 1);
@@ -138,9 +156,8 @@ export default async function BranchesPage({ params }: PageProps) {
     name: b.name,
     address: b.address,
     city: b.city,
-    phone: b.phone,
     isActive: b.is_active,
-    isMain: Boolean(b.is_main),
+    isMain: b.id === primaryBranchId,
     memberCount: totalMemberCountByBranch.get(b.id) || 0,
     activeMemberCount: activeMemberCountByBranch.get(b.id) || 0,
     staffCount: staffCountByBranch.get(b.id) || 0,

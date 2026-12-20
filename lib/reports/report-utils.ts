@@ -222,3 +222,234 @@ export function formatDisplayDate(dateStr: string): string {
     return dateStr;
   }
 }
+
+export type UnifiedReportPeriod =
+  | "today"
+  | "last_7_days"
+  | "this_month"
+  | "last_month"
+  | "this_quarter"
+  | "this_year"
+  | "custom";
+
+export interface UnifiedPeriodRange extends PeriodDateRange {
+  period: UnifiedReportPeriod;
+  dayCount: number;
+}
+
+export interface CustomRangeValidation {
+  valid: boolean;
+  error?: string;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const EARLIEST_REPORT_DATE = "2020-01-01";
+
+export function parseIsoDateUTC(dateStr: string): number {
+  return Date.parse(`${dateStr}T00:00:00Z`);
+}
+
+export function addDaysToIsoDate(dateStr: string, deltaDays: number): string {
+  const ms = parseIsoDateUTC(dateStr) + deltaDays * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export function countInclusiveDays(startDate: string, endDate: string): number {
+  return Math.max(
+    1,
+    Math.round((parseIsoDateUTC(endDate) - parseIsoDateUTC(startDate)) / 86_400_000) + 1
+  );
+}
+
+export function isoTimestampToISTDate(isoTimestamp: string): string {
+  if (!isoTimestamp) return "";
+  if (ISO_DATE_RE.test(isoTimestamp)) return isoTimestamp;
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) return isoTimestamp.slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: APP_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(parsed);
+}
+
+export function validateCustomDateRange(
+  startDate: string,
+  endDate: string,
+  maxDateStr: string
+): CustomRangeValidation {
+  if (!ISO_DATE_RE.test(startDate) || !ISO_DATE_RE.test(endDate)) {
+    return { valid: false, error: "Select both start and end dates." };
+  }
+  const startMs = parseIsoDateUTC(startDate);
+  const endMs = parseIsoDateUTC(endDate);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+    return { valid: false, error: "Invalid date format." };
+  }
+  if (startDate > endDate) {
+    return { valid: false, error: "Start date must be on or before end date." };
+  }
+  if (startDate < EARLIEST_REPORT_DATE) {
+    return { valid: false, error: "Start date cannot be earlier than Jan 2020." };
+  }
+  if (endDate > maxDateStr) {
+    return { valid: false, error: "End date cannot be in the future." };
+  }
+  return { valid: true };
+}
+
+export function getUnifiedPeriodRange(
+  period: UnifiedReportPeriod,
+  customStart?: string,
+  customEnd?: string,
+  todayOverride?: string,
+  timeZone = APP_TIMEZONE
+): UnifiedPeriodRange {
+  const todayStr = todayOverride || getLocalTodayDateString(timeZone);
+  const [y, m] = todayStr.split("-").map(Number);
+
+  let startDate = todayStr;
+  let endDate = todayStr;
+  let label = "This Month";
+
+  if (period === "today") {
+    startDate = todayStr;
+    endDate = todayStr;
+    label = "Today";
+  } else if (period === "last_7_days") {
+    startDate = addDaysToIsoDate(todayStr, -6);
+    endDate = todayStr;
+    label = "Last 7 Days";
+  } else if (period === "this_month") {
+    startDate = `${y}-${String(m).padStart(2, "0")}-01`;
+    endDate = todayStr;
+    label = "This Month";
+  } else if (period === "last_month") {
+    const prevM = m === 1 ? 12 : m - 1;
+    const prevY = m === 1 ? y - 1 : y;
+    const lastDayPrevMonth = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+    startDate = `${prevY}-${String(prevM).padStart(2, "0")}-01`;
+    endDate = `${prevY}-${String(prevM).padStart(2, "0")}-${String(lastDayPrevMonth).padStart(2, "0")}`;
+    label = "Last Month";
+  } else if (period === "this_quarter") {
+    const quarterStartMonth = Math.floor((m - 1) / 3) * 3 + 1;
+    startDate = `${y}-${String(quarterStartMonth).padStart(2, "0")}-01`;
+    endDate = todayStr;
+    label = "This Quarter";
+  } else if (period === "this_year") {
+    startDate = `${y}-01-01`;
+    endDate = todayStr;
+    label = "This Year";
+  } else if (period === "custom") {
+    const check = validateCustomDateRange(
+      customStart || "",
+      customEnd || "",
+      todayStr
+    );
+    if (check.valid && customStart && customEnd) {
+      startDate = customStart;
+      endDate = customEnd;
+    } else {
+      startDate = `${y}-${String(m).padStart(2, "0")}-01`;
+      endDate = todayStr;
+    }
+    label = "Custom Range";
+  }
+
+  const dayCount = countInclusiveDays(startDate, endDate);
+  const priorEndDate = addDaysToIsoDate(startDate, -1);
+  const priorStartDate = addDaysToIsoDate(startDate, -dayCount);
+
+  return {
+    period,
+    startDate,
+    endDate,
+    dayCount,
+    priorStartDate,
+    priorEndDate,
+    label,
+    comparisonLabel:
+      period === "today"
+        ? "vs yesterday"
+        : `vs prior ${dayCount} ${dayCount === 1 ? "day" : "days"}`,
+  };
+}
+
+export interface ReportDateBucket {
+  key: string;
+  start: string;
+  end: string;
+  label: string;
+}
+
+export function enumerateReportBuckets(
+  startDate: string,
+  endDate: string,
+  preferDaily = false
+): ReportDateBucket[] {
+  const totalDays = countInclusiveDays(startDate, endDate);
+  const spans: Array<[string, string]> = [];
+
+  if (totalDays <= 1) {
+    spans.push([startDate, endDate]);
+  } else if (totalDays <= 10 || (preferDaily && totalDays <= 31)) {
+    for (let d = startDate; d <= endDate; d = addDaysToIsoDate(d, 1)) {
+      spans.push([d, d]);
+    }
+  } else if (totalDays <= 62) {
+    for (let d = startDate; d <= endDate; ) {
+      const candidateEnd = addDaysToIsoDate(d, 6);
+      const boundedEnd = candidateEnd > endDate ? endDate : candidateEnd;
+      spans.push([d, boundedEnd]);
+      d = addDaysToIsoDate(boundedEnd, 1);
+    }
+  } else {
+    for (let d = startDate; d <= endDate; ) {
+      const dt = new Date(parseIsoDateUTC(d));
+      const monthEnd = new Date(
+        Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)
+      )
+        .toISOString()
+        .slice(0, 10);
+      const boundedEnd = monthEnd > endDate ? endDate : monthEnd;
+      spans.push([d, boundedEnd]);
+      d = addDaysToIsoDate(boundedEnd, 1);
+    }
+  }
+
+  return spans.map(([start, end]) => {
+    let label: string;
+    if (totalDays <= 10) {
+      label = new Date(parseIsoDateUTC(start)).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      });
+    } else if (preferDaily && totalDays <= 31) {
+      label = String(Number(start.slice(8, 10)));
+    } else if (totalDays <= 62) {
+      label =
+        start.slice(5, 7) === end.slice(5, 7)
+          ? `${Number(start.slice(8, 10))}–${Number(end.slice(8, 10))}`
+          : new Date(parseIsoDateUTC(start)).toLocaleDateString("en-IN", {
+              day: "numeric",
+              month: "short",
+              timeZone: "UTC",
+            });
+    } else {
+      label = new Date(parseIsoDateUTC(start)).toLocaleDateString("en-IN", {
+        month: "short",
+        ...(totalDays > 365 ? { year: "2-digit" } : {}),
+        timeZone: "UTC",
+      });
+    }
+
+    return {
+      key: `${start}_${end}`,
+      start,
+      end,
+      label,
+    };
+  });
+}

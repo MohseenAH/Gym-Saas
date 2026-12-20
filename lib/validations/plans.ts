@@ -10,7 +10,7 @@ export const createPlanSchema = z.object({
   name: z.string().trim().min(2, "Plan name must be at least 2 characters").max(100, "Plan name too long"),
   description: z.string().trim().max(500, "Description too long").optional().nullable(),
   durationDays: z.number().int("Duration must be an integer").min(1, "Duration must be at least 1 day").max(3650, "Duration cannot exceed 3,650 days (10 years)"),
-  price: z.number().min(0, "Price cannot be negative").max(10000000, "Price cannot exceed ₹1,00,00,000"),
+  price: z.number().finite("Price must be a valid number").min(0, "Price cannot be negative").max(10000000, "Price cannot exceed ₹1,00,00,000"),
   isActive: z.boolean().optional(),
 });
 
@@ -21,7 +21,7 @@ export const updatePlanSchema = z.object({
   name: z.string().trim().min(2, "Plan name must be at least 2 characters").max(100, "Plan name too long"),
   description: z.string().trim().max(500, "Description too long").optional().nullable(),
   durationDays: z.number().int("Duration must be an integer").min(1, "Duration must be at least 1 day").max(3650, "Duration cannot exceed 3,650 days (10 years)"),
-  price: z.number().min(0, "Price cannot be negative").max(10000000, "Price cannot exceed ₹1,00,00,000"),
+  price: z.number().finite("Price must be a valid number").min(0, "Price cannot be negative").max(10000000, "Price cannot exceed ₹1,00,00,000"),
   isActive: z.boolean().optional(),
 });
 

@@ -21,8 +21,9 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { staffCheckInAction, undoCheckInAction } from "@/lib/actions/attendance";
-import { formatDisplayDate, formatMemberCode, getInitials } from "@/lib/member-form-utils";
+import { undoCheckInAction } from "@/lib/actions/attendance";
+import { performManualCheckIn } from "@/lib/attendance/manual-checkin-client";
+import { formatDisplayDate, getInitials } from "@/lib/member-form-utils";
 import {
   formatAttendanceTimeIST,
   formatCheckInMethod,
@@ -49,9 +50,11 @@ export interface AttendanceMember {
   status: string;
   hasActiveMembership: boolean;
   planName?: string;
+  planStartDate?: string;
   planEndDate?: string;
   daysLeft?: number;
   isExpired?: boolean;
+  isUpcoming?: boolean;
   checkedInToday: boolean;
   checkInTime?: string;
   attendanceId?: string;
@@ -68,6 +71,7 @@ export interface LiveCheckInItem {
   checkInTime: string;
   checkInMethod: "staff_manual" | "member_portal" | "kiosk_qr" | "biometric";
   isOverride: boolean;
+  overrideReason?: string | null;
   verifiedBy?: string | null;
   verifiedByName: string;
   branchName: string;
@@ -159,14 +163,10 @@ function matchesSearchQuery(
 ): boolean {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return true;
-  const code = formatMemberCode(fields.id).toLowerCase();
-  const codeNoHash = code.slice(1);
   return (
     fields.fullName.toLowerCase().includes(normalized) ||
     fields.phone.toLowerCase().includes(normalized) ||
-    fields.id.toLowerCase().includes(normalized) ||
-    code.includes(normalized) ||
-    codeNoHash.includes(normalized.replace(/^#/, ""))
+    fields.id.toLowerCase().includes(normalized)
   );
 }
 
@@ -195,7 +195,10 @@ export function StaffCheckInClient({
     () => new Set()
   );
 
-  const [pendingMemberId, setPendingMemberId] = useState<string | null>(null);
+  const [pendingMemberIds, setPendingMemberIds] = useState<Record<string, boolean>>({});
+  const pendingMemberIdsRef = useRef<Set<string>>(new Set());
+  const overrideSubmittingRef = useRef(false);
+  const undoSubmittingRef = useRef(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{
     type: "error" | "info";
     message: string;
@@ -243,16 +246,22 @@ export function StaffCheckInClient({
   }, [initialMembers, addedCheckIns, removedAttendanceIds]);
 
   const filteredMembers = useMemo(() => {
-    return resolvedMembers.filter((m) => {
-      if (hasMultipleBranches && branchFilter !== "all" && m.branchId !== branchFilter) {
-        return false;
-      }
-      return matchesSearchQuery(searchQuery, {
-        fullName: m.fullName,
-        phone: m.phone,
-        id: m.id,
-      });
-    });
+    return resolvedMembers
+      .filter((m) => {
+        if (hasMultipleBranches && branchFilter !== "all" && m.branchId !== branchFilter) {
+          return false;
+        }
+        return matchesSearchQuery(searchQuery, {
+          fullName: m.fullName,
+          phone: m.phone,
+          id: m.id,
+        });
+      })
+      .sort(
+        (a, b) =>
+          Number(a.checkedInToday) - Number(b.checkedInToday) ||
+          a.fullName.localeCompare(b.fullName)
+      );
   }, [resolvedMembers, hasMultipleBranches, branchFilter, searchQuery]);
 
   const presentTodayCount = useMemo(() => {
@@ -310,82 +319,141 @@ export function StaffCheckInClient({
     isOverride: boolean,
     overrideReason?: string
   ) => {
-    setFeedbackBanner(null);
-
     if (isOverride) {
+      if (overrideSubmittingRef.current) return;
+      overrideSubmittingRef.current = true;
       setOverrideSubmitting(true);
       setOverrideError(null);
     } else {
-      setPendingMemberId(member.id);
+      if (pendingMemberIdsRef.current.has(member.id)) return;
+      pendingMemberIdsRef.current.add(member.id);
+      setPendingMemberIds((prev) => ({ ...prev, [member.id]: true }));
     }
 
-    const targetBranchId = member.branchId || branchId;
-    const res = await staffCheckInAction({
-      gymId,
-      branchId: targetBranchId,
-      memberId: member.id,
-      isOverride,
-      overrideReason,
-    });
+    setFeedbackBanner(null);
 
-    if (isOverride) {
-      setOverrideSubmitting(false);
-    } else {
-      setPendingMemberId(null);
-    }
-
-    if (res.success && res.checkInId && res.checkInTime) {
-      const created: LiveCheckInItem = {
-        id: res.checkInId,
-        memberId: member.id,
-        memberName: member.fullName,
-        memberPhone: member.phone,
+    try {
+      const targetBranchId = member.branchId || branchId;
+      const res = await performManualCheckIn({
+        gymId,
         branchId: targetBranchId,
-        checkInTime: res.checkInTime,
-        checkInMethod: "staff_manual",
+        memberId: member.id,
         isOverride,
-        verifiedByName: currentUserName,
-        branchName: member.branchName,
-      };
-      setAddedCheckIns((prev) => ({ ...prev, [member.id]: created }));
-      setRemovedAttendanceIds((prev) => {
-        if (!prev.has(res.checkInId!)) return prev;
-        const next = new Set(prev);
-        next.delete(res.checkInId!);
-        return next;
+        overrideReason,
       });
-      setOverrideTarget(null);
-      router.refresh();
-      return;
-    }
 
-    if (!res.success && (res.needsManagerOverride || res.isExpired) && canOverride && !isOverride) {
-      setOverrideError(null);
-      setOverrideTarget({
-        id: member.id,
-        fullName: member.fullName,
-        status: member.status,
-        planName: member.planName,
-        planEndDate: member.planEndDate,
-        daysLeft: member.daysLeft,
-        isExpired: member.isExpired,
-      });
-      return;
-    }
+      if (res.success && (res.checkInTime || res.checkInId || res.alreadyCheckedIn)) {
+        const resolvedId = res.checkInId || `checkin-${member.id}-${todayDate}`;
+        const resolvedTime = res.checkInTime || new Date().toISOString();
+        const created: LiveCheckInItem = {
+          id: resolvedId,
+          memberId: member.id,
+          memberName: member.fullName,
+          memberPhone: member.phone,
+          branchId: targetBranchId,
+          checkInTime: resolvedTime,
+          checkInMethod: "staff_manual",
+          isOverride,
+          overrideReason: isOverride ? overrideReason?.trim() || null : null,
+          verifiedByName: currentUserName,
+          branchName: member.branchName,
+        };
+        setAddedCheckIns((prev) => ({ ...prev, [member.id]: created }));
+        setRemovedAttendanceIds((prev) => {
+          if (!prev.has(resolvedId)) return prev;
+          const next = new Set(prev);
+          next.delete(resolvedId);
+          return next;
+        });
+        setOverrideTarget(null);
+        return;
+      }
 
-    const errMsg = !res.success
-      ? res.error || "Unable to complete check-in. Please try again."
-      : "Unable to complete check-in.";
+      if (res.isUpcoming) {
+        setFeedbackBanner({
+          type: "error",
+          message:
+            res.error ||
+            `${member.fullName}'s membership starts on ${
+              res.planStartDate || member.planStartDate || "a future date"
+            }. Early check-in is not permitted.`,
+        });
+        return;
+      }
 
-    if (isOverride) {
-      setOverrideError(errMsg);
-    } else {
-      setFeedbackBanner({ type: "error", message: errMsg });
+      if (!res.success && (res.needsManagerOverride || res.isExpired) && canOverride && !isOverride) {
+        setOverrideError(null);
+        setOverrideTarget({
+          id: member.id,
+          fullName: member.fullName,
+          status: member.status,
+          planName: member.planName,
+          planEndDate: member.planEndDate,
+          daysLeft: member.daysLeft,
+          isExpired: member.isExpired,
+        });
+        return;
+      }
+
+      const errMsg = !res.success
+        ? res.error || "Unable to complete check-in. Please try again."
+        : "Unable to complete check-in.";
+
+      if (isOverride) {
+        setOverrideError(errMsg);
+      } else {
+        setFeedbackBanner({ type: "error", message: errMsg });
+      }
+    } catch {
+      const errMsg = "Unable to complete check-in. Please try again.";
+      if (isOverride) {
+        setOverrideError(errMsg);
+      } else {
+        setFeedbackBanner({ type: "error", message: errMsg });
+      }
+    } finally {
+      if (isOverride) {
+        overrideSubmittingRef.current = false;
+        setOverrideSubmitting(false);
+      } else {
+        pendingMemberIdsRef.current.delete(member.id);
+        setPendingMemberIds((prev) => {
+          if (!prev[member.id]) return prev;
+          const next = { ...prev };
+          delete next[member.id];
+          return next;
+        });
+      }
     }
   };
 
   const handleTapCheckIn = (member: AttendanceMember) => {
-    if (member.checkedInToday || pendingMemberId === member.id) return;
+    if (
+      member.checkedInToday ||
+      pendingMemberIdsRef.current.has(member.id) ||
+      Boolean(pendingMemberIds[member.id])
+    ) {
+      return;
+    }
+
+    if (member.status !== "active" || (!member.hasActiveMembership && !member.isExpired && !member.isUpcoming)) {
+      setFeedbackBanner({
+        type: "error",
+        message: member.status !== "active"
+          ? "Inactive or suspended members cannot check in."
+          : "No eligible membership. Grace requires an expired membership.",
+      });
+      return;
+    }
+    if (member.isUpcoming) {
+      setFeedbackBanner({
+        type: "error",
+        message: `${member.fullName}'s membership starts on ${
+          member.planStartDate || "a future date"
+        }. Early check-in is not permitted.`,
+      });
+      return;
+    }
 
     if (!member.hasActiveMembership) {
       if (canOverride) {
@@ -402,7 +470,7 @@ export function StaffCheckInClient({
       } else {
         setFeedbackBanner({
           type: "error",
-          message: `${member.fullName} does not have an active membership. Manager override is required.`,
+          message: `${member.fullName} does not have an active membership. Grace requires an owner, partner or assigned manager.`,
         });
       }
       return;
@@ -412,36 +480,45 @@ export function StaffCheckInClient({
   };
 
   const handleConfirmUndo = async () => {
-    if (!undoTarget) return;
+    const target = undoTarget;
+    if (!target || undoSubmittingRef.current) return;
+    undoSubmittingRef.current = true;
     setUndoSubmitting(true);
     setUndoError(null);
 
-    const res = await undoCheckInAction({
-      gymId,
-      attendanceId: undoTarget.id,
-    });
+    try {
+      const res = await undoCheckInAction({
+        gymId,
+        attendanceId: target.id,
+        branchId: target.branchId,
+      });
 
-    setUndoSubmitting(false);
+      if (!res.success) {
+        setUndoError(res.error || "Could not remove attendance record.");
+        return;
+      }
 
-    if (!res.success) {
-      setUndoError(res.error || "Could not remove attendance record.");
-      return;
+      setRemovedAttendanceIds((prev) => {
+        const next = new Set(prev);
+        next.add(target.id);
+        return next;
+      });
+      setAddedCheckIns((prev) => {
+        if (!prev[target.memberId]) return prev;
+        const next = { ...prev };
+        delete next[target.memberId];
+        return next;
+      });
+
+      setUndoTarget(null);
+    } catch (err) {
+      setUndoError(
+        err instanceof Error ? err.message : "Could not remove attendance record."
+      );
+    } finally {
+      undoSubmittingRef.current = false;
+      setUndoSubmitting(false);
     }
-
-    setRemovedAttendanceIds((prev) => {
-      const next = new Set(prev);
-      next.add(undoTarget.id);
-      return next;
-    });
-    setAddedCheckIns((prev) => {
-      if (!prev[undoTarget.memberId]) return prev;
-      const next = { ...prev };
-      delete next[undoTarget.memberId];
-      return next;
-    });
-
-    setUndoTarget(null);
-    router.refresh();
   };
 
   const handleNavigateHistoryDate = (targetDate: string) => {
@@ -485,21 +562,21 @@ export function StaffCheckInClient({
         </button>
       </div>
 
-      {/* Quick Check-In | History Segmented Navigation */}
-      <div
+      {/* Quick Check-In | History Underline Tabs */}
+      <nav
         role="tablist"
         aria-label="Attendance views"
-        className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-card border border-border shadow-xs"
+        className="flex items-center gap-1 border-b border-border"
       >
         <button
           type="button"
           role="tab"
           aria-selected={viewMode === "checkin"}
           onClick={() => setViewMode("checkin")}
-          className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+          className={`min-h-[42px] px-3 sm:px-4 py-2 border-b-2 text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
             viewMode === "checkin"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
           <Users className="w-4 h-4 shrink-0" />
@@ -511,16 +588,16 @@ export function StaffCheckInClient({
           role="tab"
           aria-selected={viewMode === "history"}
           onClick={() => setViewMode("history")}
-          className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+          className={`min-h-[42px] px-3 sm:px-4 py-2 border-b-2 text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
             viewMode === "history"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
           <Clock className="w-4 h-4 shrink-0" />
           <span>History</span>
         </button>
-      </div>
+      </nav>
 
       {/* Inline Feedback Banner */}
       {feedbackBanner && (
@@ -551,8 +628,8 @@ export function StaffCheckInClient({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search name, phone or member code"
-                aria-label="Search members by name, phone or member code"
+                placeholder="Search name or phone"
+                aria-label="Search attendance members by name or phone"
                 className="w-full h-11 pl-10 pr-9 rounded-xl border border-border bg-card text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
               {searchQuery && (
@@ -613,9 +690,9 @@ export function StaffCheckInClient({
           ) : (
             <div className="space-y-2">
               {filteredMembers.map((member) => {
-                const isPending = pendingMemberId === member.id;
+                const isPending = Boolean(pendingMemberIds[member.id]);
                 const needsOverride = !member.hasActiveMembership;
-                const isRestricted = needsOverride && !canOverride;
+                const isRestricted = needsOverride && (!canOverride || !member.isExpired || member.status !== "active");
 
                 return (
                   <div
@@ -642,15 +719,19 @@ export function StaffCheckInClient({
                           </Link>
                           {needsOverride && !member.checkedInToday && (
                             <span className="sm:hidden inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-700 [.dark_&]:text-amber-300 border border-amber-500/30 shrink-0">
-                              {member.isExpired ? "Expired" : "No Plan"}
+                              {member.isUpcoming
+                                ? "Upcoming"
+                                : member.isExpired
+                                  ? "Expired"
+                                  : "No Plan"}
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] sm:text-xs text-muted-foreground truncate mt-0.5">
-                          <span className="font-mono">
-                            {formatMemberCode(member.id)}
-                          </span>
-                          {member.phone ? ` • ${member.phone}` : ""}
+                          {member.phone || "No phone"}
+                          {hasMultipleBranches && member.branchName
+                            ? ` · ${member.branchName}`
+                            : ""}
                         </p>
                       </div>
                     </div>
@@ -665,7 +746,11 @@ export function StaffCheckInClient({
                         }`}
                       >
                         {member.planName ||
-                          (member.isExpired ? "Expired Plan" : "No Active Plan")}
+                          (member.isUpcoming
+                            ? "Upcoming Plan"
+                            : member.isExpired
+                              ? "Expired Plan"
+                              : "No Active Plan")}
                       </span>
                     </div>
 
@@ -684,6 +769,14 @@ export function StaffCheckInClient({
                             </span>
                           )}
                         </div>
+                      ) : member.isUpcoming ? (
+                        <button
+                          type="button"
+                          onClick={() => handleTapCheckIn(member)}
+                          className="min-h-[44px] px-3 sm:min-w-[146px] rounded-xl border border-info-border bg-info-bg text-info-foreground text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <span>Starts {member.planStartDate || "later"}</span>
+                        </button>
                       ) : isRestricted ? (
                         <button
                           type="button"
@@ -698,6 +791,7 @@ export function StaffCheckInClient({
                           type="button"
                           onClick={() => handleTapCheckIn(member)}
                           disabled={isPending}
+                          aria-busy={isPending}
                           className="min-h-[44px] px-3.5 sm:min-w-[146px] rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
                         >
                           {isPending ? (
@@ -778,7 +872,7 @@ export function StaffCheckInClient({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search name, phone or code"
+                placeholder="Search name or phone"
                 aria-label="Search attendance history"
                 className="w-full h-[42px] pl-10 pr-9 rounded-xl border border-border bg-card text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
@@ -871,9 +965,6 @@ export function StaffCheckInClient({
                               >
                                 {item.memberName}
                               </Link>
-                              <span className="text-[11px] font-mono text-muted-foreground shrink-0">
-                                {formatMemberCode(item.memberId)}
-                              </span>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -884,30 +975,43 @@ export function StaffCheckInClient({
                             </div>
 
                             <p className="text-[11px] text-muted-foreground truncate">
-                              {item.branchName} • {methodLabel} • {item.verifiedByName}
+                              {hasMultipleBranches ? `${item.branchName} • ` : ""}
+                              {methodLabel} • {item.verifiedByName}
                             </p>
+                            {item.isOverride && (
+                              <p className="text-[11px] text-warning-foreground truncate">
+                                Override{item.overrideReason ? `: ${item.overrideReason}` : ""}
+                              </p>
+                            )}
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUndoError(null);
-                            setUndoTarget({
-                              id: item.id,
-                              memberId: item.memberId,
-                              memberName: item.memberName,
-                              checkInDate: selectedDate,
-                              checkInTime: item.checkInTime,
-                              branchName: item.branchName,
-                              verifiedByName: item.verifiedByName,
-                            });
-                          }}
-                          className="min-h-[40px] px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Undo</span>
-                        </button>
+                        {selectedDate === todayDate ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUndoError(null);
+                              setUndoTarget({
+                                id: item.id,
+                                memberId: item.memberId,
+                                branchId: item.branchId || branchId,
+                                memberName: item.memberName,
+                                checkInDate: selectedDate,
+                                checkInTime: item.checkInTime,
+                                branchName: item.branchName,
+                                verifiedByName: item.verifiedByName,
+                              });
+                            }}
+                            className="min-h-[40px] px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Undo</span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            Past record
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -916,12 +1020,11 @@ export function StaffCheckInClient({
                 {/* Desktop History Table */}
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/40 text-muted-foreground font-bold border-b border-border uppercase tracking-wider text-[10px]">
+                    <thead className="bg-muted text-muted-foreground font-semibold border-b border-border text-[11px]">
                       <tr>
                         <th className="py-3 pl-4 pr-3">Member</th>
-                        <th className="py-3 px-3">Member Code</th>
                         <th className="py-3 px-3">Check-In Time</th>
-                        <th className="py-3 px-3">Branch</th>
+                        {hasMultipleBranches && <th className="py-3 px-3">Branch</th>}
                         <th className="py-3 px-3">Recorded By</th>
                         <th className="py-3 px-3">Method</th>
                         <th className="py-3 pl-3 pr-4 text-right">Action</th>
@@ -960,12 +1063,6 @@ export function StaffCheckInClient({
                             </td>
 
                             <td className="py-3 px-3">
-                              <span className="px-2 py-1 rounded-md bg-muted border border-border font-mono text-[11px] font-semibold text-foreground">
-                                {formatMemberCode(item.memberId)}
-                              </span>
-                            </td>
-
-                            <td className="py-3 px-3">
                               <div className="flex items-center gap-2">
                                 <span className="font-semibold text-foreground tabular-nums">
                                   {formatAttendanceTimeIST(item.checkInTime)}
@@ -974,40 +1071,58 @@ export function StaffCheckInClient({
                               </div>
                             </td>
 
-                            <td className="py-3 px-3 text-muted-foreground font-medium">
-                              {item.branchName}
-                            </td>
+                            {hasMultipleBranches && (
+                              <td className="py-3 px-3 text-muted-foreground font-medium">
+                                {item.branchName}
+                              </td>
+                            )}
 
                             <td className="py-3 px-3 text-muted-foreground font-medium">
                               {item.verifiedByName}
                             </td>
 
                             <td className="py-3 px-3">
-                              <span className="px-2.5 py-0.5 rounded-full bg-primary/12 text-primary border border-primary/25 font-semibold text-[11px]">
-                                {methodLabel}
-                              </span>
+                              <div className="space-y-1">
+                                <span className="px-2.5 py-0.5 rounded-full bg-primary/12 text-primary border border-primary/25 font-semibold text-[11px]">
+                                  {methodLabel}
+                                </span>
+                                {item.isOverride && (
+                                  <div
+                                    className="text-[11px] text-warning-foreground max-w-[220px] truncate"
+                                    title={item.overrideReason || "Grace override"}
+                                  >
+                                    Override{item.overrideReason ? `: ${item.overrideReason}` : ""}
+                                  </div>
+                                )}
+                              </div>
                             </td>
 
                             <td className="py-3 pl-3 pr-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setUndoError(null);
-                                  setUndoTarget({
-                                    id: item.id,
-                                    memberId: item.memberId,
-                                    memberName: item.memberName,
-                                    checkInDate: selectedDate,
-                                    checkInTime: item.checkInTime,
-                                    branchName: item.branchName,
-                                    verifiedByName: item.verifiedByName,
-                                  });
-                                }}
-                                className="min-h-[34px] px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                <span>Undo</span>
-                              </button>
+                              {selectedDate === todayDate ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setUndoError(null);
+                                    setUndoTarget({
+                                      id: item.id,
+                                      memberId: item.memberId,
+                                      memberName: item.memberName,
+                                      checkInDate: selectedDate,
+                                      checkInTime: item.checkInTime,
+                                      branchName: item.branchName,
+                                      verifiedByName: item.verifiedByName,
+                                    });
+                                  }}
+                                  className="min-h-[34px] px-3 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Undo</span>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-muted-foreground">
+                                  Past record
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );

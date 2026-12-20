@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, startTransition } from "react";
+import { useState, useEffect, useMemo, useRef, startTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -18,9 +18,16 @@ import {
   Tag,
   FileText,
   Hash,
+  User,
+  ExternalLink,
   X,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
+import {
+  fetchPrivateSignedUrl,
+  uploadStorageImage,
+} from "@/lib/storage/client-upload";
 import {
   createExpenseAction,
   updateExpenseAction,
@@ -29,6 +36,7 @@ import {
   type UpdateExpenseInput,
 } from "@/lib/actions/expenses";
 import { getTodayIST, formatDate } from "@/lib/utils";
+import { isValidCalendarISODate } from "@/lib/member-form-utils";
 
 export interface ExpenseItem {
   id: string;
@@ -47,6 +55,8 @@ export interface ExpenseItem {
   payment_method: "cash" | "bank_transfer" | "upi" | "card" | "cheque" | "other";
   description: string | null;
   receipt_url?: string | null;
+  status?: string | null;
+  created_by_name?: string | null;
   created_at?: string;
   branches?: { name?: string } | null;
   branch_name?: string;
@@ -169,6 +179,9 @@ function ExpenseFormDialogInner({
   const [description, setDescription] = useState<string>(initialDescription);
 
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
+  const idemKeyRef = useRef<string | null>(null);
+  const idemDraftRef = useRef<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{
     amount?: string;
@@ -177,6 +190,10 @@ function ExpenseFormDialogInner({
     description?: string;
   }>({});
   const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
+  const [stagedReceiptFile, setStagedReceiptFile] = useState<File | null>(null);
+  const [createdExpenseId, setCreatedExpenseId] = useState<string | null>(null);
+  const [receiptUploadError, setReceiptUploadError] = useState<string | null>(null);
+  const [retryingReceipt, setRetryingReceipt] = useState(false);
 
   const isDirty = useMemo(() => {
     return (
@@ -219,7 +236,7 @@ function ExpenseFormDialogInner({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (submittingRef.current || loading) return;
 
     setServerError(null);
     const nextErrors: {
@@ -244,7 +261,7 @@ function ExpenseFormDialogInner({
       nextErrors.branchId = "Please select a branch.";
     }
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+    if (!isValidCalendarISODate(expenseDate)) {
       nextErrors.expenseDate = "Please select a valid date.";
     }
 
@@ -257,7 +274,17 @@ function ExpenseFormDialogInner({
       return;
     }
 
+    const draftSig = `${branchId}|${category}|${numAmount}|${expenseDate}|${paymentMethod}|${description.trim()}`;
+    if (!idemKeyRef.current || idemDraftRef.current !== draftSig) {
+      idemKeyRef.current =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `exp-${crypto.randomUUID()}`
+          : `exp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      idemDraftRef.current = draftSig;
+    }
+
     setFieldErrors({});
+    submittingRef.current = true;
     setLoading(true);
 
     try {
@@ -270,17 +297,36 @@ function ExpenseFormDialogInner({
           expenseDate,
           paymentMethod: paymentMethod as CreateExpenseInput["paymentMethod"],
           description: description.trim() || null,
+          idempotencyKey: idemKeyRef.current,
         });
 
         if (!res.success) {
           setServerError(res.error || "Failed to record expense.");
-          setLoading(false);
           return;
+        }
+
+        const newExpenseId = (res as { expenseId?: string | null }).expenseId ?? null;
+        if (stagedReceiptFile && newExpenseId) {
+          setCreatedExpenseId(newExpenseId);
+          const uploadRes = await uploadStorageImage({
+            file: stagedReceiptFile,
+            category: "expense_receipt",
+            gymId,
+            entityId: newExpenseId,
+          });
+          if (!uploadRes.success) {
+            setReceiptUploadError(
+              uploadRes.error || "Optional receipt upload failed."
+            );
+            onSuccess?.();
+            startTransition(() => router.refresh());
+            return;
+          }
+          setStagedReceiptFile(null);
         }
       } else {
         if (!expense) {
           setServerError("Expense record not found.");
-          setLoading(false);
           return;
         }
 
@@ -297,12 +343,12 @@ function ExpenseFormDialogInner({
 
         if (!res.success) {
           setServerError(res.error || "Failed to update expense.");
-          setLoading(false);
           return;
         }
       }
 
-      setLoading(false);
+      idemKeyRef.current = null;
+      idemDraftRef.current = null;
       setShowUnsavedConfirm(false);
       onClose();
       onSuccess?.();
@@ -311,6 +357,8 @@ function ExpenseFormDialogInner({
       setServerError(
         err instanceof Error ? err.message : "Failed to save expense record."
       );
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
@@ -627,6 +675,87 @@ function ExpenseFormDialogInner({
             </span>
           </div>
         </div>
+
+        {/* Optional Receipt Image */}
+        <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+          {mode === "edit" && expense?.receipt_url ? (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
+                <Receipt className="w-3.5 h-3.5 text-primary shrink-0" />
+                Receipt evidence attached
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                Preserved for financial audit
+              </span>
+            </div>
+          ) : (
+            <ImageUploadField
+              category="expense_receipt"
+              label="Receipt Image (Optional)"
+              helperText="JPEG, PNG, or WebP (max 1600px WebP). Preserved once attached."
+              gymId={gymId}
+              entityId={mode === "edit" && expense ? expense.id : createdExpenseId}
+              allowRemove={false}
+              captureMode="environment"
+              onStagedFileChange={setStagedReceiptFile}
+              onCommitted={() => {
+                setReceiptUploadError(null);
+                setStagedReceiptFile(null);
+                onSuccess?.();
+                startTransition(() => router.refresh());
+              }}
+            />
+          )}
+
+          {receiptUploadError && createdExpenseId && stagedReceiptFile && (
+            <div
+              role="alert"
+              className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground space-y-2"
+            >
+              <p>
+                Expense recorded, but receipt upload failed:{" "}
+                <span className="font-semibold">{receiptUploadError}</span>
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={retryingReceipt}
+                  onClick={async () => {
+                    setRetryingReceipt(true);
+                    const retryRes = await uploadStorageImage({
+                      file: stagedReceiptFile,
+                      category: "expense_receipt",
+                      gymId,
+                      entityId: createdExpenseId,
+                    });
+                    setRetryingReceipt(false);
+                    if (retryRes.success) {
+                      setReceiptUploadError(null);
+                      setStagedReceiptFile(null);
+                      onClose();
+                      onSuccess?.();
+                      startTransition(() => router.refresh());
+                    } else {
+                      setReceiptUploadError(
+                        retryRes.error || "Receipt upload failed again."
+                      );
+                    }
+                  }}
+                  className="px-3 py-1 rounded-md bg-primary text-primary-foreground font-semibold text-xs hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {retryingReceipt ? "Retrying..." : "Retry Receipt Upload"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3 py-1 rounded-md border border-border bg-card text-foreground font-medium text-xs"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </form>
     </ResponsiveMemberDialog>
   );
@@ -752,7 +881,37 @@ export function ViewExpenseModal({
   onClose,
   onEdit,
 }: ViewExpenseModalProps) {
+  const [openingReceipt, setOpeningReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+
   if (!isOpen || !expense) return null;
+
+  async function handleViewReceipt() {
+    if (!expense?.receipt_url || openingReceipt) return;
+    if (expense.receipt_url.startsWith("https://")) {
+      window.open(expense.receipt_url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const gymId = expense.receipt_url.split("/")[0] || null;
+    if (!gymId) {
+      setReceiptError("Workspace context missing.");
+      return;
+    }
+    setOpeningReceipt(true);
+    setReceiptError(null);
+    const signedUrl = await fetchPrivateSignedUrl({
+      category: "expense_receipt",
+      gymId,
+      entityId: expense.id,
+      path: expense.receipt_url,
+    });
+    setOpeningReceipt(false);
+    if (!signedUrl) {
+      setReceiptError("Unable to load receipt. You may not have access.");
+      return;
+    }
+    window.open(signedUrl, "_blank", "noopener,noreferrer");
+  }
 
   const voucherId = formatVoucherId(expense.id);
   const branchName =
@@ -864,6 +1023,53 @@ export function ViewExpenseModal({
               {branchName}
             </span>
           </div>
+
+          {expense.created_by_name && (
+            <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+                <User className="w-4 h-4 shrink-0" />
+                Recorded By
+              </span>
+              <span className="font-semibold text-foreground text-right truncate">
+                {expense.created_by_name}
+              </span>
+            </div>
+          )}
+
+          {expense.receipt_url && (
+            <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
+                <Receipt className="w-4 h-4 shrink-0" />
+                Receipt
+              </span>
+              {expense.receipt_url.startsWith("https://") ? (
+                <a
+                  href={expense.receipt_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                >
+                  <span>View Receipt</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                </a>
+              ) : (
+                <div className="text-right">
+                  <button
+                    type="button"
+                    disabled={openingReceipt}
+                    onClick={() => void handleViewReceipt()}
+                    className="inline-flex items-center gap-1 font-semibold text-primary hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    <span>{openingReceipt ? "Loading..." : "View Receipt"}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                  {receiptError && (
+                    <p className="text-[11px] text-destructive mt-0.5">{receiptError}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Description / Notes */}
@@ -903,6 +1109,7 @@ export function DeleteExpenseModal({
 }: DeleteExpenseModalProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -930,8 +1137,9 @@ export function DeleteExpenseModal({
     expense.branch_name || expense.branches?.name || "Main Branch";
 
   async function handleDelete() {
-    if (!expense || loading || !canDelete) return;
+    if (!expense || submittingRef.current || loading || !canDelete) return;
 
+    submittingRef.current = true;
     setLoading(true);
     setError(null);
 
@@ -944,11 +1152,9 @@ export function DeleteExpenseModal({
 
       if (!res.success) {
         setError(res.error || "Failed to delete expense record.");
-        setLoading(false);
         return;
       }
 
-      setLoading(false);
       onClose();
       onSuccess?.();
       startTransition(() => router.refresh());
@@ -956,6 +1162,8 @@ export function DeleteExpenseModal({
       setError(
         err instanceof Error ? err.message : "Failed to delete expense."
       );
+    } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }

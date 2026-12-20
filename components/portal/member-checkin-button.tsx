@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CheckCircle2, Loader2, Dumbbell, Sparkles, AlertCircle } from "lucide-react";
 import { memberSelfCheckInAction } from "@/lib/actions/attendance";
 
@@ -20,34 +20,40 @@ export function MemberCheckInButton({
   const [checkedIn, setCheckedIn] = useState(initialCheckedIn);
   const [time, setTime] = useState<string | undefined>(checkInTime);
   const [loading, setLoading] = useState(false);
+  const inFlightRef = useRef(false);
   const [isExpired, setIsExpired] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   async function handleCheckIn() {
-    if (checkedIn || loading) return;
+    if (checkedIn || loading || inFlightRef.current) return;
 
+    inFlightRef.current = true;
     setLoading(true);
     setMessage(null);
 
-    const res = await memberSelfCheckInAction({
-      gymId,
-      memberId,
-    });
+    try {
+      const res = await memberSelfCheckInAction({
+        gymId,
+        memberId,
+      });
 
-    setLoading(false);
-    if (res.alreadyCheckedIn) {
-      setCheckedIn(true);
-      if (res.checkInTime) setTime(res.checkInTime);
-      setMessage(res.message || "You have already checked in today!");
-    } else if (!res.success) {
-      if (res.isExpired) {
-        setIsExpired(true);
+      if (res.alreadyCheckedIn) {
+        setCheckedIn(true);
+        if (res.checkInTime) setTime(res.checkInTime);
+        setMessage(res.message || "You have already checked in today!");
+      } else if (!res.success) {
+        setIsExpired(Boolean(res.isExpired && !res.isUpcoming));
+        setMessage(res.error || "Failed to check in");
+      } else {
+        setCheckedIn(true);
+        setTime(res.checkInTime);
+        setMessage(res.message || "Checked in successfully!");
       }
-      setMessage(res.error || "Failed to check in");
-    } else {
-      setCheckedIn(true);
-      setTime(res.checkInTime);
-      setMessage(res.message || "Checked in successfully!");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Failed to check in");
+    } finally {
+      inFlightRef.current = false;
+      setLoading(false);
     }
   }
 

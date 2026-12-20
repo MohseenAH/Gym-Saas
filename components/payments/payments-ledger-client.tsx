@@ -4,37 +4,43 @@ import { useState, useMemo, startTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Search,
-  FileText,
-  Check,
-  Clock,
-  XCircle,
   AlertCircle,
-  CreditCard,
   Banknote,
-  X,
-  Copy,
-  ChevronRight,
-  ChevronLeft,
-  ChevronDown,
-  ArrowRight,
+  Check,
   CheckCircle2,
-  Calendar,
-  ShieldCheck,
-  Wallet,
-  QrCode,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Copy,
+  CreditCard,
+  FileText,
   Landmark,
-  Layers,
   MoreVertical,
+  Plus,
+  QrCode,
+  Receipt,
+  Search,
+  ShieldCheck,
+  User,
+  Wallet,
+  X,
+  XCircle,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
-import { KpiCard } from "@/components/ui/kpi-card";
-import { FilterPillBar } from "@/components/ui/filter-pill-bar";
+import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
-import { RecordPaymentModal, RecordPaymentMemberOption } from "@/components/payments/record-payment-modal";
+import {
+  RecordPaymentModal,
+  RecordPaymentMemberOption,
+} from "@/components/payments/record-payment-modal";
 import { VerifyPaymentDrawer } from "@/components/payments/verify-payment-drawer";
-import { verifyPaymentAction, rejectPaymentAction } from "@/lib/actions/payments";
-import { formatDate } from "@/lib/utils";
+import {
+  verifyPaymentAction,
+  rejectPaymentAction,
+} from "@/lib/actions/payments";
+import { shiftISTDateString } from "@/lib/attendance-utils";
+import { formatDisplayDate } from "@/lib/member-form-utils";
 
 export interface PaymentLedgerItem {
   id: string;
@@ -57,6 +63,9 @@ export interface PaymentLedgerItem {
   notes?: string | null;
   utr?: string | null;
   proofUrl?: string | null;
+  verifiedByName?: string;
+  verifiedByRole?: string;
+  verifiedAt?: string;
   recordedByName?: string | null;
   recordedByRole?: string | null;
   recordedAt?: string | null;
@@ -70,14 +79,55 @@ interface PaymentsLedgerClientProps {
   gymAddress?: string | null;
   gymLogoUrl?: string | null;
   todayStr: string;
-  payments: PaymentLedgerItem[];
+  payments: PaymentLedgerItem[] | null;
   members: RecordPaymentMemberOption[];
   branches: { id: string; name: string }[];
 }
 
 export type TabType = "all" | "confirmed" | "pending" | "rejected";
-export type MethodFilterType = "all" | "cash" | "digital" | "upi" | "bank_transfer" | "card";
-export type DateFilterType = "this_month" | "30d" | "7d" | "all";
+export type MethodFilterType =
+  | "all"
+  | "cash"
+  | "digital"
+  | "upi"
+  | "bank_transfer"
+  | "card"
+  | "cheque";
+export type DateFilterType =
+  | "today"
+  | "7d"
+  | "this_month"
+  | "last_month"
+  | "this_year"
+  | "custom"
+  | "all";
+
+const METHOD_DONUT_BUCKETS: {
+  id: MethodFilterType;
+  label: string;
+  color: string;
+  match: (m: string) => boolean;
+}[] = [
+  { id: "upi", label: "UPI", color: "var(--chart-1)", match: (m) => m === "upi" },
+  {
+    id: "cash",
+    label: "Cash",
+    color: "var(--chart-2)",
+    match: (m) => m === "cash",
+  },
+  {
+    id: "card",
+    label: "Card",
+    color: "var(--chart-4)",
+    match: (m) => m === "card",
+  },
+  {
+    id: "bank_transfer",
+    label: "Bank transfer",
+    color: "var(--chart-5)",
+    match: (m) => m === "bank_transfer",
+  },
+];
 
 function formatMethodLabel(method: string): string {
   switch (method) {
@@ -86,7 +136,7 @@ function formatMethodLabel(method: string): string {
     case "cash":
       return "Cash";
     case "bank_transfer":
-      return "Bank";
+      return "Bank transfer";
     case "card":
       return "Card";
     case "cheque":
@@ -94,6 +144,61 @@ function formatMethodLabel(method: string): string {
     default:
       return "Other";
   }
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "M";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function getDateBounds(
+  period: DateFilterType,
+  todayStr: string,
+  customFrom: string,
+  customTo: string
+): { start: string | null; end: string | null; label: string } {
+  const [yStr, mStr] = todayStr.split("-");
+  const year = Number.parseInt(yStr, 10) || 2026;
+  const month = Number.parseInt(mStr, 10) || 1;
+
+  if (period === "today") {
+    return { start: todayStr, end: todayStr, label: "Today" };
+  }
+  if (period === "7d") {
+    return {
+      start: shiftISTDateString(todayStr, -6),
+      end: todayStr,
+      label: "Last 7 days",
+    };
+  }
+  if (period === "this_month") {
+    const start = `${yStr}-${mStr}-01`;
+    return { start, end: todayStr, label: "This month" };
+  }
+  if (period === "last_month") {
+    const prevMonth = month === 1 ? 12 : month - 1;
+    const prevYear = month === 1 ? year - 1 : year;
+    const pmStr = String(prevMonth).padStart(2, "0");
+    const lastDay = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
+    return {
+      start: `${prevYear}-${pmStr}-01`,
+      end: `${prevYear}-${pmStr}-${String(lastDay).padStart(2, "0")}`,
+      label: "Last month",
+    };
+  }
+  if (period === "this_year") {
+    return { start: `${yStr}-01-01`, end: todayStr, label: "This year" };
+  }
+  if (period === "custom") {
+    return {
+      start: customFrom || null,
+      end: customTo || todayStr,
+      label: "Custom range",
+    };
+  }
+  return { start: null, end: null, label: "All time" };
 }
 
 export function PaymentsLedgerClient({
@@ -109,14 +214,14 @@ export function PaymentsLedgerClient({
   branches,
 }: PaymentsLedgerClientProps) {
   const router = useRouter();
+  const isMultiBranch = branches.length > 1;
 
-  // Optimistic overrides layered over server prop (no setState in useEffect)
   const [statusOverrides, setStatusOverrides] = useState<
     Record<string, { paymentStatus: string; notes?: string | null }>
   >({});
 
   const paymentsList = useMemo(() => {
-    return initialPayments.map((p) => {
+    return (initialPayments ?? []).map((p) => {
       const ov = statusOverrides[p.id];
       return ov ? { ...p, ...ov } : p;
     });
@@ -126,22 +231,29 @@ export function PaymentsLedgerClient({
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<MethodFilterType>("all");
   const [dateFilter, setDateFilter] = useState<DateFilterType>("this_month");
+  const [customFrom, setCustomFrom] = useState(() => `${todayStr.slice(0, 8)}01`);
+  const [customTo, setCustomTo] = useState(todayStr);
+  const [appliedFrom, setAppliedFrom] = useState(() => `${todayStr.slice(0, 8)}01`);
+  const [appliedTo, setAppliedTo] = useState(todayStr);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null);
+
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
-  // Verification Drawer State
-  const [drawerPayment, setDrawerPayment] = useState<PaymentLedgerItem | null>(null);
+  const [drawerPayment, setDrawerPayment] = useState<PaymentLedgerItem | null>(
+    null
+  );
   const [isVerifying, setIsVerifying] = useState(false);
-
-  // Receipt Modal State
-  const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
+  const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(
+    null
+  );
   const [actionMessage, setActionMessage] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
 
-  // Confirmed UTR set for duplicate UTR warning
   const confirmedUtrSet = useMemo(() => {
     const set = new Set<string>();
     paymentsList.forEach((p) => {
@@ -152,47 +264,29 @@ export function PaymentsLedgerClient({
     return set;
   }, [paymentsList]);
 
-  // Date boundaries from server todayStr (IST)
-  const dateBoundaries = useMemo(() => {
-    const [y, m] = todayStr.split("-");
-    const currentMonthPrefix = `${y}-${m}`;
-
-    const getPastDate = (days: number) => {
-      const d = new Date(todayStr + "T00:00:00+05:30");
-      d.setDate(d.getDate() - days);
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, "0");
-      const date = String(d.getDate()).padStart(2, "0");
-      return `${year}-${month}-${date}`;
-    };
-
-    return {
-      currentMonthPrefix,
-      sevenDaysAgo: getPastDate(7),
-      thirtyDaysAgo: getPastDate(30),
-    };
-  }, [todayStr]);
+  const dateBounds = useMemo(
+    () => getDateBounds(dateFilter, todayStr, appliedFrom, appliedTo),
+    [dateFilter, todayStr, appliedFrom, appliedTo]
+  );
 
   const dateFilteredPayments = useMemo(() => {
     return paymentsList.filter((p) => {
-      if (dateFilter === "this_month") {
-        return p.paymentDate.startsWith(dateBoundaries.currentMonthPrefix);
-      }
-      if (dateFilter === "30d") {
-        return p.paymentDate >= dateBoundaries.thirtyDaysAgo;
-      }
-      if (dateFilter === "7d") {
-        return p.paymentDate >= dateBoundaries.sevenDaysAgo;
-      }
+      if (dateBounds.start && p.paymentDate < dateBounds.start) return false;
+      if (dateBounds.end && p.paymentDate > dateBounds.end) return false;
       return true;
     });
-  }, [paymentsList, dateFilter, dateBoundaries]);
+  }, [paymentsList, dateBounds]);
 
-  // Financial KPIs: ONLY confirmed (paid / partial) contribute to Collected!
+  // Confirmed payments only for financial totals and charts
+  const confirmedInPeriod = useMemo(
+    () =>
+      dateFilteredPayments.filter(
+        (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
+      ),
+    [dateFilteredPayments]
+  );
+
   const kpiData = useMemo(() => {
-    const confirmed = dateFilteredPayments.filter(
-      (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
-    );
     const pending = dateFilteredPayments.filter(
       (p) => p.paymentStatus === "pending"
     );
@@ -201,7 +295,7 @@ export function PaymentsLedgerClient({
     let cashTotal = 0;
     let digitalTotal = 0;
 
-    confirmed.forEach((p) => {
+    confirmedInPeriod.forEach((p) => {
       confirmedRevenue += p.amount;
       if (p.paymentMethod === "cash") {
         cashTotal += p.amount;
@@ -214,35 +308,35 @@ export function PaymentsLedgerClient({
 
     return {
       confirmedRevenue: Math.round(confirmedRevenue * 100) / 100,
-      confirmedCount: confirmed.length,
+      confirmedCount: confirmedInPeriod.length,
       cashTotal: Math.round(cashTotal * 100) / 100,
-      cashCount: confirmed.filter((p) => p.paymentMethod === "cash").length,
+      cashCount: confirmedInPeriod.filter((p) => p.paymentMethod === "cash").length,
       digitalTotal: Math.round(digitalTotal * 100) / 100,
-      digitalCount: confirmed.filter((p) => p.paymentMethod !== "cash").length,
+      digitalCount: confirmedInPeriod.filter((p) => p.paymentMethod !== "cash")
+        .length,
       pendingAmount: Math.round(pendingAmount * 100) / 100,
       pendingCount: pending.length,
     };
-  }, [dateFilteredPayments]);
+  }, [dateFilteredPayments, confirmedInPeriod]);
 
   const tabCounts = useMemo(() => {
     return {
       all: dateFilteredPayments.length,
-      confirmed: dateFilteredPayments.filter(
-        (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
-      ).length,
+      confirmed: confirmedInPeriod.length,
       pending: dateFilteredPayments.filter((p) => p.paymentStatus === "pending")
         .length,
       rejected: dateFilteredPayments.filter(
         (p) => p.paymentStatus === "rejected"
       ).length,
     };
-  }, [dateFilteredPayments]);
+  }, [dateFilteredPayments, confirmedInPeriod]);
 
   const tabFilteredPayments = useMemo(() => {
     const q = search.trim().toLowerCase();
     return dateFilteredPayments.filter((p) => {
       if (activeTab === "confirmed") {
-        if (p.paymentStatus !== "paid" && p.paymentStatus !== "partial") return false;
+        if (p.paymentStatus !== "paid" && p.paymentStatus !== "partial")
+          return false;
       } else if (activeTab === "pending") {
         if (p.paymentStatus !== "pending") return false;
       } else if (activeTab === "rejected") {
@@ -264,7 +358,6 @@ export function PaymentsLedgerClient({
       return (
         p.memberName.toLowerCase().includes(q) ||
         p.memberPhone.includes(q) ||
-        p.id.toLowerCase().includes(q) ||
         (p.utr ? p.utr.toLowerCase().includes(q) : false) ||
         (p.notes ? p.notes.toLowerCase().includes(q) : false)
       );
@@ -280,6 +373,103 @@ export function PaymentsLedgerClient({
     const start = (safePage - 1) * rowsPerPage;
     return tabFilteredPayments.slice(start, start + rowsPerPage);
   }, [tabFilteredPayments, safePage, rowsPerPage]);
+
+  // Collection Trend Bar Chart Buckets (up to 7 buckets in selected period)
+  const trendBuckets = useMemo(() => {
+    const startStr =
+      dateBounds.start ||
+      (confirmedInPeriod.length > 0
+        ? confirmedInPeriod.reduce(
+            (min, p) => (p.paymentDate < min ? p.paymentDate : min),
+            confirmedInPeriod[0].paymentDate
+          )
+        : shiftISTDateString(todayStr, -29));
+    const endStr = dateBounds.end || todayStr;
+    const startMs = Date.parse(`${startStr}T00:00:00Z`);
+    const endMs = Date.parse(`${endStr}T00:00:00Z`);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+      return [];
+    }
+    const dayCount = Math.round((endMs - startMs) / 86400000) + 1;
+    const bucketCount = dayCount <= 7 ? dayCount : Math.min(6, Math.ceil(dayCount / 7));
+    const bucketSize = Math.max(1, Math.ceil(dayCount / bucketCount));
+
+    const buckets: { start: string; end: string; value: number; shortLabel: string }[] = [];
+    for (let i = 0; i < bucketCount; i++) {
+      const bStart = shiftISTDateString(startStr, i * bucketSize);
+      if (bStart > endStr) break;
+      const candidateEnd = shiftISTDateString(bStart, bucketSize - 1);
+      const bEnd = candidateEnd > endStr ? endStr : candidateEnd;
+      const value = confirmedInPeriod
+        .filter((p) => p.paymentDate >= bStart && p.paymentDate <= bEnd)
+        .reduce((s, p) => s + p.amount, 0);
+      const shortLabel = formatDisplayDate(bStart).slice(0, 6);
+      buckets.push({
+        start: bStart,
+        end: bEnd,
+        value: Math.round(value * 100) / 100,
+        shortLabel,
+      });
+    }
+    return buckets;
+  }, [dateBounds, confirmedInPeriod, todayStr]);
+
+  const maxBucketValue = useMemo(
+    () => Math.max(1, ...trendBuckets.map((b) => b.value)),
+    [trendBuckets]
+  );
+
+  // Method breakdown donut segments (confirmed payments)
+  const methodSegments = useMemo(() => {
+    const total = kpiData.confirmedRevenue;
+    const radius = 52;
+    const circumference = 2 * Math.PI * radius;
+
+    return METHOD_DONUT_BUCKETS.reduce<
+      {
+        items: (typeof METHOD_DONUT_BUCKETS[number] & {
+          amount: number;
+          dasharray: string;
+          dashoffset: number;
+        })[];
+        offset: number;
+      }
+    >(
+      (acc, b) => {
+        const amount = confirmedInPeriod
+          .filter((p) => b.match(p.paymentMethod))
+          .reduce((s, p) => s + p.amount, 0);
+        const rounded = Math.round(amount * 100) / 100;
+        const frac = total > 0 ? rounded / total : 0;
+        const len = frac * circumference;
+        acc.items.push({
+          ...b,
+          amount: rounded,
+          dasharray: `${len} ${circumference - len}`,
+          dashoffset: -acc.offset,
+        });
+        acc.offset += len;
+        return acc;
+      },
+      { items: [], offset: 0 }
+    ).items;
+  }, [confirmedInPeriod, kpiData.confirmedRevenue]);
+
+  function handleApplyCustomRange() {
+    if (!customFrom || !customTo) {
+      setRangeError("Select both start and end dates.");
+      return;
+    }
+    if (customFrom > customTo) {
+      setRangeError("Start date cannot be after end date.");
+      return;
+    }
+    setRangeError(null);
+    setAppliedFrom(customFrom);
+    setAppliedTo(customTo);
+    setSelectedBarIndex(null);
+    setCurrentPage(1);
+  }
 
   async function handleApproveFromDrawer() {
     if (!drawerPayment) return;
@@ -311,7 +501,7 @@ export function PaymentsLedgerClient({
         type: "success",
         text: `Payment of ₹${drawerPayment.amount.toLocaleString(
           "en-IN"
-        )} for ${drawerPayment.memberName} approved!`,
+        )} for ${drawerPayment.memberName} approved.`,
       });
 
       const receiptData: ReceiptData = {
@@ -327,7 +517,7 @@ export function PaymentsLedgerClient({
         memberPhone: drawerPayment.memberPhone,
         memberEmail: drawerPayment.memberEmail || undefined,
         memberAvatarUrl: drawerPayment.memberAvatarUrl || undefined,
-        planName: drawerPayment.planName || "Gym Membership / Subscription Fee",
+        planName: drawerPayment.planName || "Membership Fee",
         membershipStartDate: drawerPayment.membershipStartDate || undefined,
         membershipEndDate: drawerPayment.membershipEndDate || undefined,
         amount: drawerPayment.amount,
@@ -338,6 +528,9 @@ export function PaymentsLedgerClient({
         utr: drawerPayment.utr || undefined,
         notes: drawerPayment.notes || undefined,
         outstandingDues: drawerPayment.outstandingDues,
+        verifiedByName: drawerPayment.verifiedByName,
+        verifiedByRole: drawerPayment.verifiedByRole,
+        verifiedAt: drawerPayment.verifiedAt,
         recordedByName: drawerPayment.recordedByName || undefined,
         recordedByRole: drawerPayment.recordedByRole || undefined,
         recordedAt: drawerPayment.recordedAt || undefined,
@@ -410,12 +603,8 @@ export function PaymentsLedgerClient({
       (p) => p.paymentStatus === "pending"
     );
     if (firstPending) {
-      handleOpenDrawer(firstPending);
+      setDrawerPayment(firstPending);
     }
-  }
-
-  function handleOpenDrawer(p: PaymentLedgerItem) {
-    setDrawerPayment(p);
   }
 
   function handleOpenReceipt(p: PaymentLedgerItem) {
@@ -432,7 +621,7 @@ export function PaymentsLedgerClient({
       memberPhone: p.memberPhone,
       memberEmail: p.memberEmail || undefined,
       memberAvatarUrl: p.memberAvatarUrl || undefined,
-      planName: p.planName || "Gym Membership / Subscription Fee",
+      planName: p.planName || "Membership Fee",
       membershipStartDate: p.membershipStartDate || undefined,
       membershipEndDate: p.membershipEndDate || undefined,
       amount: p.amount,
@@ -443,6 +632,9 @@ export function PaymentsLedgerClient({
       utr: p.utr || undefined,
       notes: p.notes || undefined,
       outstandingDues: p.outstandingDues,
+      verifiedByName: p.verifiedByName,
+      verifiedByRole: p.verifiedByRole,
+      verifiedAt: p.verifiedAt,
       recordedByName: p.recordedByName || undefined,
       recordedByRole: p.recordedByRole || undefined,
       recordedAt: p.recordedAt || undefined,
@@ -464,15 +656,6 @@ export function PaymentsLedgerClient({
     return confirmedUtrSet.has(drawerPayment.utr.toLowerCase().trim());
   }, [drawerPayment, confirmedUtrSet]);
 
-  const periodLabel =
-    dateFilter === "this_month"
-      ? "This Month"
-      : dateFilter === "30d"
-      ? "Last 30 Days"
-      : dateFilter === "7d"
-      ? "Last 7 Days"
-      : "All Time";
-
   const startIndex =
     tabFilteredPayments.length === 0 ? 0 : (safePage - 1) * rowsPerPage + 1;
   const endIndex = Math.min(
@@ -483,7 +666,7 @@ export function PaymentsLedgerClient({
   function renderStatusBadge(status: string) {
     if (status === "pending") {
       return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/12 text-amber-700 dark:text-amber-400 border border-amber-500/25">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border">
           <Clock className="w-3 h-3" />
           Pending
         </span>
@@ -491,7 +674,7 @@ export function PaymentsLedgerClient({
     }
     if (status === "rejected") {
       return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-400 border border-rose-500/25">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-destructive-bg text-destructive-foreground border border-destructive-border">
           <XCircle className="w-3 h-3" />
           Rejected
         </span>
@@ -499,13 +682,13 @@ export function PaymentsLedgerClient({
     }
     if (status === "refunded") {
       return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-700 dark:text-slate-400 border border-slate-500/25">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-muted text-muted-foreground border border-border">
           Refunded
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-success-bg text-success-foreground border border-success-border">
         <Check className="w-3 h-3" />
         {status === "partial" ? "Partial" : "Confirmed"}
       </span>
@@ -515,51 +698,128 @@ export function PaymentsLedgerClient({
   function renderMethodIcon(method: string) {
     if (method === "upi") return <QrCode className="w-3.5 h-3.5 text-primary" />;
     if (method === "bank_transfer")
-      return <Landmark className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />;
+      return <Landmark className="w-3.5 h-3.5 text-info-foreground" />;
     if (method === "card")
-      return <CreditCard className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />;
-    return <Banknote className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />;
+      return <CreditCard className="w-3.5 h-3.5 text-[var(--chart-4)]" />;
+    return <Banknote className="w-3.5 h-3.5 text-success-foreground" />;
   }
 
+  const activeBar =
+    selectedBarIndex !== null ? trendBuckets[selectedBarIndex] : null;
+
   return (
-    <div className="space-y-5 text-foreground">
-      {/* Page Header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-            <CreditCard className="w-5 h-5" />
-          </div>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground truncate">
+    <div className="space-y-4 text-foreground">
+      {/* Option B Header: Title + Period Selector + Record Payment (+ Verification Queue if pending) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <Wallet className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
             Payments
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenReviewQueue}
-          className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-3.5 sm:px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold shadow-sm hover:opacity-95 transition-opacity shrink-0 cursor-pointer"
-        >
-          <Layers className="w-4 h-4" />
-          <span className="hidden sm:inline">Verification Queue</span>
-          <span className="sm:hidden">Queue</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {initialPayments !== null && <select
+            value={dateFilter}
+            onChange={(e) => {
+              setDateFilter(e.target.value as DateFilterType);
+              setSelectedBarIndex(null);
+              setRangeError(null);
+              setCurrentPage(1);
+            }}
+            aria-label="Payment period"
+            className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+          >
+            <option value="today">Today</option>
+            <option value="7d">Last 7 days</option>
+            <option value="this_month">This month</option>
+            <option value="last_month">Last month</option>
+            <option value="this_year">This year</option>
+            <option value="custom">Custom range</option>
+            <option value="all">All time</option>
+          </select>}
+
           {tabCounts.pending > 0 && (
-            <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black bg-white/20 text-white tabular-nums">
-              {tabCounts.pending}
-            </span>
+            <button
+              type="button"
+              onClick={handleOpenReviewQueue}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>Verify ({tabCounts.pending})</span>
+            </button>
           )}
-        </button>
+
+          <RecordPaymentModal
+            gymId={gymId}
+            branches={branches}
+            members={members}
+            renderTrigger={(openModal) => (
+              <button
+                type="button"
+                onClick={openModal}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Record payment</span>
+              </button>
+            )}
+          />
+        </div>
       </div>
+
+      {initialPayments !== null && <>
+      {/* Custom Date Range Panel */}
+      {dateFilter === "custom" && (
+        <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 shadow-[var(--shadow-card)] space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
+            <label className="text-xs font-semibold text-foreground grid gap-1">
+              <span>From</span>
+              <input
+                type="date"
+                value={customFrom}
+                max={todayStr}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
+              />
+            </label>
+            <label className="text-xs font-semibold text-foreground grid gap-1">
+              <span>To</span>
+              <input
+                type="date"
+                value={customTo}
+                max={todayStr}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleApplyCustomRange}
+              className="min-h-[38px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold cursor-pointer"
+            >
+              Apply
+            </button>
+          </div>
+          {rangeError && (
+            <p role="alert" className="text-xs text-destructive-foreground font-semibold">
+              {rangeError}
+            </p>
+          )}
+        </section>
+      )}
 
       {/* Global Action Banner */}
       {actionMessage && (
         <div
-          className={`px-4 py-3 text-xs font-semibold rounded-2xl flex items-center justify-between border ${
+          role="status"
+          className={`px-3.5 py-2.5 text-xs font-semibold rounded-[var(--radius)] flex items-center justify-between gap-2 border ${
             actionMessage.type === "success"
-              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
-              : "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25"
+              ? "bg-success-bg text-success-foreground border-success-border"
+              : "bg-destructive-bg text-destructive-foreground border-destructive-border"
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             {actionMessage.type === "success" ? (
               <CheckCircle2 className="w-4 h-4 shrink-0" />
             ) : (
@@ -570,329 +830,375 @@ export function PaymentsLedgerClient({
           <button
             type="button"
             onClick={() => setActionMessage(null)}
-            className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+            aria-label="Dismiss notification"
+            className="p-1 opacity-75 hover:opacity-100 cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* 4 Financial KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+      {/* Compact Solid KPI Grid */}
+      <KpiGrid ariaLabel="Payments summary metrics">
         <KpiCard
-          compact
-          label={`Collected (${periodLabel})`}
+          solid
+          density="responsive"
+          label="Total collected"
           value={`₹${kpiData.confirmedRevenue.toLocaleString("en-IN")}`}
           variant="green"
-          icon={<Wallet className="w-4 h-4" />}
-          subtext={`${kpiData.confirmedCount} confirmed`}
+          icon={<Wallet />}
+          subtext={`${kpiData.confirmedCount} confirmed · ${dateBounds.label}`}
+          active={activeTab === "confirmed" && methodFilter === "all"}
           onClick={() => {
             setActiveTab("confirmed");
             setMethodFilter("all");
             setCurrentPage(1);
           }}
-          active={activeTab === "confirmed" && methodFilter === "all"}
         />
-
         <KpiCard
-          compact
-          label="Pending Verification"
-          value={`₹${kpiData.pendingAmount.toLocaleString("en-IN")}`}
-          variant="amber"
-          icon={<Clock className="w-4 h-4" />}
-          subtext={`${kpiData.pendingCount} submissions`}
-          onClick={() => {
-            setActiveTab("pending");
-            setCurrentPage(1);
-          }}
-          active={activeTab === "pending"}
-        />
-
-        <KpiCard
-          compact
-          label="Cash Collected"
+          solid
+          density="responsive"
+          label="Cash collected"
           value={`₹${kpiData.cashTotal.toLocaleString("en-IN")}`}
-          variant="purple"
-          icon={<Banknote className="w-4 h-4" />}
-          subtext={`${kpiData.cashCount} receipts`}
+          variant="slate"
+          icon={<Banknote />}
+          subtext={`${kpiData.cashCount} records`}
+          active={methodFilter === "cash"}
           onClick={() => {
             setActiveTab("confirmed");
-            setMethodFilter("cash");
+            setMethodFilter((prev) => (prev === "cash" ? "all" : "cash"));
             setCurrentPage(1);
           }}
-          active={methodFilter === "cash"}
         />
-
         <KpiCard
-          compact
-          label="Digital Collected"
+          solid
+          density="responsive"
+          label="Digital collected"
           value={`₹${kpiData.digitalTotal.toLocaleString("en-IN")}`}
           variant="blue"
-          icon={<QrCode className="w-4 h-4" />}
+          icon={<QrCode />}
           subtext={`${kpiData.digitalCount} transfers`}
+          active={methodFilter === "digital"}
           onClick={() => {
             setActiveTab("confirmed");
-            setMethodFilter("digital");
+            setMethodFilter((prev) => (prev === "digital" ? "all" : "digital"));
             setCurrentPage(1);
           }}
-          active={methodFilter === "digital"}
         />
-      </div>
-
-      {/* 2 Prominent Soft-Tinted Action Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <RecordPaymentModal
-          gymId={gymId}
-          branches={branches}
-          members={members}
-          renderTrigger={(openModal) => (
-            <button
-              type="button"
-              onClick={openModal}
-              className="group flex items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-purple-500/20 bg-purple-500/8 hover:bg-purple-500/14 text-left transition-all cursor-pointer w-full"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="h-10 w-10 rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-                  <CreditCard className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-black text-foreground">
-                    Record Payment
-                  </div>
-                  <div className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 truncate">
-                    Manually record cash, UPI, or bank payments.
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-0.5 transition-transform shrink-0" />
-            </button>
-          )}
-        />
-
-        <button
-          type="button"
-          onClick={handleOpenReviewQueue}
-          className="group flex items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-blue-500/20 bg-blue-500/8 hover:bg-blue-500/14 text-left transition-all cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="h-10 w-10 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-black text-foreground flex items-center gap-2">
-                <span>Review Submissions</span>
-                {tabCounts.pending > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
-                    {tabCounts.pending}
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 truncate">
-                Verify member UPI screenshots and UTR details.
-              </div>
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-0.5 transition-transform shrink-0" />
-        </button>
-      </div>
-
-      {/* Mobile Search & Filters Toolbar */}
-      <div className="md:hidden space-y-2">
-        {/* Row 1: Full-width Search */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
+        {kpiData.pendingCount > 0 && (
+          <KpiCard
+            solid
+            density="responsive"
+            label="Pending verification"
+            value={`₹${kpiData.pendingAmount.toLocaleString("en-IN")}`}
+            variant="amber"
+            icon={<Clock />}
+            subtext={`${kpiData.pendingCount} awaiting review`}
+            active={activeTab === "pending"}
+            onClick={() => {
+              setActiveTab((prev) => (prev === "pending" ? "all" : "pending"));
               setCurrentPage(1);
             }}
-            placeholder="Search by member, reference or UTR..."
-            aria-label="Search payments"
-            className="w-full h-10 pl-10 pr-4 rounded-xl bg-card border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
           />
-        </div>
+        )}
+      </KpiGrid>
 
-        {/* Row 2: Payment Status Criteria */}
-        <FilterPillBar
-          ariaLabel="Payment status criteria"
-          value={activeTab}
-          onChange={(id) => {
-            setActiveTab(id);
-            setCurrentPage(1);
-          }}
-          items={[
-            { id: "all", label: `All (${tabCounts.all})` },
-            { id: "confirmed", label: `Confirmed (${tabCounts.confirmed})` },
-            { id: "pending", label: `Pending (${tabCounts.pending})` },
-            { id: "rejected", label: `Rejected (${tabCounts.rejected})` },
-          ]}
-        />
-
-        {/* Row 3: Payment Method + Date/Period Dropdowns */}
-        <div className="grid grid-cols-2 gap-2">
-          <div className="relative flex items-center">
-            <CreditCard className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-            <select
-              value={methodFilter}
-              onChange={(e) => {
-                setMethodFilter(e.target.value as MethodFilterType);
-                setCurrentPage(1);
-              }}
-              aria-label="Filter payments by method"
-              className="w-full h-9 pl-9 pr-8 rounded-xl bg-card border border-border text-xs font-semibold text-foreground appearance-none focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
-            >
-              <option value="all">All Methods</option>
-              <option value="cash">Cash</option>
-              <option value="digital">Digital</option>
-              <option value="upi">UPI</option>
-              <option value="bank_transfer">Bank</option>
-            </select>
-            <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-2.5 pointer-events-none" />
+      {/* Option B Charts Split: Collection Trend + Collection Methods Donut */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3">
+        {/* Collection Trend */}
+        <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
+              Collection trend
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              {dateBounds.label}
+            </span>
           </div>
 
-          <div className="relative flex items-center">
-            <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-            <select
-              value={dateFilter}
-              onChange={(e) => {
-                setDateFilter(e.target.value as DateFilterType);
-                setCurrentPage(1);
-              }}
-              aria-label="Filter payments by date range"
-              className="w-full h-9 pl-9 pr-8 rounded-xl bg-card border border-border text-xs font-semibold text-foreground appearance-none focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
+          {trendBuckets.length === 0 || kpiData.confirmedRevenue === 0 ? (
+            <div className="h-[132px] flex items-center justify-center text-xs text-muted-foreground border border-dashed border-border rounded-lg">
+              No confirmed collections in this period.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div
+                className="h-[132px] pt-2 border-b border-border grid gap-2 items-end"
+                style={{
+                  gridTemplateColumns: `repeat(${trendBuckets.length}, minmax(0, 1fr))`,
+                }}
+              >
+                {trendBuckets.map((bucket, idx) => {
+                  const pct =
+                    bucket.value > 0
+                      ? Math.max(8, Math.round((bucket.value / maxBucketValue) * 85))
+                      : 2;
+                  const isSelected = selectedBarIndex === idx;
+                  return (
+                    <button
+                      key={bucket.start}
+                      type="button"
+                      onClick={() =>
+                        setSelectedBarIndex((prev) =>
+                          prev === idx ? null : idx
+                        )
+                      }
+                      aria-label={`${formatDisplayDate(
+                        bucket.start
+                      )} – ${formatDisplayDate(
+                        bucket.end
+                      )}: ₹${bucket.value.toLocaleString("en-IN")}`}
+                      className="h-full flex flex-col items-center justify-end gap-1 min-w-0 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                    >
+                      <span
+                        className={`w-full max-w-[34px] rounded-t-[5px] transition-opacity ${
+                          isSelected ? "opacity-100 ring-2 ring-ring" : "opacity-90 group-hover:opacity-100"
+                        }`}
+                        style={{
+                          height: `${pct}%`,
+                          backgroundColor:
+                            bucket.value > 0
+                              ? "var(--chart-1)"
+                              : "var(--muted)",
+                        }}
+                      />
+                      <span className="text-[10px] text-muted-foreground truncate max-w-full">
+                        {bucket.shortLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {activeBar
+                  ? `${formatDisplayDate(activeBar.start)}${
+                      activeBar.end !== activeBar.start
+                        ? ` – ${formatDisplayDate(activeBar.end)}`
+                        : ""
+                    }: ₹${activeBar.value.toLocaleString("en-IN")}`
+                  : "Select a bar to inspect its collection total."}
+              </p>
+            </div>
+          )}
+        </section>
+
+        {/* Collection Methods Donut */}
+        <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3">
+          <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
+            Collection methods
+          </h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-[128px_minmax(0,1fr)] gap-3.5 items-center">
+            <div
+              className="relative w-[124px] h-[124px] mx-auto"
+              role="img"
+              aria-label={`Confirmed collections: ₹${kpiData.confirmedRevenue.toLocaleString(
+                "en-IN"
+              )}`}
             >
-              <option value="this_month">This Month</option>
-              <option value="30d">Last 30 Days</option>
-              <option value="7d">Last 7 Days</option>
-              <option value="all">All Time</option>
-            </select>
-            <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-2.5 pointer-events-none" />
+              <svg viewBox="0 0 128 128" className="w-full h-full -rotate-90">
+                <circle
+                  cx="64"
+                  cy="64"
+                  r="52"
+                  fill="none"
+                  stroke="var(--muted)"
+                  strokeWidth="18"
+                />
+                {kpiData.confirmedRevenue > 0 &&
+                  methodSegments.map((seg) => (
+                    <circle
+                      key={seg.id}
+                      cx="64"
+                      cy="64"
+                      r="52"
+                      fill="none"
+                      stroke={seg.color}
+                      strokeWidth="18"
+                      strokeDasharray={seg.dasharray}
+                      strokeDashoffset={seg.dashoffset}
+                    />
+                  ))}
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 pointer-events-none">
+                <span className="text-sm font-bold text-foreground tabular-nums truncate max-w-full">
+                  ₹{kpiData.confirmedRevenue.toLocaleString("en-IN")}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  Collected
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              {methodSegments.map((seg) => {
+                const isSelected = methodFilter === seg.id;
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setActiveTab("confirmed");
+                      setMethodFilter((prev) =>
+                        prev === seg.id ? "all" : seg.id
+                      );
+                      setCurrentPage(1);
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-2 transition-colors cursor-pointer ${
+                      isSelected
+                        ? "border-primary bg-selected text-foreground"
+                        : "border-border bg-card hover:bg-hover text-foreground"
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: seg.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="flex-1 text-left truncate">
+                      {seg.label}
+                    </span>
+                    <strong className="tabular-nums shrink-0">
+                      ₹{seg.amount.toLocaleString("en-IN")}
+                    </strong>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+
+          <p className="text-xs text-muted-foreground">
+            Tap a method to filter payment history.
+          </p>
+        </section>
       </div>
 
-      {/* Desktop Search & Filters */}
-      <div className="hidden md:block space-y-2.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search by member name, reference, or UTR..."
-              className="w-full h-10 pl-10 pr-4 rounded-xl bg-card border border-border text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
+      {/* Payment History Ledger */}
+      <section className="rounded-[var(--radius)] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+        <div className="p-3.5 sm:p-4 border-b border-border space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
+                Payment history
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                {tabFilteredPayments.length}{" "}
+                {tabFilteredPayments.length === 1 ? "payment" : "payments"} ·{" "}
+                {dateBounds.start && dateBounds.end
+                  ? `${formatDisplayDate(dateBounds.start)} – ${formatDisplayDate(
+                      dateBounds.end
+                    )}`
+                  : "All dates"}
+              </p>
+            </div>
+
+            {(methodFilter !== "all" || activeTab !== "all" || search) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMethodFilter("all");
+                  setActiveTab("all");
+                  setSearch("");
+                  setCurrentPage(1);
+                }}
+                className="text-xs font-semibold text-accent-foreground hover:underline cursor-pointer"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {(
-              [
-                { id: "all", label: `All (${tabCounts.all})` },
-                { id: "confirmed", label: `Confirmed (${tabCounts.confirmed})` },
-                { id: "pending", label: `Pending (${tabCounts.pending})` },
-                { id: "rejected", label: `Rejected (${tabCounts.rejected})` },
-              ] as const
-            ).map((pill) => {
-              const active = activeTab === pill.id;
-              return (
+          {/* Search + Status + Method Toolbar */}
+          <div className="flex flex-col md:flex-row md:items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search by member, phone, or UTR..."
+                aria-label="Search payments"
+                className="w-full min-h-[38px] pl-9 pr-8 rounded-lg bg-input-bg border border-input text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              {search && (
                 <button
-                  key={pill.id}
                   type="button"
                   onClick={() => {
-                    setActiveTab(pill.id);
+                    setSearch("");
                     setCurrentPage(1);
                   }}
-                  className={`shrink-0 h-9 px-3.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
-                    active
-                      ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                      : "bg-card text-muted-foreground border-border hover:text-foreground"
-                  }`}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  {pill.label}
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              );
-            })}
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <select
+                value={activeTab}
+                onChange={(e) => {
+                  setActiveTab(e.target.value as TabType);
+                  setCurrentPage(1);
+                }}
+                aria-label="Payment status filter"
+                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-semibold text-foreground"
+              >
+                <option value="all">All statuses ({tabCounts.all})</option>
+                <option value="confirmed">
+                  Confirmed ({tabCounts.confirmed})
+                </option>
+                <option value="pending">Pending ({tabCounts.pending})</option>
+                <option value="rejected">Rejected ({tabCounts.rejected})</option>
+              </select>
+
+              <select
+                value={methodFilter}
+                onChange={(e) => {
+                  setMethodFilter(e.target.value as MethodFilterType);
+                  setCurrentPage(1);
+                }}
+                aria-label="Payment method filter"
+                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-semibold text-foreground"
+              >
+                <option value="all">All methods</option>
+                <option value="upi">UPI</option>
+                <option value="cash">Cash</option>
+                <option value="card">Card</option>
+                <option value="bank_transfer">Bank transfer</option>
+                <option value="cheque">Cheque</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                { id: "all", label: "All Methods" },
-                { id: "cash", label: "Cash" },
-                { id: "digital", label: "Digital" },
-                { id: "upi", label: "UPI" },
-                { id: "bank_transfer", label: "Bank" },
-              ] as const
-            ).map((m) => {
-              const active = methodFilter === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setMethodFilter(m.id);
-                    setCurrentPage(1);
-                  }}
-                  className={`h-8 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                    active
-                      ? "bg-primary/12 text-primary border-primary/30"
-                      : "bg-card text-muted-foreground border-border hover:text-foreground"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="relative flex items-center">
-            <Calendar className="w-3.5 h-3.5 text-muted-foreground absolute left-3 pointer-events-none" />
-            <select
-              value={dateFilter}
-              onChange={(e) => {
-                setDateFilter(e.target.value as DateFilterType);
-                setCurrentPage(1);
-              }}
-              aria-label="Filter payments by date range"
-              className="h-9 pl-8 pr-3 rounded-xl bg-card border border-border text-xs font-semibold text-foreground"
-            >
-              <option value="this_month">This Month</option>
-              <option value="30d">Last 30 Days</option>
-              <option value="7d">Last 7 Days</option>
-              <option value="all">All Time</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Desktop Payments Table */}
-      <div className="hidden md:block bg-card rounded-3xl border border-border shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-muted/40 text-muted-foreground font-bold border-b border-border text-[11px]">
+            <thead className="bg-muted text-muted-foreground font-semibold border-b border-border text-[11px]">
               <tr>
-                <th className="py-3.5 pl-5 pr-3">Member</th>
-                <th className="py-3.5 px-3">Amount</th>
-                <th className="py-3.5 px-3">Method</th>
-                <th className="py-3.5 px-3">Date</th>
-                <th className="py-3.5 px-3">Status</th>
-                <th className="py-3.5 px-3">Reference</th>
-                <th className="py-3.5 pl-3 pr-5 text-right">Action</th>
+                <th className="py-2.5 pl-4 pr-3">Member</th>
+                <th className="py-2.5 px-3">Amount</th>
+                <th className="py-2.5 px-3">Method</th>
+                <th className="py-2.5 px-3">Payment date</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3">Recorded by</th>
+                <th className="py-2.5 pl-3 pr-4 text-right">Receipt</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-divider">
               {paginatedPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
-                    No payment records match the current filters.
+                  <td
+                    colSpan={7}
+                    className="py-10 text-center text-muted-foreground"
+                  >
+                    No payments found for this period.
                   </td>
                 </tr>
               ) : (
@@ -903,82 +1209,109 @@ export function PaymentsLedgerClient({
                   const waPhone =
                     cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
                   const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
-                    `Receipt #${p.id.slice(0, 8).toUpperCase()} — ₹${p.amount.toLocaleString(
+                    `Payment Receipt — ₹${p.amount.toLocaleString(
                       "en-IN"
                     )} (${p.paymentStatus.toUpperCase()}) at ${gymName}.`
                   )}`;
 
                   return (
-                    <tr
-                      key={p.id}
-                      className="hover:bg-muted/30 transition-colors"
-                    >
-                      <td className="py-3.5 pl-5 pr-3">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`w-1 h-9 rounded-full shrink-0 ${
-                              isPending
-                                ? "bg-amber-500"
-                                : isRejected
-                                ? "bg-rose-500"
-                                : "bg-emerald-500"
-                            }`}
-                          />
-                          <div className="h-9 w-9 rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-black text-xs shrink-0">
-                            {p.memberName.charAt(0).toUpperCase()}
-                          </div>
+                    <tr key={p.id} className="hover:bg-hover transition-colors">
+                      <td className="py-3 pl-4 pr-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {p.memberAvatarUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={p.memberAvatarUrl}
+                              alt={p.memberName}
+                              className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
+                            />
+                          ) : (
+                            <span className="w-8 h-8 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center font-bold text-[11px] shrink-0">
+                              {getInitials(p.memberName)}
+                            </span>
+                          )}
                           <div className="min-w-0">
                             <Link
                               href={`/app/${gymId}/members/${p.memberId}`}
-                              className="font-bold text-foreground hover:underline truncate block"
+                              className="font-semibold text-foreground hover:underline truncate block"
                             >
                               {p.memberName}
                             </Link>
-                            <div className="text-[11px] font-mono text-muted-foreground">
-                              #{p.memberId.slice(0, 8).toUpperCase()}
+                            <div className="text-[11px] text-muted-foreground truncate">
+                              {p.planName || "Membership fee"}
+                              {isMultiBranch && p.branchName
+                                ? ` · ${p.branchName}`
+                                : ""}
                             </div>
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 font-black text-foreground tabular-nums">
+                      <td className="py-3 px-3 font-bold text-foreground tabular-nums">
                         ₹{p.amount.toLocaleString("en-IN")}
                       </td>
 
-                      <td className="py-3.5 px-3">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                      <td className="py-3 px-3">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                           {renderMethodIcon(p.paymentMethod)}
-                          {formatMethodLabel(p.paymentMethod)}
+                          <span>{formatMethodLabel(p.paymentMethod)}</span>
                         </span>
+                        {p.utr && (
+                          <div className="text-[10px] text-muted-foreground font-mono">
+                            UTR {p.utr}
+                          </div>
+                        )}
                       </td>
 
-                      <td className="py-3.5 px-3 text-muted-foreground font-medium">
-                        {formatDate(p.paymentDate)}
+                      <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
+                        {formatDisplayDate(p.paymentDate)}
                       </td>
 
-                      <td className="py-3.5 px-3">
+                      <td className="py-3 px-3">
                         {renderStatusBadge(p.paymentStatus)}
                       </td>
 
-                      <td className="py-3.5 px-3 font-mono text-[11px] text-muted-foreground">
-                        {p.utr
-                          ? `UTR-${p.utr}`
-                          : `REC-${p.id.slice(0, 6).toUpperCase()}`}
+                      <td className="py-3 px-3">
+                        {p.recordedByName ? (
+                          <div>
+                            <div className="font-medium text-foreground truncate max-w-[140px]">
+                              {p.recordedByName}
+                            </div>
+                            {p.recordedByRole && (
+                              <div className="text-[11px] text-muted-foreground capitalize">
+                                {p.recordedByRole}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            {isPending ? "Member submission" : "—"}
+                          </span>
+                        )}
                       </td>
 
-                      <td className="py-3.5 pl-3 pr-5 text-right">
-                        <div className="inline-flex items-center gap-1.5 relative">
+                      <td className="py-3 pl-3 pr-4 text-right">
+                        <div className="inline-flex items-center gap-1 relative">
                           <button
                             type="button"
                             onClick={() =>
                               isPending
-                                ? handleOpenDrawer(p)
+                                ? setDrawerPayment(p)
                                 : handleOpenReceipt(p)
                             }
-                            className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary font-bold text-xs transition-colors cursor-pointer"
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            {isPending ? "Verify" : "View"}
-                            <ArrowRight className="w-3 h-3" />
+                            {isPending ? (
+                              <>
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <span>Verify</span>
+                              </>
+                            ) : (
+                              <>
+                                <Receipt className="w-3.5 h-3.5" />
+                                <span>View</span>
+                              </>
+                            )}
                           </button>
 
                           <button
@@ -989,7 +1322,7 @@ export function PaymentsLedgerClient({
                                 prev === p.id ? null : p.id
                               )
                             }
-                            className="h-8 w-8 inline-flex items-center justify-center rounded-xl hover:bg-muted text-muted-foreground cursor-pointer"
+                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-hover text-muted-foreground cursor-pointer"
                           >
                             <MoreVertical className="w-4 h-4" />
                           </button>
@@ -1000,7 +1333,7 @@ export function PaymentsLedgerClient({
                                 className="fixed inset-0 z-20"
                                 onClick={() => setOpenMenuId(null)}
                               />
-                              <div className="absolute right-0 top-9 w-44 bg-popover text-popover-foreground border border-border rounded-2xl shadow-lg p-1.5 z-30 text-left text-xs font-semibold">
+                              <div className="absolute right-0 top-9 w-44 bg-popover text-popover-foreground border border-border rounded-[var(--radius)] shadow-[var(--shadow-popover)] p-1.5 z-30 text-left text-xs font-semibold">
                                 {!isPending && !isRejected && (
                                   <button
                                     type="button"
@@ -1008,23 +1341,10 @@ export function PaymentsLedgerClient({
                                       setOpenMenuId(null);
                                       handleOpenReceipt(p);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted cursor-pointer"
+                                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover cursor-pointer"
                                   >
                                     <FileText className="w-3.5 h-3.5 text-primary" />
                                     View Receipt
-                                  </button>
-                                )}
-                                {isPending && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      handleOpenDrawer(p);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted cursor-pointer"
-                                  >
-                                    <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
-                                    Review Proof
                                   </button>
                                 )}
                                 {cleanPhone.length >= 7 && (
@@ -1033,9 +1353,9 @@ export function PaymentsLedgerClient({
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={() => setOpenMenuId(null)}
-                                    className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted"
+                                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover"
                                   >
-                                    <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
+                                    <WhatsAppIcon className="w-3.5 h-3.5 text-success-foreground shrink-0" />
                                     Share on WhatsApp
                                   </a>
                                 )}
@@ -1046,7 +1366,7 @@ export function PaymentsLedgerClient({
                                       setOpenMenuId(null);
                                       handleCopyUtr(p.utr!);
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-muted cursor-pointer"
+                                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover cursor-pointer"
                                   >
                                     <Copy className="w-3.5 h-3.5 text-muted-foreground" />
                                     Copy UTR
@@ -1064,123 +1384,160 @@ export function PaymentsLedgerClient({
             </tbody>
           </table>
         </div>
-      </div>
 
-      {/* Mobile Payment Cards */}
-      <div className="md:hidden space-y-2.5">
-        {paginatedPayments.length === 0 ? (
-          <div className="bg-card rounded-2xl border border-border p-8 text-center text-xs text-muted-foreground">
-            No payment records match the current filters.
-          </div>
-        ) : (
-          paginatedPayments.map((p) => {
-            const isPending = p.paymentStatus === "pending";
-            const isRejected = p.paymentStatus === "rejected";
+        {/* Mobile Expandable Payment Cards */}
+        <div className="md:hidden divide-y divide-divider">
+          {paginatedPayments.length === 0 ? (
+            <div className="p-8 text-center text-xs text-muted-foreground">
+              No payments found for this period.
+            </div>
+          ) : (
+            paginatedPayments.map((p) => {
+              const isPending = p.paymentStatus === "pending";
+              return (
+                <details key={p.id} className="group p-3">
+                  <summary className="list-none cursor-pointer flex items-center gap-2.5 min-w-0 [&::-webkit-details-marker]:hidden">
+                    {p.memberAvatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={p.memberAvatarUrl}
+                        alt={p.memberName}
+                        className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
+                      />
+                    ) : (
+                      <span className="w-8 h-8 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center font-bold text-[11px] shrink-0">
+                        {getInitials(p.memberName)}
+                      </span>
+                    )}
 
-            return (
-              <div
-                key={p.id}
-                className="bg-card rounded-2xl border border-border p-3.5 flex items-center justify-between gap-3"
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-foreground truncate">
+                        {p.memberName}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate">
+                        {formatMethodLabel(p.paymentMethod)} ·{" "}
+                        {formatDisplayDate(p.paymentDate)}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-bold text-foreground tabular-nums">
+                        ₹{p.amount.toLocaleString("en-IN")}
+                      </div>
+                      <div className="mt-0.5">
+                        {renderStatusBadge(p.paymentStatus)}
+                      </div>
+                    </div>
+
+                    <ChevronDown className="w-4 h-4 text-muted-foreground group-open:rotate-180 transition-transform motion-reduce:transition-none shrink-0" />
+                  </summary>
+
+                  <div className="mt-2.5 pt-2.5 border-t border-divider space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                      <span className="truncate">
+                        {p.planName || "Membership fee"}
+                        {isMultiBranch && p.branchName
+                          ? ` · ${p.branchName}`
+                          : ""}
+                      </span>
+                      {p.recordedByName && (
+                        <span className="shrink-0">
+                          By {p.recordedByName}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href={`/app/${gymId}/members/${p.memberId}`}
+                        className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-semibold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <User className="w-3.5 h-3.5 shrink-0" />
+                        <span>Member profile</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isPending ? setDrawerPayment(p) : handleOpenReceipt(p)
+                        }
+                        className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {isPending ? (
+                          <>
+                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                            <span>Verify</span>
+                          </>
+                        ) : (
+                          <>
+                            <Receipt className="w-3.5 h-3.5 shrink-0" />
+                            <span>Receipt</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </details>
+              );
+            })
+          )}
+        </div>
+
+        {/* Pagination Footer */}
+        {tabFilteredPayments.length > 0 && (
+          <div className="px-3.5 sm:px-4 py-3 border-t border-divider flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-muted-foreground">
+            <div>
+              Showing{" "}
+              <strong className="text-foreground">
+                {startIndex}–{endIndex}
+              </strong>{" "}
+              of{" "}
+              <strong className="text-foreground">
+                {tabFilteredPayments.length}
+              </strong>{" "}
+              records
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                aria-label="Previous page"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card hover:bg-hover disabled:opacity-40 cursor-pointer"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-1 h-10 rounded-full shrink-0 ${
-                      isPending
-                        ? "bg-amber-500"
-                        : isRejected
-                        ? "bg-rose-500"
-                        : "bg-emerald-500"
-                    }`}
-                  />
-                  <div className="h-9 w-9 rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-black text-xs shrink-0">
-                    {p.memberName.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm text-foreground truncate">
-                      {p.memberName}
-                    </div>
-                    <div className="text-xs font-black text-foreground">
-                      ₹{p.amount.toLocaleString("en-IN")}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground truncate">
-                      {formatMethodLabel(p.paymentMethod)} •{" "}
-                      {p.utr
-                        ? `UTR-${p.utr}`
-                        : `REC-${p.id.slice(0, 6).toUpperCase()}`}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  {renderStatusBadge(p.paymentStatus)}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      isPending ? handleOpenDrawer(p) : handleOpenReceipt(p)
-                    }
-                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
-                  >
-                    {isPending ? "Verify →" : "Receipt →"}
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Pagination Footer */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs text-muted-foreground">
-        <div>
-          Showing{" "}
-          <span className="font-bold text-foreground">
-            {startIndex}–{endIndex}
-          </span>{" "}
-          of{" "}
-          <span className="font-bold text-foreground">
-            {tabFilteredPayments.length}
-          </span>{" "}
-          records
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={safePage <= 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-xl border border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="px-2 font-bold text-foreground">
-              {safePage} / {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={safePage >= totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-xl border border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="px-1.5 font-semibold text-foreground tabular-nums">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(totalPages, p + 1))
+                }
+                aria-label="Next page"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card hover:bg-hover disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <select
+                value={rowsPerPage}
+                onChange={(e) => {
+                  setRowsPerPage(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                aria-label="Rows per page"
+                className="h-8 px-2 rounded-lg border border-border bg-input-bg text-foreground font-semibold"
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
           </div>
-          <select
-            value={rowsPerPage}
-            onChange={(e) => {
-              setRowsPerPage(Number(e.target.value));
-              setCurrentPage(1);
-            }}
-            aria-label="Rows per page"
-            className="h-8 px-2 rounded-xl border border-border bg-card text-foreground font-bold"
-          >
-            <option value={10}>10</option>
-            <option value={25}>25</option>
-            <option value={50}>50</option>
-          </select>
-        </div>
-      </div>
+        )}
+      </section>
 
-      {/* Verification Desk Drawer (03-B) */}
       <VerifyPaymentDrawer
         key={drawerPayment?.id || "closed"}
         gymId={gymId}
@@ -1192,7 +1549,6 @@ export function PaymentsLedgerClient({
         onReject={handleRejectFromDrawer}
       />
 
-      {/* Official Receipt Modal */}
       {selectedReceipt && (
         <ReceiptModal
           receipt={selectedReceipt}
@@ -1200,6 +1556,7 @@ export function PaymentsLedgerClient({
           onClose={() => setSelectedReceipt(null)}
         />
       )}
+      </>}
     </div>
   );
 }

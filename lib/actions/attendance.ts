@@ -1,10 +1,21 @@
 "use server";
 
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { getAuthorizedActionContext } from "@/lib/auth/guard";
-import { getTodayIST, isMembershipValidForAttendance } from "@/lib/utils";
+import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { AuthorizationError, getAuthorizedActionContext } from "@/lib/auth/guard";
+
+type QuickManualRpcPayload = {
+  success?: boolean;
+  error?: string;
+  already_checked_in?: boolean;
+  check_in_id?: string;
+  check_in_time?: string;
+  message?: string;
+  is_expired?: boolean;
+  is_upcoming?: boolean;
+  plan_start_date?: string;
+  needs_manager_override?: boolean;
+};
 
 const staffCheckInSchema = z.object({
   gymId: z.string().uuid("Invalid gym ID"),
@@ -35,119 +46,65 @@ export async function staffCheckInAction(params: {
       };
     }
 
-    const context = await getAuthorizedActionContext({
-      gymId: params.gymId,
-      capability: "attendance:record",
-      targetBranchId: params.branchId,
-    });
-
-    const supabase = await createClient();
-    const today = getTodayIST();
-
-    // 1. Verify member belongs to this gym workspace
-    const { data: member, error: memberError } = await supabase
-      .from("members")
-      .select("id, branch_id, status, branches!inner(gym_id)")
-      .eq("id", params.memberId)
-      .eq("branches.gym_id", params.gymId)
-      .maybeSingle();
-
-    if (memberError || !member) {
-      return { success: false, error: "Member not found in this gym workspace" };
+    const [user, supabase] = await Promise.all([getCachedUser(), createClient()]);
+    if (!user) {
+      return { success: false, error: "Authentication required" };
     }
 
-    // 2. Active plan gating: Verify active contract where status = 'active' and end_date >= today
-    const { data: activeMembership } = await supabase
-      .from("memberships")
-      .select("id, status, end_date, membership_plans(name)")
-      .eq("member_id", params.memberId)
-      .eq("status", "active")
-      .gte("end_date", today)
-      .order("end_date", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const gate = isMembershipValidForAttendance(activeMembership, today);
-    if (!gate.isValid) {
-      if (params.isOverride) {
-        const allowedRoles = ["owner", "partner", "manager"];
-        if (!allowedRoles.includes(context.role)) {
-          return {
-            success: false,
-            error: "Grace overrides require Manager or Owner authorization.",
-            isExpired: true,
-            needsManagerOverride: true,
-          };
-        }
-        // Grace override authorized!
-      } else {
-        return {
-          success: false,
-          error: "Membership expired or inactive. Please renew plan before checking in.",
-          isExpired: true,
-        };
-      }
-    }
-
-    // 3. Pre-check for existing check-in today
-    const { data: existing } = await supabase
-      .from("attendance")
-      .select("id, check_in_time")
-      .eq("member_id", params.memberId)
-      .eq("check_in_date", today)
-      .maybeSingle();
-
-    if (existing) {
+    // Require dedicated atomic quick_manual_checkin_v1 RPC (fail-closed)
+    if (typeof (supabase as { rpc?: unknown }).rpc !== "function") {
       return {
         success: false,
-        error: "Member has already checked in today",
-        alreadyCheckedIn: true,
-        checkInTime: existing.check_in_time,
+        error: "Check-in service is temporarily unavailable. Please try again.",
       };
     }
 
-    // 4. Insert attendance record
-    const { data: checkIn, error } = await supabase
-      .from("attendance")
-      .insert({
-        branch_id: params.branchId,
-        member_id: params.memberId,
-        check_in_date: today,
-        check_in_method: "staff_manual",
-        verified_by: context.userId,
-      })
-      .select("id, check_in_time")
-      .single();
-
-    if (error) {
-      // Gracefully resolve Postgres 23505 unique constraint conflict
-      if (
-        error.code === "23505" ||
-        error.message?.toLowerCase().includes("duplicate") ||
-        error.message?.toLowerCase().includes("unique")
-      ) {
-        const { data: dupCheckIn } = await supabase
-          .from("attendance")
-          .select("id, check_in_time")
-          .eq("member_id", params.memberId)
-          .eq("check_in_date", today)
-          .maybeSingle();
-
-        return {
-          success: true,
-          alreadyCheckedIn: true,
-          checkInId: dupCheckIn?.id,
-          checkInTime: dupCheckIn?.check_in_time,
-          message: "Member is already checked in for today",
-        };
+    const { data: rpcData, error: rpcError } = await supabase.rpc(
+      "quick_manual_checkin_v1",
+      {
+        p_gym_id: params.gymId,
+        p_branch_id: params.branchId,
+        p_member_id: params.memberId,
+        p_is_override: Boolean(params.isOverride),
+        p_override_reason: params.isOverride ? params.overrideReason?.trim() || null : null,
       }
-      return { success: false, error: error.message };
+    );
+
+    if (rpcError) {
+      return { success: false, error: rpcError.code === "PGRST202"
+        ? "Check-in service unavailable (quick_manual_checkin_v1)."
+        : rpcError.code === "42501" ? "Check-in is not permitted for this member or branch."
+        : "Unable to confirm attendance. Check attendance history before retrying." };
     }
 
-    revalidatePath(`/app/${params.gymId}/attendance`);
-    return { success: true, checkInId: checkIn.id, checkInTime: checkIn.check_in_time };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to record attendance";
+    if (!rpcData || typeof rpcData !== "object") {
+      return {
+        success: false,
+        error: "Check-in service returned an unexpected response.",
+      };
+    }
+
+    const payload = rpcData as QuickManualRpcPayload;
+    if (payload.success === true) {
+      return {
+        success: true,
+        alreadyCheckedIn: Boolean(payload.already_checked_in),
+        checkInId: payload.check_in_id,
+        checkInTime: payload.check_in_time,
+        message: payload.message,
+      };
+    }
+
+    return {
+      success: false,
+      error: payload.error || "Unable to complete check-in",
+      isExpired: Boolean(payload.is_expired),
+      isUpcoming: Boolean(payload.is_upcoming),
+      planStartDate: payload.plan_start_date,
+      needsManagerOverride: Boolean(payload.needs_manager_override),
+    };
+  } catch {
+    const message = "Failed to record attendance";
     return { success: false, error: message };
   }
 }
@@ -155,11 +112,13 @@ export async function staffCheckInAction(params: {
 const undoCheckInSchema = z.object({
   gymId: z.string().uuid("Invalid gym ID"),
   attendanceId: z.string().uuid("Invalid attendance ID"),
+  branchId: z.string().uuid("Invalid branch ID").optional(),
 });
 
 export async function undoCheckInAction(params: {
   gymId: string;
   attendanceId: string;
+  branchId?: string;
 }) {
   try {
     const parseResult = undoCheckInSchema.safeParse(params);
@@ -170,26 +129,41 @@ export async function undoCheckInAction(params: {
       };
     }
 
-    await getAuthorizedActionContext({
+    const context = await getAuthorizedActionContext({
       gymId: params.gymId,
-      capability: "attendance:record",
+      capability: "attendance:override",
+      targetBranchId: params.branchId,
     });
 
     const supabase = await createClient();
 
-    const { error } = await supabase
-      .from("attendance")
-      .delete()
-      .eq("id", params.attendanceId);
-
-    if (error) {
-      return { success: false, error: error.message };
+    if (context.branchIds.length === 0) {
+      return { success: false, error: "Permission denied: No access to this branch" };
     }
 
-    revalidatePath(`/app/${params.gymId}/attendance`);
+    const { data: rpcResult, error: rpcError } = await supabase.rpc(
+      "undo_attendance_checkin_v1",
+      {
+        p_gym_id: params.gymId,
+        p_attendance_id: params.attendanceId,
+      }
+    );
+
+    if (rpcError) {
+      return { success: false, error: "Unable to confirm attendance removal." };
+    }
+
+    const result = (rpcResult || {}) as { success?: boolean; error?: string };
+    if (!result.success) {
+      return {
+        success: false,
+        error: result.error || "Attendance record not found or unauthorized",
+      };
+    }
+
     return { success: true };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to void attendance check-in";
+  } catch (error) {
+    const message = error instanceof AuthorizationError ? error.message : "Failed to void attendance check-in";
     return { success: false, error: message };
   }
 }
@@ -217,107 +191,47 @@ export async function memberSelfCheckInAction(params: {
       return { success: false, error: "Authentication required to check in" };
     }
 
-    // 1. Anti-tampering: Derive member strictly from auth user ID and gym context
-    const { data: member, error: memberError } = await supabase
-      .from("members")
-      .select("id, branch_id, status, branches!inner(gym_id)")
-      .eq("user_id", user.id)
-      .eq("branches.gym_id", params.gymId)
-      .eq("status", "active")
-      .maybeSingle();
-
-    if (memberError || !member) {
-      return { success: false, error: "Active member record not found or unauthorized" };
-    }
-
-    if (params.memberId && params.memberId !== member.id) {
-      return { success: false, error: "Unauthorized check-in attempt for another member" };
-    }
-
-    const today = getTodayIST();
-
-    // 2. Active plan gating: Verify active contract where status = 'active' and end_date >= today
-    const { data: activeMembership } = await supabase
-      .from("memberships")
-      .select("id, status, end_date, membership_plans(name)")
-      .eq("member_id", member.id)
-      .eq("status", "active")
-      .gte("end_date", today)
-      .order("end_date", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const gate = isMembershipValidForAttendance(activeMembership, today);
-    if (!gate.isValid) {
-      return {
-        success: false,
-        error: "Membership expired or inactive. Please renew plan before checking in.",
-        isExpired: true,
-      };
-    }
-
-    // 3. Pre-check for existing check-in today
-    const { data: existing } = await supabase
-      .from("attendance")
-      .select("id, check_in_time")
-      .eq("member_id", member.id)
-      .eq("check_in_date", today)
-      .maybeSingle();
-
-    if (existing) {
-      return {
-        success: false,
-        error: "You have already checked in today!",
-        alreadyCheckedIn: true,
-        checkInTime: existing.check_in_time,
-      };
-    }
-
-    // 4. Insert self check-in record
-    const { data: checkIn, error } = await supabase
-      .from("attendance")
-      .insert({
-        branch_id: member.branch_id,
-        member_id: member.id,
-        check_in_date: today,
-        check_in_method: "member_portal",
-      })
-      .select("id, check_in_time")
-      .single();
-
-    if (error) {
-      // Gracefully resolve Postgres 23505 unique constraint conflict
-      if (
-        error.code === "23505" ||
-        error.message?.toLowerCase().includes("duplicate") ||
-        error.message?.toLowerCase().includes("unique")
-      ) {
-        const { data: dupCheckIn } = await supabase
-          .from("attendance")
-          .select("id, check_in_time")
-          .eq("member_id", member.id)
-          .eq("check_in_date", today)
-          .maybeSingle();
-
-        return {
-          success: true,
-          alreadyCheckedIn: true,
-          checkInId: dupCheckIn?.id,
-          checkInTime: dupCheckIn?.check_in_time,
-          message: "You have already checked in today!",
-        };
+    const { data: rpcResult, error: rpcError } = await supabase.rpc(
+      "member_self_checkin_v1",
+      {
+        p_gym_id: params.gymId,
+        p_member_id: params.memberId ?? null,
       }
-      return { success: false, error: error.message };
+    );
+
+    if (rpcError) {
+      return { success: false, error: "Unable to confirm self check-in." };
+    }
+
+    const result = (rpcResult || {}) as {
+      success?: boolean;
+      already_checked_in?: boolean;
+      check_in_id?: string;
+      check_in_time?: string;
+      message?: string;
+      error?: string;
+      is_expired?: boolean;
+      is_upcoming?: boolean;
+    };
+
+    if (!result.success) {
+      return {
+        success: false,
+        error: result.error || "Unable to check in",
+        isExpired: Boolean(result.is_expired),
+        isUpcoming: Boolean(result.is_upcoming),
+      };
     }
 
     return {
       success: true,
-      message: "Checked in successfully! Enjoy your workout 💪",
-      checkInId: checkIn.id,
-      checkInTime: checkIn.check_in_time,
+      alreadyCheckedIn: Boolean(result.already_checked_in),
+      checkInId: result.check_in_id,
+      checkInTime: result.check_in_time,
+      message: result.message || "Checked in successfully! Enjoy your workout 💪",
     };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to self check in";
+  } catch {
+    const message = "Failed to self check in";
     return { success: false, error: message };
   }
 }

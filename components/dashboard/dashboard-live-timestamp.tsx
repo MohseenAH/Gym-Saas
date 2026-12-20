@@ -1,6 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
+
+function useIsHydrated(): boolean {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
 
 export function DashboardHeaderDate({
   dateStr,
@@ -9,26 +19,22 @@ export function DashboardHeaderDate({
   dateStr: string;
   fallback?: string;
 }) {
-  const [isMounted, setIsMounted] = useState(false);
-  const [formatted, setFormatted] = useState<string>("");
-
-  useEffect(() => {
-    setIsMounted(true);
+  const isMounted = useIsHydrated();
+  const formatted = useMemo(() => {
+    if (!isMounted) return "";
     try {
       const d = new Date(dateStr + "T00:00:00+05:30");
-      setFormatted(
-        d.toLocaleDateString("en-IN", {
-          weekday: "long",
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone: "Asia/Kolkata",
-        })
-      );
+      return d.toLocaleDateString("en-IN", {
+        weekday: "long",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "Asia/Kolkata",
+      });
     } catch {
-      setFormatted(fallback);
+      return fallback;
     }
-  }, [dateStr, fallback]);
+  }, [isMounted, dateStr, fallback]);
 
   return (
     <span className="font-medium text-foreground" suppressHydrationWarning>
@@ -44,23 +50,19 @@ export function CheckInTimeBadge({
   isoTime: string;
   fallback?: string;
 }) {
-  const [isMounted, setIsMounted] = useState(false);
-  const [formatted, setFormatted] = useState<string>("");
-
-  useEffect(() => {
-    setIsMounted(true);
+  const isMounted = useIsHydrated();
+  const formatted = useMemo(() => {
+    if (!isMounted) return "";
     try {
-      setFormatted(
-        new Date(isoTime).toLocaleTimeString("en-IN", {
-          hour: "2-digit",
-          minute: "2-digit",
-          timeZone: "Asia/Kolkata",
-        })
-      );
+      return new Date(isoTime).toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Kolkata",
+      });
     } catch {
-      setFormatted(fallback);
+      return fallback;
     }
-  }, [isoTime, fallback]);
+  }, [isMounted, isoTime, fallback]);
 
   return (
     <span

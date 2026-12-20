@@ -215,8 +215,8 @@ describe("Membership Plans & Lifecycle Unit Tests", () => {
       expect(hasCapability("partner", "members:view")).toBe(true);
     });
 
-    it("permits manager to manage memberships but NOT create/edit plan templates", () => {
-      expect(hasCapability("manager", "plans:manage")).toBe(false);
+    it("permits manager to manage plans and memberships per SEC-01", () => {
+      expect(hasCapability("manager", "plans:manage")).toBe(true);
       expect(hasCapability("manager", "members:manage")).toBe(true);
       expect(hasCapability("manager", "members:view")).toBe(true);
     });

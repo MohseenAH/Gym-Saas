@@ -157,7 +157,7 @@ export function ExpenseTrendChart({
           {/* Interactive Tooltip Pill */}
           <div className="h-7 mb-1 flex items-center justify-between text-xs">
             {activePoint ? (
-              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-popover border border-border shadow-xs text-foreground">
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-chart-tooltip-bg border border-chart-tooltip-border shadow-xs text-chart-tooltip-text">
                 <span className="font-semibold">{activePoint.fullLabel}:</span>
                 <span className="font-bold text-primary tabular-nums">
                   {formatINR(activePoint.amount, activePoint.amount % 1 !== 0)}

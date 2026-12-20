@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, Sparkles } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
+
+const emptySubscribe = () => () => {};
 
 export interface ExpiringMember {
   memberId: string;
@@ -27,10 +29,11 @@ export function ExpiringSoonAlerts({
   gymName,
   expiringMembers,
 }: ExpiringSoonAlertsProps) {
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isMounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
   if (expiringMembers.length === 0) {
     return (
@@ -135,7 +138,7 @@ export function ExpiringSoonAlerts({
                   href={waReminderUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#15803D] hover:bg-[#166534] text-white rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
                   title="Send WhatsApp Renewal Reminder"
                 >
                   <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />

@@ -1,9 +1,16 @@
+import { isCompleteRead } from "@/lib/supabase/paginate";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
+import { hasCapability } from "@/lib/auth/capabilities";
 import { cookies } from "next/headers";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
 import { getTodayIST } from "@/lib/utils";
+import { computeMembershipFinancials } from "@/lib/utils/membership-dues";
 import { PaymentsLedgerClient, PaymentLedgerItem } from "@/components/payments/payments-ledger-client";
+import {
+  resolvePrivateStorageUrls,
+  resolveSinglePrivateStorageUrl,
+} from "@/lib/storage/private-urls";
 
 interface PaymentsPageProps {
   params: Promise<{ gymId: string }>;
@@ -50,6 +57,11 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     requestedBranchId,
   });
 
+  // Check whether role is authorized for gym-wide ledger reads (owner, partner, manager)
+  const canViewLedger =
+    hasCapability(authContext.role, "financial:view") ||
+    hasCapability(authContext.role, "payments:manage");
+
   // Prepare active members & payments queries filtered by branch context
   let membersQuery = supabase
     .from("members")
@@ -66,7 +78,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   let paymentsQuery = supabase
     .from("payments")
     .select(
-      "id, member_id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_by, created_at, members(id, full_name, phone, email, branch_id, avatar_url), branches(name, address, city), memberships(id, start_date, end_date, pending_dues, membership_plans(name, price))"
+      "id, member_id, membership_id, amount, payment_method, payment_status, payment_date, notes, created_by, created_at, verified_by, verified_at, members(id, full_name, phone, email, branch_id, avatar_url, imported_at), branches(name, address, city), memberships(id, start_date, end_date, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price))", { count: "exact" }
     )
     .eq("gym_id", gymId)
     .order("payment_date", { ascending: false })
@@ -78,13 +90,15 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     paymentsQuery = paymentsQuery.in("branch_id", branchContext.effectiveBranchIds);
   }
 
-  // Execute all payments queries concurrently in parallel
+  // Execute all payments queries concurrently in parallel (skip full payments ledger for restricted staff)
   const [membersRes, paymentsRes, gymDetailsRes, staffUsersRes] = await Promise.all([
     membersQuery,
-    paymentsQuery,
+    canViewLedger
+      ? paymentsQuery
+      : Promise.resolve({ data: [], error: null }),
     supabase
       .from("gyms")
-      .select("name, phone, email, address")
+      .select("name, phone, email, address, logo_url")
       .eq("id", gymId)
       .maybeSingle(),
     supabase
@@ -93,12 +107,77 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       .eq("gym_id", gymId),
   ]);
 
+  const hasLedgerError = Boolean(membersRes.error || !isCompleteRead(paymentsRes));
+
   const gym = authContext.gym;
   const gymDetails = gymDetailsRes.data;
-  const branches = authContext.branches;
+  const branches = authContext.accessibleBranches;
 
   const members = membersRes.data || [];
-  const allPayments = paymentsRes.data || [];
+  const allPayments = hasLedgerError ? [] : paymentsRes.data ?? [];
+
+  const missingHistoricalMemberIds = Array.from(
+    new Set(
+      allPayments
+        .filter((p) => !p.members && p.member_id)
+        .map((p) => p.member_id)
+    )
+  );
+
+  interface HistoricalMemberRef {
+    member_id: string;
+    member_label: string;
+    reference_code: string;
+    is_transferred: boolean;
+  }
+
+  const historicalMemberRefMap = new Map<string, HistoricalMemberRef>();
+  if (
+    canViewLedger &&
+    !hasLedgerError &&
+    missingHistoricalMemberIds.length > 0 &&
+    typeof supabase.rpc === "function"
+  ) {
+    const { data: refsData } = await supabase.rpc(
+      "get_historical_financial_member_refs_v1",
+      {
+        p_gym_id: gymId,
+        p_member_ids: missingHistoricalMemberIds,
+      }
+    );
+    for (const ref of (refsData || []) as HistoricalMemberRef[]) {
+      historicalMemberRefMap.set(ref.member_id, ref);
+    }
+  }
+
+  const rawAvatarPaths = [
+    ...members.map((m) => m.avatar_url),
+    ...allPayments.map((p) => {
+      const mem = p.members as unknown as { avatar_url?: string | null } | null;
+      return mem?.avatar_url;
+    }),
+  ];
+
+  const [gymLogoUrl, avatarSignedMap] = await Promise.all([
+    resolveSinglePrivateStorageUrl(
+      "gym-assets",
+      (gymDetails as { logo_url?: string | null } | null)?.logo_url
+    ),
+    resolvePrivateStorageUrls("member-avatars", rawAvatarPaths),
+  ]);
+
+  const verifiedPaidByMembership = new Map<string, number>();
+  for (const p of allPayments) {
+    if (
+      p.membership_id &&
+      (p.payment_status === "paid" || p.payment_status === "partial")
+    ) {
+      verifiedPaidByMembership.set(
+        p.membership_id,
+        (verifiedPaidByMembership.get(p.membership_id) || 0) + Number(p.amount || 0)
+      );
+    }
+  }
 
   // Build authorized staff lookup for payment recording attribution
   const staffMap = new Map<string, { name: string; role: string }>();
@@ -126,6 +205,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       phone?: string;
       email?: string | null;
       avatar_url?: string | null;
+      imported_at?: string | null;
     } | null;
     const branch = p.branches as unknown as {
       name?: string;
@@ -133,10 +213,16 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       city?: string | null;
     } | null;
     const membership = p.memberships as unknown as {
+      id?: string;
       start_date?: string | null;
       end_date?: string | null;
-      pending_dues?: number | null;
-      membership_plans?: { name?: string; price?: number } | null;
+      agreed_fee?: number | string | null;
+      is_imported: boolean;
+      opening_paid_amount?: number | string | null;
+      opening_due_amount?: number | string | null;
+      notes?: string | null;
+      created_at?: string | null;
+      membership_plans?: { name?: string; price?: number | string } | null;
     } | null;
     const utr = extractUtrFromNotes(p.notes);
     const proofUrl = extractProofUrlFromNotes(p.notes);
@@ -149,21 +235,39 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     const recorder =
       !isMemberUpiSubmission && p.created_by ? staffMap.get(p.created_by) : undefined;
 
+    const derivedFinancials =
+      membership && p.membership_id
+        ? computeMembershipFinancials({
+            isMigrated: membership.is_imported,
+            agreedFee: membership.agreed_fee,
+            openingPaidAmount: membership.opening_paid_amount,
+            openingDueAmount: membership.opening_due_amount,
+            planPrice: membership.membership_plans?.price ?? null,
+            verifiedPaymentsTotal: verifiedPaidByMembership.get(p.membership_id) || 0,
+            memberImportedAt: member?.imported_at,
+            membershipCreatedAt: membership.created_at,
+            membershipNotes: membership.notes,
+          })
+        : null;
+
+    const historicalRef = !member ? historicalMemberRefMap.get(p.member_id) : undefined;
+
     return {
       id: p.id,
       memberId: p.member_id,
-      memberName: member?.full_name || "Unknown Member",
-      memberPhone: member?.phone || "",
+      memberName: member?.full_name || historicalRef?.member_label || "Unknown Member",
+      memberPhone: member?.phone || historicalRef?.reference_code || "",
       memberEmail: member?.email || null,
-      memberAvatarUrl: member?.avatar_url || null,
+      memberAvatarUrl:
+        (member?.avatar_url ? avatarSignedMap.get(member.avatar_url) : undefined) || null,
       branchName: branch?.name || "Main Branch",
       planName,
       membershipId: p.membership_id,
       membershipStartDate: membership?.start_date || null,
       membershipEndDate: membership?.end_date || null,
       outstandingDues:
-        membership?.pending_dues !== undefined && membership?.pending_dues !== null
-          ? Number(membership.pending_dues)
+        member && derivedFinancials && derivedFinancials.currentDue !== null
+          ? derivedFinancials.currentDue
           : undefined,
       amount: Number(p.amount),
       paymentMethod: p.payment_method,
@@ -173,6 +277,9 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       notes: p.notes,
       utr,
       proofUrl,
+      verifiedByName: staffMap.get(p.verified_by)?.name,
+      verifiedByRole: staffMap.get(p.verified_by)?.role,
+      verifiedAt: p.verified_at ?? undefined,
       recordedByName: recorder?.name || null,
       recordedByRole: recorder?.role || null,
       recordedAt: recorder ? p.created_at : null,
@@ -184,7 +291,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     fullName: m.full_name,
     phone: m.phone,
     branchId: m.branch_id,
-    avatarUrl: m.avatar_url || null,
+    avatarUrl: (m.avatar_url ? avatarSignedMap.get(m.avatar_url) : undefined) || null,
   }));
 
   const modalBranches = (branches || []).map((b) => ({
@@ -196,14 +303,31 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto">
+      {!canViewLedger && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-300"
+        >
+          Gym-wide payment ledger history and approval queues require Manager, Partner, or Owner permissions. You can still record walk-in payments here or from an individual member&apos;s profile.
+        </div>
+      )}
+      {canViewLedger && hasLedgerError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+        >
+          Unable to load complete payment ledger data. Refresh to retry.
+        </div>
+      )}
       <PaymentsLedgerClient
         gymId={gymId}
         gymName={gymDetails?.name || gym?.name || "Our Gym"}
         gymPhone={gymDetails?.phone || gym?.phone || null}
         gymEmail={gymDetails?.email || null}
         gymAddress={gymDetails?.address || null}
+        gymLogoUrl={gymLogoUrl}
         todayStr={todayStr}
-        payments={formattedLedger}
+        payments={canViewLedger && !hasLedgerError ? formattedLedger : null}
         members={modalMembers}
         branches={modalBranches}
       />

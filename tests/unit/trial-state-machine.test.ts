@@ -1,38 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-export type SubscriptionStatus = "trial" | "active" | "past_due" | "canceled" | "expired";
-
-export interface AccountState {
-  status: SubscriptionStatus;
-  trialEndsAt: Date;
-  gracePeriodEndsAt?: Date;
-}
-
-export function evaluateAccountAccess(
-  account: AccountState,
-  now: Date = new Date()
-): { allowed: boolean; isExpired: boolean; daysRemaining: number } {
-  if (account.status === "active") {
-    return { allowed: true, isExpired: false, daysRemaining: Infinity };
-  }
-
-  if (account.status === "trial") {
-    const diffMs = account.trialEndsAt.getTime() - now.getTime();
-    const daysRemaining = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
-
-    if (diffMs > 0) {
-      return { allowed: true, isExpired: false, daysRemaining };
-    }
-    return { allowed: false, isExpired: true, daysRemaining: 0 };
-  }
-
-  if (account.status === "past_due" && account.gracePeriodEndsAt) {
-    const inGrace = account.gracePeriodEndsAt.getTime() > now.getTime();
-    return { allowed: inGrace, isExpired: !inGrace, daysRemaining: 0 };
-  }
-
-  return { allowed: false, isExpired: true, daysRemaining: 0 };
-}
+import { evaluateAccountAccess, type AccountState } from "@/lib/auth/trial";
 
 describe("Phase 1 Trial State Machine & Time-Boundary Tests", () => {
   const baseTime = new Date("2026-09-01T00:00:00.000Z");

@@ -96,12 +96,14 @@ export function ReportsViewClient({
       if (dateRange === "all") return true;
       if (dateRange === "today") return dateStr === todayStr;
 
-      const d = new Date(dateStr);
-      const now = new Date();
-      const diffDays = Math.ceil((now.getTime() - d.getTime()) / (1000 * 60 * 60 * 24));
+      const [ty, tm, td] = todayStr.split("-").map(Number);
+      const [dy, dm, dd] = dateStr.split("-").map(Number);
+      const todayMs = Date.UTC(ty, (tm || 1) - 1, td || 1);
+      const targetMs = Date.UTC(dy, (dm || 1) - 1, dd || 1);
+      const diffDays = Math.round((todayMs - targetMs) / 86400000);
 
-      if (dateRange === "7days") return diffDays <= 7;
-      if (dateRange === "30days") return diffDays <= 30;
+      if (dateRange === "7days") return diffDays >= 0 && diffDays <= 7;
+      if (dateRange === "30days") return diffDays >= 0 && diffDays <= 30;
       return true;
     },
     [dateRange, todayStr]
@@ -136,15 +138,24 @@ export function ReportsViewClient({
     });
   }, [memberships, selectedBranchId]);
 
+  // Verified collections only (excludes pending/rejected/refunded)
+  const verifiedPayments = useMemo(
+    () =>
+      filteredPayments.filter(
+        (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
+      ),
+    [filteredPayments]
+  );
+
   // Aggregated calculations
-  const totalCollections = filteredPayments.reduce((acc, p) => acc + p.amount, 0);
-  const upiCollections = filteredPayments
+  const totalCollections = verifiedPayments.reduce((acc, p) => acc + p.amount, 0);
+  const upiCollections = verifiedPayments
     .filter((p) => p.paymentMethod === "upi")
     .reduce((acc, p) => acc + p.amount, 0);
-  const cashCollections = filteredPayments
+  const cashCollections = verifiedPayments
     .filter((p) => p.paymentMethod === "cash")
     .reduce((acc, p) => acc + p.amount, 0);
-  const cardCollections = filteredPayments
+  const cardCollections = verifiedPayments
     .filter((p) => p.paymentMethod === "card")
     .reduce((acc, p) => acc + p.amount, 0);
 
@@ -564,7 +575,7 @@ export function ReportsViewClient({
                               href={waReminder}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] rounded-xl text-xs font-bold transition-colors border border-[#25D366]/20"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-success-bg hover:opacity-90 text-success-foreground rounded-xl text-xs font-bold transition-opacity border border-success-border"
                             >
                               <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
                               WhatsApp

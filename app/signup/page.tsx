@@ -1,112 +1,254 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { signupOwnerAction } from "@/lib/actions/auth";
+import React, { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
+import { Building2, Loader2, Lock, Mail, Phone, User } from "lucide-react";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 import {
-  Lock,
-  Mail,
-  User,
-  Building2,
-  Phone,
-  Loader2,
-  Eye,
-  EyeOff,
-  AlertCircle,
-  CheckCircle2,
-} from "lucide-react";
+  resendVerificationEmailAction,
+  signupOwnerAction,
+  type SignupOwnerActionResult,
+} from "@/lib/actions/auth";
 import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
+import {
+  AuthBanner,
+  AuthIconBadge,
+  AuthInput,
+  AuthPasswordInput,
+} from "@/components/auth/auth-primitives";
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function SignupPage() {
-  const [showPassword, setShowPassword] = useState(false);
+  const [dismissedVerification, setDismissedVerification] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [resendFeedback, setResendFeedback] = useState<{
+    tone: "success" | "warning" | "danger";
+    message: string;
+  } | null>(null);
 
-  const [state, formAction, isPending] = useActionState(
-    async (_prevState: unknown, formData: FormData) => {
-      const result = await signupOwnerAction(formData);
-      return result;
-    },
-    null
-  );
+  const [state, formAction, isPending] = useActionState<
+    SignupOwnerActionResult | null,
+    FormData
+  >(async (_prevState, formData) => {
+    const result = await signupOwnerAction(formData);
+    if (result && result.success && result.requiresEmailVerification) {
+      setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
+    }
+    return result;
+  }, null);
+
+  const pendingEmail =
+    state && state.success && state.requiresEmailVerification && !dismissedVerification
+      ? state.email
+      : null;
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
+
+  const handleResend = async () => {
+    if (!pendingEmail || resending || cooldownSeconds > 0) {
+      return;
+    }
+    setResending(true);
+    setResendFeedback(null);
+    try {
+      const res = await resendVerificationEmailAction(pendingEmail);
+      if (res.success) {
+        setResendFeedback({ tone: "success", message: res.message });
+        setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
+      } else {
+        setResendFeedback({
+          tone: res.errorCode === "rate_limited" ? "warning" : "danger",
+          message: res.error,
+        });
+      }
+    } catch {
+      setResendFeedback({
+        tone: "danger",
+        message: "Something went wrong. Please refresh the page and try again.",
+      });
+    } finally {
+      setResending(false);
+    }
+  };
+
+  if (pendingEmail) {
+    return (
+      <AuthSplitLayout
+        imageSrc="/images/auth-gym-dumbbells.jpg"
+        imageAlt="Gym dumbbells rack"
+        anchorText={"Built for modern gyms.\nReady in seconds."}
+        anchorSubtext="Manage memberships, renewals, collections, and check-ins in one system."
+        backLink={{ href: "/login", label: "Back to login" }}
+        compact
+      >
+        <div>
+          <AuthIconBadge tone="success">
+            <Mail className="h-[22px] w-[22px]" />
+          </AuthIconBadge>
+          <h1 className="text-[24px] font-bold tracking-[-0.025em] text-foreground mb-1.5">
+            Check your email
+          </h1>
+          <p className="text-sm text-muted-foreground leading-relaxed mb-4">
+            We sent a verification link to{" "}
+            <span className="font-semibold text-foreground break-all">{pendingEmail}</span>.
+            Open the link from your inbox (or spam/promotions folder) to activate your account and finish setting up your gym.
+          </p>
+
+          {resendFeedback && (
+            <AuthBanner tone={resendFeedback.tone}>
+              {resendFeedback.message}
+            </AuthBanner>
+          )}
+
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={handleResend}
+              disabled={cooldownSeconds > 0 || resending}
+              className="h-11 w-full rounded-[10px] border border-border bg-card-elevated hover:bg-hover hover:border-border-strong text-foreground text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none active:scale-[0.99] inline-flex items-center justify-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+            >
+              {resending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Sending...
+                </>
+              ) : cooldownSeconds > 0 ? (
+                `Resend verification email (${cooldownSeconds}s)`
+              ) : (
+                "Resend verification email"
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedVerification(true);
+                setResendFeedback(null);
+              }}
+              className="w-full text-center text-[13px] font-medium text-primary hover:underline py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+            >
+              Use a different email
+            </button>
+          </div>
+        </div>
+      </AuthSplitLayout>
+    );
+  }
 
   return (
     <AuthSplitLayout
       imageSrc="/images/auth-gym-dumbbells.jpg"
-      imageAlt="Gym dumbbells rack with cool lighting"
-      leftHeadline={"Create Your Gym\nin Minutes."}
-      leftSubheadline={"Start your 14-day free trial.\nNo credit card required."}
-      desktopTitle="Create your gym workspace"
-      desktopSubtitle="Single-step setup • Start your 14-day free trial"
-      mobileHeadline={"Create Your Gym\nin Minutes."}
-      mobileSubheadline={"Start your 14-day free trial.\nNo credit card required."}
+      imageAlt="Gym dumbbells rack"
+      anchorText={"Built for modern gyms.\nReady in seconds."}
+      anchorSubtext="Manage memberships, renewals, collections, and check-ins in one system."
+      backLink={{ href: "/", label: "Website" }}
+      title="Create your gym"
+      subtitle="Start your 14-day free trial · No credit card required"
+      compact
     >
       <div className="w-full">
-        {state?.error && (
-          <div className="mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-800 font-medium animate-in fade-in-50 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-            <span className="leading-snug">{state.error}</span>
-          </div>
+        <div className="mb-3 flex items-center gap-2 rounded-[10px] border border-info-border bg-info-bg px-3 py-2 text-[12px] leading-snug text-info-foreground">
+          <Mail className="h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />
+          <span>
+            Email-only authentication for now — provide your email address to continue.
+          </span>
+        </div>
+
+        {state && !state.success && state.error && (
+          <AuthBanner
+            tone={
+              state.errorCode === "rate_limited" ||
+              state.errorCode === "service" ||
+              state.errorCode === "network"
+                ? "warning"
+                : "danger"
+            }
+          >
+            {state.error}
+          </AuthBanner>
         )}
 
-        <form action={formAction} className="space-y-2.5 sm:space-y-3">
-          {/* Full Name */}
-          <div>
-            <label
-              htmlFor="fullName"
-              className="block text-xs sm:text-sm font-semibold text-[#10243E] mb-1"
-            >
-              Full name
-            </label>
-            <div className="relative">
-              <User className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-3 sm:top-3.5 pointer-events-none" />
-              <input
+        <form
+          action={(fd) => {
+            setDismissedVerification(false);
+            setResendFeedback(null);
+            formAction(fd);
+          }}
+          className="space-y-3"
+        >
+          {/* Full Name & Gym Name side-by-side on desktop/tablet */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="fullName"
+                className="block text-[12.5px] font-medium text-text-secondary"
+              >
+                Full name
+              </label>
+              <AuthInput
                 id="fullName"
                 type="text"
                 name="fullName"
                 required
                 autoComplete="name"
-                placeholder="Enter your full name"
-                className="h-10.5 sm:h-11 w-full pl-10 pr-4 rounded-xl border border-[#CBD5E1] bg-white hover:border-[#94A3B8] text-[#10243E] placeholder-[#94A3B8] text-sm focus:outline-hidden focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all font-normal"
+                placeholder="Your full name"
+                disabled={isPending}
+                leftIcon={<User className="h-4 w-4" />}
+                className="h-11 sm:h-10"
               />
             </div>
-          </div>
 
-          {/* Gym Name */}
-          <div>
-            <label
-              htmlFor="gymName"
-              className="block text-xs sm:text-sm font-semibold text-[#10243E] mb-1"
-            >
-              Gym or business name
-            </label>
-            <div className="relative">
-              <Building2 className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-3 sm:top-3.5 pointer-events-none" />
-              <input
+            <div className="space-y-1">
+              <label
+                htmlFor="gymName"
+                className="block text-[12.5px] font-medium text-text-secondary"
+              >
+                Gym or business name
+              </label>
+              <AuthInput
                 id="gymName"
                 type="text"
                 name="gymName"
                 required
                 autoComplete="organization"
-                placeholder="Enter gym name"
-                className="h-10.5 sm:h-11 w-full pl-10 pr-4 rounded-xl border border-[#CBD5E1] bg-white hover:border-[#94A3B8] text-[#10243E] placeholder-[#94A3B8] text-sm focus:outline-hidden focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all font-normal"
+                placeholder="Your gym name"
+                disabled={isPending}
+                leftIcon={<Building2 className="h-4 w-4" />}
+                className="h-11 sm:h-10"
               />
             </div>
           </div>
 
           {/* Phone Number with +91 Indian Prefix */}
-          <div>
+          <div className="space-y-1">
             <label
               htmlFor="phone"
-              className="block text-xs sm:text-sm font-semibold text-[#10243E] mb-1"
+              className="block text-[12.5px] font-medium text-text-secondary"
             >
               Phone number
             </label>
-            <div className="relative flex rounded-xl border border-[#CBD5E1] bg-white hover:border-[#94A3B8] focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-[#2563EB]/15 transition-all overflow-hidden">
-              <div className="flex items-center gap-1.5 px-3 bg-slate-50 border-r border-[#CBD5E1] text-xs sm:text-sm font-semibold text-[#10243E] select-none shrink-0">
-                <span className="text-sm">🇮🇳</span>
+            <div className="flex h-11 sm:h-10 w-full rounded-[10px] border border-input bg-input-bg text-foreground hover:border-border-strong focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 transition-colors duration-150 motion-reduce:transition-none overflow-hidden">
+              <div className="flex items-center gap-1.5 px-3 bg-card-elevated border-r border-border text-[13px] font-semibold text-text-secondary select-none shrink-0">
+                <span className="text-[11px] font-bold text-muted-foreground">
+                  IN
+                </span>
                 <span>+91</span>
               </div>
-              <div className="relative flex-1">
-                <Phone className="w-4 h-4 text-[#94A3B8] absolute left-3 top-3 sm:top-3.5 pointer-events-none" />
+              <div className="relative flex-1 flex items-center min-w-0">
+                <Phone
+                  className="h-4 w-4 text-muted-foreground pointer-events-none absolute left-3"
+                  aria-hidden="true"
+                />
                 <input
                   id="phone"
                   type="tel"
@@ -115,80 +257,65 @@ export default function SignupPage() {
                   required
                   autoComplete="tel"
                   placeholder="98765 43210"
-                  className="h-10.5 sm:h-11 w-full pl-9.5 pr-4 bg-transparent text-[#10243E] placeholder-[#94A3B8] text-sm focus:outline-hidden font-normal"
+                  disabled={isPending}
+                  className="h-full w-full bg-transparent pl-9 pr-3.5 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/80 focus:outline-none disabled:bg-disabled-bg disabled:text-disabled-text disabled:cursor-not-allowed"
                 />
               </div>
             </div>
           </div>
 
-          {/* Work Email */}
-          <div>
+          {/* Email */}
+          <div className="space-y-1">
             <label
               htmlFor="email"
-              className="block text-xs sm:text-sm font-semibold text-[#10243E] mb-1"
+              className="block text-[12.5px] font-medium text-text-secondary"
             >
               Email address
             </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-3 sm:top-3.5 pointer-events-none" />
-              <input
-                id="email"
-                type="email"
-                name="email"
-                required
-                autoComplete="email"
-                placeholder="owner@yourgym.com"
-                className="h-10.5 sm:h-11 w-full pl-10 pr-4 rounded-xl border border-[#CBD5E1] bg-white hover:border-[#94A3B8] text-[#10243E] placeholder-[#94A3B8] text-sm focus:outline-hidden focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all font-normal"
-              />
-            </div>
+            <AuthInput
+              id="email"
+              type="email"
+              name="email"
+              required
+              autoComplete="email"
+              placeholder="owner@yourgym.com"
+              disabled={isPending}
+              leftIcon={<Mail className="h-4 w-4" />}
+              className="h-11 sm:h-10"
+            />
           </div>
 
           {/* Password */}
-          <div>
+          <div className="space-y-1">
             <label
               htmlFor="password"
-              className="block text-xs sm:text-sm font-semibold text-[#10243E] mb-1"
+              className="block text-[12.5px] font-medium text-text-secondary"
             >
               Password
             </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-3 sm:top-3.5 pointer-events-none" />
-              <input
-                id="password"
-                type={showPassword ? "text" : "password"}
-                name="password"
-                required
-                minLength={6}
-                autoComplete="new-password"
-                placeholder="At least 6 characters"
-                className="h-10.5 sm:h-11 w-full pl-10 pr-10 rounded-xl border border-[#CBD5E1] bg-white hover:border-[#94A3B8] text-[#10243E] placeholder-[#94A3B8] text-sm focus:outline-hidden focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all font-normal"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-2 top-2 h-7 w-7 flex items-center justify-center text-[#94A3B8] hover:text-[#10243E] rounded-lg transition-colors cursor-pointer"
-                title={showPassword ? "Hide password" : "Show password"}
-                tabIndex={-1}
-              >
-                {showPassword ? (
-                  <EyeOff className="w-4 h-4" />
-                ) : (
-                  <Eye className="w-4 h-4" />
-                )}
-              </button>
-            </div>
+            <AuthPasswordInput
+              id="password"
+              name="password"
+              required
+              autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+              disabled={isPending}
+              leftIcon={<Lock className="h-4 w-4" />}
+              className="h-11 sm:h-10"
+            />
           </div>
 
-          {/* Submit Button */}
+          {/* Submit */}
           <button
             type="submit"
             disabled={isPending}
-            className="h-11 sm:h-11 w-full mt-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold text-sm shadow-xs hover:shadow-sm transition-all flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
+            className="mt-1 h-11 sm:h-10 w-full rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none active:scale-[0.99] inline-flex items-center justify-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
           >
             {isPending ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Setting up workspace...
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Setting up your gym...
               </>
             ) : (
               "Create My Gym"
@@ -196,28 +323,15 @@ export default function SignupPage() {
           </button>
         </form>
 
-        {/* Benefits reminder */}
-        <div className="mt-3.5 pt-2.5 border-t border-[#E2EAF5] flex items-center justify-between text-xs text-[#64748B]">
-          <div className="flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>14-day free trial</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>No credit card required</span>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="mt-3 text-center text-xs text-[#64748B]">
+        <p className="mt-3 text-center text-[13px] text-muted-foreground">
           Already have an account?{" "}
           <Link
             href="/login"
-            className="text-[#2563EB] hover:text-[#1D4ED8] hover:underline font-bold transition-colors ml-1"
+            className="font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
           >
-            Sign in
+            Log in
           </Link>
-        </div>
+        </p>
       </div>
     </AuthSplitLayout>
   );

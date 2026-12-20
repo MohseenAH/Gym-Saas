@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 import {
@@ -9,18 +10,17 @@ import {
   getAppBaseUrl,
 } from "@/lib/auth/invitations";
 import {
-  ROLE_HIERARCHY,
   StaffRole,
   canAssignRole,
-  canDemoteOrRemoveOwner,
+  canModifyStaffTarget,
 } from "@/lib/auth/roles";
 import { z } from "zod";
 
 const staffInviteSchema = z.object({
   gymId: z.string().uuid(),
-  email: z.string().email().optional().or(z.literal("")),
+  email: z.string().trim().email().refine(value => !/@(wa[.]invite|invite[.]local)$/i.test(value), "Enter a recipient email address"),
   phone: z.string().optional().or(z.literal("")),
-  role: z.enum(["owner", "partner", "manager", "staff", "trainer"]),
+  role: z.enum(["partner", "manager", "staff", "trainer"]),
   branchIds: z.array(z.string().uuid()).default([]),
 });
 
@@ -40,12 +40,6 @@ export async function createStaffInvitationAction(data: z.infer<typeof staffInvi
 
   // Anti-Privilege Escalation: verify inviter has authority to grant this role
   if (!canAssignRole(authContext.role, role)) {
-    if (role === "owner") {
-      return {
-        success: false,
-        error: "Permission denied: Only an existing owner can invite another owner",
-      };
-    }
     return {
       success: false,
       error: `Permission denied: Cannot invite staff with role '${role}' (requires higher privileges)`,
@@ -53,22 +47,23 @@ export async function createStaffInvitationAction(data: z.infer<typeof staffInvi
   }
 
   const supabase = await createClient();
+  const uniqueBranchIds = Array.from(new Set(branchIds || []));
 
   // Validate that all attached branchIds strictly belong to this gym workspace and are active
-  if (branchIds && branchIds.length > 0) {
+  if (uniqueBranchIds.length > 0) {
     const { data: validBranches } = await supabase
       .from("branches")
       .select("id")
       .eq("gym_id", gymId)
       .eq("is_active", true)
-      .in("id", branchIds);
+      .in("id", uniqueBranchIds);
 
     const validBranchSet = new Set((validBranches || []).map((b) => b.id));
-    const hasForeignBranch = branchIds.some((id) => !validBranchSet.has(id));
+    const hasForeignBranch = uniqueBranchIds.some((id) => !validBranchSet.has(id));
     if (hasForeignBranch) {
       return {
         success: false,
-        error: "One or more selected branches do not belong to this gym workspace",
+        error: "One or more selected branches are inactive or do not belong to this gym workspace",
       };
     }
   }
@@ -83,29 +78,34 @@ export async function createStaffInvitationAction(data: z.infer<typeof staffInvi
   const { rawToken, tokenHash } = generateInvitationToken();
 
   const cleanPhone = phone?.replace(/\D/g, "") || "";
-  const resolvedEmail =
-    email && email.trim()
-      ? email.trim()
-      : cleanPhone
-      ? `${cleanPhone}@wa.invite`
-      : `staff-${Date.now()}@invite.local`;
+  if (role !== "partner" && !uniqueBranchIds.length) {
+    return { success: false, error: "Select at least one active branch." };
+  }
+  const resolvedEmail = email.toLowerCase();
 
   const { data: invitation, error } = await supabase
     .from("invitations")
     .insert({
       gym_id: gymId,
+      type: "staff",
       role,
       email: resolvedEmail,
+      phone: cleanPhone || null,
       token_hash: tokenHash,
-      branch_ids: branchIds,
+      branch_ids: uniqueBranchIds,
+      status: "pending",
       invited_by: authContext.userId,
     })
     .select("id")
     .single();
 
   if (error || !invitation) {
-    return { success: false, error: error?.message || "Failed to create invitation" };
+    return { success: false, error: error?.code === "23505"
+      ? "A pending invitation exists. Regenerate or revoke its link first."
+      : "Failed to create invitation" };
   }
+
+  revalidatePath(`/app/${gymId}/staff`);
 
   const baseUrl = getAppBaseUrl();
   const links = buildInvitationLinks({
@@ -124,7 +124,25 @@ export async function createStaffInvitationAction(data: z.infer<typeof staffInvi
   };
 }
 
-// Convenient alias for createStaffInvitationAction
+export async function resendStaffInvitationAction(params: { gymId: string; invitationId: string }) {
+  const context = await getAuthorizedActionContext({
+    gymId: params.gymId, capability: "invitations:manage",
+  });
+  const supabase = await createClient();
+  const { rawToken, tokenHash } = generateInvitationToken();
+  const baseUrl = getAppBaseUrl();
+  const { data, error } = await supabase.rpc("rotate_staff_invitation_v1", {
+    p_gym_id: context.gymId, p_invitation_id: params.invitationId, p_token_hash: tokenHash,
+  });
+  if (error || !data?.role || data.replaced_id !== params.invitationId ||
+      !z.string().uuid().safeParse(data.invitation_id).success || data.invitation_id === data.replaced_id) {
+    return { success: false, error: "Unable to confirm replacement. Refresh the invitation list." };
+  }
+  revalidatePath(`/app/${context.gymId}/staff`);
+  const { inviteUrl } = buildInvitationLinks({ baseUrl, rawToken, type: "staff", gymName: "the gym", role: data.role });
+  return { success: true, inviteUrl, invitationId: data.invitation_id as string };
+}
+
 export async function inviteStaffAction(data: z.infer<typeof staffInviteSchema>) {
   return createStaffInvitationAction(data);
 }
@@ -133,74 +151,16 @@ export async function createMemberInvitationAction(params: {
   gymId: string;
   memberId: string;
 }) {
-  // Authorization check: members:manage
-  const authContext = await getAuthorizedActionContext({
+  await getAuthorizedActionContext({
     gymId: params.gymId,
     capability: "members:manage",
   });
 
-  const supabase = await createClient();
-
-  const { data: member, error: memberError } = await supabase
-    .from("members")
-    .select("id, full_name, phone, email, branch_id, branches(gym_id, gyms(name))")
-    .eq("id", params.memberId)
-    .single();
-
-  if (memberError || !member) {
-    return { success: false, error: "Member not found" };
-  }
-
-  // Branch access check for the member's branch
-  if (!authContext.branchIds.includes(member.branch_id)) {
-    return { success: false, error: "No access to this branch's members" };
-  }
-
-  const { rawToken, tokenHash } = generateInvitationToken();
-
-  const cleanPhone = member.phone?.replace(/\D/g, "") || "";
-  const resolvedEmail =
-    member.email && member.email.trim()
-      ? member.email.trim()
-      : cleanPhone
-      ? `${cleanPhone}@wa.invite`
-      : `member-${member.id}@invite.local`;
-
-  const { data: invitation, error } = await supabase
-    .from("invitations")
-    .insert({
-      gym_id: params.gymId,
-      type: "member",
-      role: "member",
-      branch_ids: [member.branch_id],
-      member_id: member.id,
-      email: resolvedEmail,
-      token_hash: tokenHash,
-      invited_by: authContext.userId,
-    })
-    .select()
-    .single();
-
-  if (error || !invitation) {
-    return { success: false, error: error?.message || "Failed to generate member invite" };
-  }
-
-  const gymName = (member.branches as unknown as { gyms?: { name?: string } })?.gyms?.name || "your gym";
-  const baseUrl = getAppBaseUrl();
-
-  const links = buildInvitationLinks({
-    baseUrl,
-    type: "member",
-    rawToken,
-    gymName,
-    recipientName: member.full_name,
-    recipientPhone: member.phone,
-  });
-
   return {
-    success: true,
-    invitationId: invitation.id,
-    links,
+    success: false,
+    disabled: true,
+    error:
+      "Member portal invitations are temporarily disabled pending the Batch 07 Member Portal security release.",
   };
 }
 
@@ -209,23 +169,34 @@ export async function revokeInvitationAction(params: {
   invitationId: string;
 }) {
   try {
-    const context = await getAuthorizedActionContext({
+    await getAuthorizedActionContext({
       gymId: params.gymId,
       capability: "invitations:manage",
     });
 
     const supabase = await createClient();
 
-    const { error } = await supabase
+    const { data: revoked, error } = await supabase
       .from("invitations")
       .update({ status: "revoked" })
       .eq("id", params.invitationId)
-      .eq("gym_id", params.gymId);
+      .eq("gym_id", params.gymId)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       return { success: false, error: error.message };
     }
 
+    if (!revoked) {
+      return {
+        success: false,
+        error: "Invitation not found or is no longer pending.",
+      };
+    }
+
+    revalidatePath(`/app/${params.gymId}/staff`);
     return { success: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to revoke invitation";
@@ -257,12 +228,13 @@ export async function toggleStaffStatusAction(params: {
       return { success: false, error: "Staff member not found" };
     }
 
-    // Privilege protection: Non-owners cannot suspend senior or equal roles
-    if (context.role !== "owner" && ROLE_HIERARCHY[targetUser.role as StaffRole] >= ROLE_HIERARCHY[context.role]) {
-      return { success: false, error: "Permission denied: Cannot modify status of a senior staff member" };
-    }
+    const isTargetAccountOwner = Boolean(
+      context.gym.accounts?.owner_id &&
+        context.gym.accounts.owner_id === targetUser.user_id
+    );
+    const actionKind = params.status === "suspended" ? "suspend" : "reactivate";
 
-    // Sole owner suspension protection
+    let activeOwnerCount = 0;
     if (targetUser.role === "owner" && params.status === "suspended") {
       const { data: owners } = await supabase
         .from("gym_users")
@@ -270,22 +242,33 @@ export async function toggleStaffStatusAction(params: {
         .eq("gym_id", params.gymId)
         .eq("role", "owner")
         .eq("status", "active");
-
-      if (!canDemoteOrRemoveOwner(owners?.length || 0)) {
-        return { success: false, error: "Cannot suspend or deactivate the sole owner of this gym workspace" };
-      }
+      activeOwnerCount = owners?.length || 0;
     }
 
-    const { error } = await supabase
+    const guardCheck = canModifyStaffTarget({
+      operatorRole: context.role,
+      targetRole: targetUser.role as StaffRole,
+      isTargetAccountOwner,
+      activeOwnerCount,
+      action: actionKind,
+    });
+    if (!guardCheck.allowed) {
+      return { success: false, error: guardCheck.reason };
+    }
+
+    const { data: changed, error } = await supabase
       .from("gym_users")
       .update({ status: params.status })
       .eq("id", params.gymUserId)
-      .eq("gym_id", params.gymId);
+      .eq("gym_id", params.gymId)
+      .select("id").maybeSingle();
 
-    if (error) {
-      return { success: false, error: error.message };
+    if (error || !changed) {
+      return { success: false, error: "Staff access change was not confirmed." };
     }
 
+    revalidatePath(`/app/${params.gymId}/staff`);
+    revalidatePath(`/app/${params.gymId}/branches`);
     return { success: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to update staff status";
@@ -297,6 +280,7 @@ export async function updateStaffRoleAction(params: {
   gymId: string;
   gymUserId: string;
   newRole: StaffRole;
+  branchIds?: string[];
 }) {
   try {
     const context = await getAuthorizedActionContext({
@@ -317,43 +301,58 @@ export async function updateStaffRoleAction(params: {
       return { success: false, error: "Staff member not found" };
     }
 
-    // Only owners can promote or assign owner role; non-owners can only assign below their hierarchy
+    // Staff edits cannot transfer ownership.
+    if (params.newRole === "owner") return { success: false, error: "Owner transfer is unavailable." };
     if (!canAssignRole(context.role, params.newRole)) {
-      if (params.newRole === "owner") {
-        return { success: false, error: "Permission denied: Only an existing owner can promote another user to owner" };
-      }
       return { success: false, error: `Permission denied: Cannot assign role '${params.newRole}' (requires higher privileges)` };
     }
 
-    // Non-owners cannot modify senior or equal staff
-    if (context.role !== "owner" && ROLE_HIERARCHY[targetUser.role as StaffRole] >= ROLE_HIERARCHY[context.role]) {
-      return { success: false, error: "Permission denied: Cannot modify a staff member with equal or higher role" };
-    }
+    const isTargetAccountOwner = Boolean(
+      context.gym.accounts?.owner_id &&
+        context.gym.accounts.owner_id === targetUser.user_id
+    );
+    const isDemotion = targetUser.role === "owner";
 
-    // Sole owner demotion protection
-    if (targetUser.role === "owner" && params.newRole !== "owner") {
+    let activeOwnerCount = 0;
+    if (isDemotion) {
       const { data: owners } = await supabase
         .from("gym_users")
         .select("id")
         .eq("gym_id", params.gymId)
         .eq("role", "owner")
         .eq("status", "active");
+      activeOwnerCount = owners?.length || 0;
+    }
 
-      if (!canDemoteOrRemoveOwner(owners?.length || 0)) {
-        return { success: false, error: "Cannot demote the sole owner of this gym workspace" };
+    const roleGuard = canModifyStaffTarget({
+      operatorRole: context.role,
+      targetRole: targetUser.role as StaffRole,
+      isTargetAccountOwner,
+      activeOwnerCount,
+      action: isDemotion ? "demote" : "role_change",
+    });
+    if (!roleGuard.allowed) {
+      return { success: false, error: roleGuard.reason };
+    }
+
+    let branchIds: string[] = [];
+    if (params.newRole !== "partner") {
+      const { data, error } = await supabase.from("branches").select("id")
+        .eq("gym_id", params.gymId).eq("is_active", true);
+      const active = new Set((data ?? []).map(b => b.id));
+      branchIds = [...new Set(params.branchIds ?? (data?.length === 1 ? [data[0].id] : []))];
+      if (error || !branchIds.length || branchIds.some(id => !active.has(id))) {
+        return { success: false, error: "Select active branches in this gym." };
       }
     }
+    const { data: saved, error } = await supabase.rpc("update_staff_access_v1", {
+      p_gym_id: context.gymId, p_gym_user_id: params.gymUserId,
+      p_role: params.newRole, p_branch_ids: branchIds,
+    });
+    if (error || saved !== true) return { success: false, error: "Unable to update staff access." };
 
-    const { error } = await supabase
-      .from("gym_users")
-      .update({ role: params.newRole })
-      .eq("id", params.gymUserId)
-      .eq("gym_id", params.gymId);
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
-
+    revalidatePath(`/app/${params.gymId}/staff`);
+    revalidatePath(`/app/${params.gymId}/branches`);
     return { success: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to update staff role";
@@ -384,12 +383,12 @@ export async function deleteStaffMemberAction(params: {
       return { success: false, error: "Staff member not found" };
     }
 
-    // Non-owners cannot remove senior staff
-    if (context.role !== "owner" && ROLE_HIERARCHY[targetUser.role as StaffRole] >= ROLE_HIERARCHY[context.role]) {
-      return { success: false, error: "Permission denied: Cannot remove a staff member with equal or higher role" };
-    }
+    const isTargetAccountOwner = Boolean(
+      context.gym.accounts?.owner_id &&
+        context.gym.accounts.owner_id === targetUser.user_id
+    );
 
-    // Sole owner deletion protection
+    let activeOwnerCount = 0;
     if (targetUser.role === "owner") {
       const { data: owners } = await supabase
         .from("gym_users")
@@ -397,22 +396,33 @@ export async function deleteStaffMemberAction(params: {
         .eq("gym_id", params.gymId)
         .eq("role", "owner")
         .eq("status", "active");
-
-      if (!canDemoteOrRemoveOwner(owners?.length || 0)) {
-        return { success: false, error: "Cannot delete or remove the sole owner of this gym workspace" };
-      }
+      activeOwnerCount = owners?.length || 0;
     }
 
-    const { error } = await supabase
+    const removeGuard = canModifyStaffTarget({
+      operatorRole: context.role,
+      targetRole: targetUser.role as StaffRole,
+      isTargetAccountOwner,
+      activeOwnerCount,
+      action: "remove",
+    });
+    if (!removeGuard.allowed) {
+      return { success: false, error: removeGuard.reason };
+    }
+
+    const { data: changed, error } = await supabase
       .from("gym_users")
       .delete()
       .eq("id", params.gymUserId)
-      .eq("gym_id", params.gymId);
+      .eq("gym_id", params.gymId)
+      .select("id").maybeSingle();
 
-    if (error) {
-      return { success: false, error: error.message };
+    if (error || !changed) {
+      return { success: false, error: "Staff access change was not confirmed." };
     }
 
+    revalidatePath(`/app/${params.gymId}/staff`);
+    revalidatePath(`/app/${params.gymId}/branches`);
     return { success: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to remove staff member";
@@ -443,62 +453,42 @@ export async function acceptStaffInvitationAction(rawToken: string) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (user) {
-    const fullName =
-      user.user_metadata?.full_name ||
-      user.user_metadata?.name ||
-      user.email?.split("@")[0] ||
-      "Staff Member";
-
-    await supabase.from("profiles").upsert({
-      id: user.id,
-      full_name: fullName,
-      phone: user.user_metadata?.phone || null,
-      updated_at: new Date().toISOString(),
-    });
+  if (!user) {
+    return {
+      success: false,
+      error: "Please sign in or create an account to accept this invitation.",
+    };
   }
 
-  const { data, error } = await supabase.rpc("accept_invitation", {
+  // The RPC provisions a missing profile only after validating the invitation.
+  const { data, error } = await supabase.rpc("accept_staff_invitation_v2", {
     p_token_hash: tokenHash,
   });
 
-  if (error) {
-    return { success: false, error: error.message };
+  if (error || data?.success !== true || data.type !== "staff" || !data.gym_id) {
+    return {
+      success: false,
+      error: error?.code === "42501"
+        ? "Check that you signed in with the verified invited email and still have access."
+        : "Unable to accept this invitation. Check the link with your gym owner.",
+    };
+  }
+
+  const acceptedGymId = (data as { gym_id?: string } | null)?.gym_id;
+  if (acceptedGymId) {
+    revalidatePath(`/app/${acceptedGymId}/staff`);
+    revalidatePath(`/app/${acceptedGymId}/branches`);
   }
 
   return { success: true, data };
 }
 
-export async function acceptMemberClaimAction(rawToken: string) {
-  const tokenHash = hashToken(rawToken);
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (user) {
-    const fullName =
-      user.user_metadata?.full_name ||
-      user.user_metadata?.name ||
-      user.email?.split("@")[0] ||
-      "Member";
-
-    await supabase.from("profiles").upsert({
-      id: user.id,
-      full_name: fullName,
-      phone: user.user_metadata?.phone || null,
-      updated_at: new Date().toISOString(),
-    });
-  }
-
-  const { data, error } = await supabase.rpc("accept_invitation", {
-    p_token_hash: tokenHash,
-  });
-
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
-  return { success: true, data };
+export async function acceptMemberClaimAction(_rawToken: string) {
+  void _rawToken;
+  return {
+    success: false,
+    disabled: true,
+    error:
+      "Member portal claim links are temporarily disabled pending Batch 07 security upgrades. Please contact your gym front desk.",
+  };
 }

@@ -64,19 +64,29 @@ describe("Phase 4 RBAC, Role Hierarchy & Privilege Escalation Guards", () => {
       expect(hasCapability("trainer", "reports:view")).toBe(false);
     });
 
-    it("restricts 'financial:view' (P&L Command Center) exclusively to owner and partner", () => {
+    it("grants 'financial:view' and 'attendance:override' to owner, partner, and manager while locking out staff and trainer", () => {
       expect(hasCapability("owner", "financial:view")).toBe(true);
       expect(hasCapability("partner", "financial:view")).toBe(true);
-
-      expect(hasCapability("manager", "financial:view")).toBe(false);
+      expect(hasCapability("manager", "financial:view")).toBe(true);
       expect(hasCapability("staff", "financial:view")).toBe(false);
       expect(hasCapability("trainer", "financial:view")).toBe(false);
+
+      expect(hasCapability("owner", "attendance:override")).toBe(true);
+      expect(hasCapability("partner", "attendance:override")).toBe(true);
+      expect(hasCapability("manager", "attendance:override")).toBe(true);
+      expect(hasCapability("staff", "attendance:override")).toBe(false);
+      expect(hasCapability("trainer", "attendance:override")).toBe(false);
     });
 
-    it("restricts 'settings:manage' exclusively to owner", () => {
-      expect(hasCapability("owner", "settings:manage")).toBe(true);
+    it("grants 'branches:manage' to owner and partner while keeping 'settings:manage' and 'billing:manage' owner-only", () => {
+      expect(hasCapability("owner", "branches:manage")).toBe(true);
+      expect(hasCapability("partner", "branches:manage")).toBe(true);
+      expect(hasCapability("manager", "branches:manage")).toBe(false);
 
+      expect(hasCapability("owner", "settings:manage")).toBe(true);
       expect(hasCapability("partner", "settings:manage")).toBe(false);
+      expect(hasCapability("owner", "billing:manage")).toBe(true);
+      expect(hasCapability("partner", "billing:manage")).toBe(false);
       expect(hasCapability("manager", "settings:manage")).toBe(false);
       expect(hasCapability("staff", "settings:manage")).toBe(false);
       expect(hasCapability("trainer", "settings:manage")).toBe(false);

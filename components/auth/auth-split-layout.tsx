@@ -1,11 +1,24 @@
 import React from "react";
-import Image from "next/image";
-import { GymApraLogo } from "@/components/ui/gymapra-logo";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { AuthBrandMark } from "@/components/auth/auth-primitives";
+import { AuthThemeToggle } from "@/components/auth/auth-theme-toggle";
 
-interface AuthSplitLayoutProps {
+export interface AuthSplitLayoutProps {
   imageSrc: string;
-  imageAlt: string;
-  leftHeadline: string;
+  imageAlt?: string;
+  anchorText?: string;
+  anchorSubtext?: string;
+  backLink?: {
+    href: string;
+    label: string;
+  };
+  title?: string;
+  subtitle?: string;
+  cardWidth?: "default" | "wide";
+  compact?: boolean;
+  /** Optional compatibility props for upcoming or migrating screens */
+  leftHeadline?: string;
   leftSubheadline?: string;
   desktopTitle?: string;
   desktopSubtitle?: string;
@@ -14,170 +27,149 @@ interface AuthSplitLayoutProps {
   children: React.ReactNode;
 }
 
+const TRANSPARENT_PIXEL_DATA_URI =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 export function AuthSplitLayout({
   imageSrc,
-  imageAlt,
+  imageAlt = "",
+  anchorText,
+  anchorSubtext,
+  backLink,
+  title,
+  subtitle,
+  cardWidth = "default",
+  compact = false,
   leftHeadline,
   leftSubheadline,
   desktopTitle,
   desktopSubtitle,
-  mobileHeadline,
-  mobileSubheadline,
   children,
 }: AuthSplitLayoutProps) {
-  const mHeading = mobileHeadline || leftHeadline;
-  const mSub = mobileSubheadline || leftSubheadline;
+  const resolvedAnchor =
+    anchorText || leftHeadline || "Run every branch. Zero friction.";
+  const resolvedSubtext = anchorSubtext || leftSubheadline;
+  const resolvedTitle = title || desktopTitle;
+  const resolvedSubtitle = subtitle || desktopSubtitle;
+  const cardMaxWidthClass =
+    cardWidth === "wide" ? "max-w-[480px]" : "max-w-[460px]";
 
   return (
-    <div className="min-h-dvh w-full bg-white flex flex-col lg:grid lg:grid-cols-2 selection:bg-[#2563EB] selection:text-white">
-      {/* =========================================================================
-          DESKTOP LEFT 50% PHOTOGRAPHIC PANEL (lg+)
-          Full viewport height, edge-to-edge, zero outer margins or cards.
-          ========================================================================= */}
-      <div className="relative hidden lg:flex flex-col justify-between p-8 lg:p-10 xl:p-14 overflow-hidden min-h-dvh h-full w-full select-none">
-        {/* Full-bleed Gym Photography */}
-        <div className="absolute inset-0 h-full w-full">
-          <Image
-            src={imageSrc}
-            alt={imageAlt}
-            fill
-            loading="eager"
-            sizes="(min-width: 1024px) 50vw, 100vw"
-            className="object-cover object-center"
-          />
+    <div
+      data-auth-surface="true"
+      className="min-h-dvh w-full bg-background text-foreground grid grid-cols-1 lg:grid-cols-[48%_52%] lg:h-dvh lg:overflow-hidden overflow-x-clip"
+    >
+      {/* Full-height left gym photography panel on desktop (>= 1024px) */}
+      <aside
+        aria-hidden="true"
+        className="hidden lg:block relative lg:h-full overflow-hidden bg-[#0E0E10] select-none"
+      >
+        {/* Background photography layer kept out of flex flow so mobile never fetches it */}
+        <div className="absolute inset-0 z-0">
+          <picture className="block h-full w-full">
+            <source media="(min-width: 1024px)" srcSet={imageSrc} />
+            <img
+              src={TRANSPARENT_PIXEL_DATA_URI}
+              alt={imageAlt}
+              decoding="async"
+              className="h-full w-full object-cover object-center"
+            />
+          </picture>
         </div>
 
-        {/* Deep Navy/Black Gradient Overlay for Contrast */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#10243E]/95 via-[#10243E]/65 to-[#10243E]/80 z-0" />
+        {/* Medium dark overlay (~45%) preserving equipment clarity */}
+        <div className="absolute inset-0 z-[1] bg-black/45" />
 
-        {/* Top GymApra Logo */}
-        <div className="relative z-10">
-          <GymApraLogo variant="white" size="md" />
-        </div>
+        {/* Subtle bottom gradient behind marketing copy */}
+        <div
+          className="absolute inset-x-0 bottom-0 h-[48%] z-[1]"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.80) 100%)",
+          }}
+        />
 
-        {/* Desktop Headline & Description toward Lower-Middle */}
-        <div className="relative z-10 my-auto py-8 max-w-md">
-          <h1 className="text-2xl xl:text-3xl font-extrabold text-white tracking-tight leading-tight whitespace-pre-line drop-shadow-sm">
-            {leftHeadline}
-          </h1>
-          {leftSubheadline && (
-            <p className="text-xs xl:text-sm text-blue-100/90 mt-2.5 whitespace-pre-line leading-relaxed font-normal">
-              {leftSubheadline}
+        {/* Foreground layout: pinned top-left logo + bottom-left marketing copy */}
+        <div className="relative z-[2] flex h-full flex-col justify-between p-8 xl:p-11">
+          <div>
+            <Link
+              href="/"
+              tabIndex={-1}
+              className="inline-flex focus:outline-none"
+            >
+              <AuthBrandMark onPhoto size="default" />
+            </Link>
+          </div>
+
+          <div className="max-w-md space-y-2">
+            <p className="text-[26px] xl:text-[30px] font-bold tracking-[-0.025em] leading-[1.2] text-white whitespace-pre-line">
+              {resolvedAnchor}
             </p>
-          )}
+            {resolvedSubtext && (
+              <p className="text-sm leading-relaxed text-white/80 whitespace-pre-line max-w-sm">
+                {resolvedSubtext}
+              </p>
+            )}
+          </div>
         </div>
+      </aside>
 
-        {/* Subtle Blue Layered Wave Treatment at the Bottom of Photo */}
-        <svg
-          className="absolute bottom-0 left-0 w-full h-20 xl:h-24 pointer-events-none z-10"
-          viewBox="0 0 500 150"
-          preserveAspectRatio="none"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
+      {/* Right authentication panel (~52% desktop / single-column mobile & tablet) */}
+      <AuthThemeToggle />
+      <main
+        className={`flex min-h-dvh lg:min-h-0 lg:h-full flex-col bg-background px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 ${
+          compact ? "sm:py-4 lg:px-8 lg:py-4" : "sm:py-6 lg:px-10 lg:py-8"
+        } lg:overflow-y-auto overflow-x-clip`}
+      >
+        {/* Compact mobile/tablet brand header (< 1024px) kept clear of fixed corner toggle */}
+        <div
+          className={`mx-auto flex w-full ${cardMaxWidthClass} lg:hidden items-center min-h-[38px] pr-12 pb-3 sm:pb-4 shrink-0`}
         >
-          <path
-            d="M0,70 C160,135 340,30 500,80 L500,150 L0,150 Z"
-            fill="rgba(56, 189, 248, 0.25)"
-          />
-          <path
-            d="M0,95 C180,45 320,120 500,85 L500,150 L0,150 Z"
-            fill="rgba(37, 99, 235, 0.45)"
-          />
-          <path
-            d="M0,120 C150,85 350,130 500,110 L500,150 L0,150 Z"
-            fill="rgba(29, 78, 216, 0.65)"
-          />
-        </svg>
-      </div>
-
-      {/* =========================================================================
-          MOBILE PHOTOGRAPHIC HEADER (< lg)
-          Compact, edge-to-edge, with wave transition.
-          ========================================================================= */}
-      <div className="relative h-44 sm:h-50 w-full lg:hidden overflow-hidden flex flex-col justify-between p-4 sm:p-5 shrink-0 select-none">
-        {/* Gym Photography */}
-        <div className="absolute inset-0 h-full w-full">
-          <Image
-            src={imageSrc}
-            alt={imageAlt}
-            fill
-            loading="eager"
-            sizes="(min-width: 1024px) 50vw, 100vw"
-            className="object-cover object-center"
-          />
+          <Link
+            href="/"
+            aria-label="GymApra home"
+            className="inline-flex rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <AuthBrandMark onPhoto={false} size="compact" />
+          </Link>
         </div>
 
-        {/* Dark Navy Gradient Overlay */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#10243E]/90 via-[#10243E]/75 to-[#10243E]/95 z-0" />
-
-        {/* Top Logo */}
-        <div className="relative z-10">
-          <GymApraLogo variant="white" size="sm" />
-        </div>
-
-        {/* Mobile Headline & Subtitle */}
-        <div className="relative z-10 pb-2.5">
-          <h1 className="text-lg sm:text-xl font-black text-white tracking-tight leading-tight whitespace-pre-line drop-shadow-xs">
-            {mHeading}
-          </h1>
-          {mSub && (
-            <p className="text-[11px] sm:text-xs text-blue-100/90 mt-0.5 whitespace-pre-line leading-snug font-normal">
-              {mSub}
-            </p>
-          )}
-        </div>
-
-        {/* Mobile Smooth 3D Blue Wave Divider transitioning to white */}
-        <svg
-          className="absolute bottom-0 left-0 w-full h-8 sm:h-9 pointer-events-none z-10"
-          viewBox="0 0 500 80"
-          preserveAspectRatio="none"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
+        {/* Independent centered authentication card */}
+        <div
+          className={`my-auto mx-auto w-full ${cardMaxWidthClass} rounded-2xl border border-border bg-card text-card-foreground shadow-[var(--shadow-card)] ${
+            compact ? "p-5 sm:p-6" : "p-5 sm:p-7"
+          }`}
         >
-          <path
-            d="M0,35 C150,75 350,5 500,45 L500,80 L0,80 Z"
-            fill="rgba(56, 189, 248, 0.45)"
-          />
-          <path
-            d="M0,50 C180,20 320,65 500,40 L500,80 L0,80 Z"
-            fill="rgba(37, 99, 235, 0.75)"
-          />
-          <path
-            d="M0,62 C160,35 340,70 500,55 L500,80 L0,80 Z"
-            fill="#FFFFFF"
-          />
-        </svg>
-      </div>
+          {backLink && (
+            <Link
+              href={backLink.href}
+              className={`inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded ${
+                compact ? "mb-2.5" : "mb-4"
+              }`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              {backLink.label}
+            </Link>
+          )}
 
-      {/* =========================================================================
-          RIGHT 50% (Desktop) / BOTTOM FORM SECTION (Mobile)
-          Full-height white background hosting centered compact authentication card.
-          Card background: #F8FBFF, border: #E2EAF5, rounded: 14-16px, max-w: 420px.
-          ========================================================================= */}
-      <div className="relative z-10 bg-white lg:bg-white flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8 xl:p-10 min-h-[calc(100dvh-11rem)] lg:min-h-dvh h-full w-full overflow-y-auto">
-        {/* Compact Form Card: On desktop, styled as #F8FBFF with subtle border and padding; on mobile blends seamlessly */}
-        <div className="w-full max-w-[420px] mx-auto my-auto lg:bg-[#F8FBFF] lg:border lg:border-[#E2EAF5] rounded-2xl lg:p-6 lg:shadow-2xs">
-          {/* Form Heading (Inside Card) */}
-          {(desktopTitle || desktopSubtitle) && (
-            <div className="hidden lg:block mb-4 sm:mb-5">
-              {desktopTitle && (
-                <h2 className="text-xl sm:text-2xl font-bold text-[#10243E] tracking-tight">
-                  {desktopTitle}
-                </h2>
+          {(resolvedTitle || resolvedSubtitle) && (
+            <div className={compact ? "mb-3" : "mb-4 sm:mb-5"}>
+              {resolvedTitle && (
+                <h1 className="text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight">
+                  {resolvedTitle}
+                </h1>
               )}
-              {desktopSubtitle && (
-                <p className="text-xs sm:text-sm text-[#64748B] mt-1 font-normal leading-relaxed">
-                  {desktopSubtitle}
+              {resolvedSubtitle && (
+                <p className="text-xs sm:text-[13px] text-muted-foreground mt-1 leading-snug">
+                  {resolvedSubtitle}
                 </p>
               )}
             </div>
           )}
 
-          {/* Form Content / Children */}
           {children}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

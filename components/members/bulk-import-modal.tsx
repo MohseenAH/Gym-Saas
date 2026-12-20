@@ -1,262 +1,1120 @@
 "use client";
 
-import { useState, useRef, useTransition } from "react";
+import { useState, useRef, useTransition, useMemo, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Upload,
-  X,
   FileSpreadsheet,
   Download,
   AlertCircle,
   CheckCircle2,
-  Clock,
   Loader2,
-  Users,
   Building2,
-  AlertTriangle,
   ArrowRight,
-  Filter,
+  ArrowLeft,
+  ChevronDown,
+  Copy,
+  Check,
+  PhoneCall,
+  Sparkles,
+  Users,
+  AlertTriangle,
+  FileX2,
+  RefreshCw,
+  Tag,
 } from "lucide-react";
+import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import {
   previewBulkImportMembersAction,
   bulkImportMembersAction,
-  BulkImportPreviewResult,
-  PreviewImportRow,
+  type BulkImportExecutionResult,
+  type BulkImportPreviewResult,
+  type BulkImportRowPayload,
+  type PreviewImportRow,
 } from "@/lib/actions/members";
-import { parseCsv } from "@/lib/utils";
+import {
+  CANONICAL_MIGRATION_HEADERS,
+  EXAMPLE_MIGRATION_ROWS,
+  MAX_IMPORT_FILE_BYTES,
+  MAX_IMPORT_ROWS,
+  type MigrationFieldKey,
+  type ParsedMigrationRowInput,
+  parseCsvMatrix,
+  parseMigrationSpreadsheet,
+  resolveMigrationHeaderField,
+  triggerMigrationDownload,
+} from "@/lib/migration/spreadsheet";
+import { COMPANY_CONTACT } from "@/lib/config/company";
+import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+
+export const CSV_SUPPORTED_HEADERS = CANONICAL_MIGRATION_HEADERS;
+export { MAX_IMPORT_ROWS, MAX_IMPORT_FILE_BYTES };
+
+export const AI_CONVERSION_PROMPT = `Convert my existing gym member records into a GymApra spreadsheet using these exact column headers in order:
+Full Name, Phone, Email, Joining Date, Membership Plan, Start Date, Expiry Date, Amount to Pay, Previously Paid, Pending Dues, Notes
+
+Rules:
+1. Include one row per member. Leave any unknown field completely blank—never guess "0" for unknown fees, payments, or dues.
+2. Preserve full names and Indian phone numbers as plain text (do not format phones in scientific notation or drop digits).
+3. Use unambiguous YYYY-MM-DD dates (for example 2026-03-15) for Joining Date, Start Date, and Expiry Date. Do not use ambiguous DD/MM/YY or numeric XX/YY formats.
+4. Copy Membership Plan names accurately so they match the gym's active plans in GymApra.
+5. Do not add formulas, merged cells, extra summary rows, or currency symbols inside number cells.
+6. Flag duplicate phone numbers or illegible values in a separate list outside the table for manual review.`;
+
+const UNMATCHED_PLAN_REASON_PATTERNS = [
+  "membership plan",
+  "unmatched plan",
+  "not found in active plans",
+  "no active membership plan",
+];
+
+function createFallbackRowId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "00000000-0000-4000-8000-" + Math.random().toString(16).slice(2, 14).padEnd(12, "0");
+}
+
+function getRawField(raw: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const val = raw[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+    if (typeof val === "number" && Number.isFinite(val)) return String(val);
+  }
+  return "";
+}
+
+function mapLegacyCsvRowToRaw(
+  headers: string[],
+  cells: string[]
+): Record<MigrationFieldKey, string> {
+  const raw: Record<MigrationFieldKey, string> = {
+    full_name: "",
+    phone: "",
+    email: "",
+    joining_date: "",
+    plan_name: "",
+    start_date: "",
+    expiry_date: "",
+    agreed_fee: "",
+    opening_paid_amount: "",
+    opening_due_amount: "",
+    notes: "",
+  };
+  headers.forEach((h, idx) => {
+    const field = resolveMigrationHeaderField(h);
+    if (!field) return;
+    if (!raw[field]) {
+      raw[field] = String(cells[idx] ?? "").trim();
+    }
+  });
+  return raw;
+}
+
+/**
+ * Synchronous CSV structural validation helper retained for CSV diagnostics & unit tests.
+ * Supports canonical 11-column headers and minimum required columns (Full Name + Phone).
+ */
+export function validateCsvStructure(
+  rawText: string
+):
+  | { valid: true; rows: ParsedMigrationRowInput[] }
+  | { valid: false; error: string } {
+  const cleanText = rawText.replace(/^\uFEFF/, "");
+  if (!cleanText.trim()) {
+    return { valid: false, error: "The uploaded CSV file is empty." };
+  }
+
+  const matrix = parseCsvMatrix(cleanText);
+  if (matrix.length === 0) {
+    return { valid: false, error: "The uploaded CSV file has no headers." };
+  }
+
+  const headers = matrix[0] || [];
+  const mappedHeaders = headers.map((h) => resolveMigrationHeaderField(h));
+  const hasNameColumn = mappedHeaders.includes("full_name");
+  const hasPhoneColumn = mappedHeaders.includes("phone");
+
+  if (!hasNameColumn || !hasPhoneColumn) {
+    return {
+      valid: false,
+      error:
+        "Invalid spreadsheet headers. Download the GymApra CSV/Excel template and include at least Full Name and Phone columns.",
+    };
+  }
+
+  const dataRows = matrix.slice(1);
+  if (dataRows.length === 0) {
+    return {
+      valid: false,
+      error: "No member records found below the CSV header row.",
+    };
+  }
+
+  if (dataRows.length > MAX_IMPORT_ROWS) {
+    return {
+      valid: false,
+      error: `File contains ${dataRows.length} rows. Maximum limit is ${MAX_IMPORT_ROWS} rows per batch.`,
+    };
+  }
+
+  const rows: ParsedMigrationRowInput[] = dataRows.map((cells, idx) => ({
+    rowId: createFallbackRowId(),
+    sourceRowNumber: idx + 2,
+    raw: mapLegacyCsvRowToRaw(headers, cells),
+  }));
+
+  return { valid: true, rows };
+}
+
+export type ImportValidationCategoryId =
+  | "ready"
+  | "existing"
+  | "unmatched_plan"
+  | "duplicate"
+  | "missing"
+  | "invalid";
+
+export interface CategorizedImportRow {
+  category: ImportValidationCategoryId;
+  row: PreviewImportRow;
+  displayName: string;
+  displayPhone: string;
+}
+
+export function categorizePreviewRows(
+  rows: PreviewImportRow[]
+): Record<ImportValidationCategoryId, CategorizedImportRow[]> {
+  const buckets: Record<ImportValidationCategoryId, CategorizedImportRow[]> = {
+    ready: [],
+    existing: [],
+    unmatched_plan: [],
+    duplicate: [],
+    missing: [],
+    invalid: [],
+  };
+
+  for (const row of rows) {
+    const rawMap = (row.raw || {}) as Record<string, unknown>;
+    const rawName = getRawField(rawMap, [
+      "full_name",
+      "Full Name",
+      "fullName",
+      "Name",
+      "name",
+    ]);
+    const rawPhone = getRawField(rawMap, [
+      "phone",
+      "Phone",
+      "Mobile",
+      "mobile",
+      "Contact",
+    ]);
+    const displayName = row.parsed?.fullName || rawName || "Name missing";
+    const displayPhone = row.parsed?.phone || rawPhone || "Phone missing";
+
+    if (row.status === "VALID") {
+      buckets.ready.push({ category: "ready", row, displayName, displayPhone });
+      continue;
+    }
+
+    if (row.status === "ALREADY_EXISTS") {
+      buckets.existing.push({
+        category: "existing",
+        row,
+        displayName,
+        displayPhone,
+      });
+      continue;
+    }
+
+    const reasonText = (row.reasons || []).join(" ").toLowerCase();
+    if (reasonText.includes("duplicate phone number within this import file")) {
+      buckets.duplicate.push({
+        category: "duplicate",
+        row,
+        displayName,
+        displayPhone,
+      });
+      continue;
+    }
+
+    if (UNMATCHED_PLAN_REASON_PATTERNS.some((pattern) => reasonText.includes(pattern))) {
+      buckets.unmatched_plan.push({
+        category: "unmatched_plan",
+        row,
+        displayName,
+        displayPhone,
+      });
+      continue;
+    }
+
+    const isMissingRequired =
+      !rawName ||
+      !rawPhone ||
+      reasonText.includes("phone number is required") ||
+      reasonText.includes("full name must be");
+
+    if (isMissingRequired) {
+      buckets.missing.push({
+        category: "missing",
+        row,
+        displayName,
+        displayPhone,
+      });
+    } else {
+      buckets.invalid.push({
+        category: "invalid",
+        row,
+        displayName,
+        displayPhone,
+      });
+    }
+  }
+
+  return buckets;
+}
+
+const VALIDATION_CATEGORY_META: Array<{
+  id: ImportValidationCategoryId;
+  label: string;
+  badgeClass: string;
+  icon: typeof CheckCircle2;
+}> = [
+  {
+    id: "ready",
+    label: "Ready to import",
+    badgeClass: "bg-success-bg text-success-foreground border border-success-border",
+    icon: CheckCircle2,
+  },
+  {
+    id: "existing",
+    label: "Already in GymApra",
+    badgeClass: "bg-info-bg text-info-foreground border border-info-border",
+    icon: Users,
+  },
+  {
+    id: "unmatched_plan",
+    label: "Unmatched plans",
+    badgeClass: "bg-warning-bg text-warning-foreground border border-warning-border",
+    icon: Tag,
+  },
+  {
+    id: "duplicate",
+    label: "Duplicates in file",
+    badgeClass: "bg-warning-bg text-warning-foreground border border-warning-border",
+    icon: Copy,
+  },
+  {
+    id: "missing",
+    label: "Missing required details",
+    badgeClass:
+      "bg-destructive-bg text-destructive-foreground border border-destructive-border",
+    icon: FileX2,
+  },
+  {
+    id: "invalid",
+    label: "Invalid dates or amounts",
+    badgeClass:
+      "bg-destructive-bg text-destructive-foreground border border-destructive-border",
+    icon: AlertTriangle,
+  },
+];
+
+function buildCanonicalMatrixRow(
+  raw: Record<MigrationFieldKey, string> | Record<string, unknown>
+): string[] {
+  const r = raw as Record<string, unknown>;
+  const pick = (keys: string[]) => {
+    for (const k of keys) {
+      const val = r[k];
+      if (val !== undefined && val !== null && String(val).trim() !== "") {
+        return String(val).trim();
+      }
+    }
+    return "";
+  };
+  return [
+    pick(["full_name", "Full Name", "fullName", "Name"]),
+    pick(["phone", "Phone", "Mobile", "Contact"]),
+    pick(["email", "Email"]),
+    pick(["joining_date", "Joining Date"]),
+    pick(["plan_name", "Membership Plan", "Plan"]),
+    pick(["start_date", "Start Date"]),
+    pick(["expiry_date", "Expiry Date", "End Date"]),
+    pick(["agreed_fee", "Amount to Pay", "Agreed Fee", "Plan Fee"]),
+    pick(["opening_paid_amount", "Previously Paid", "Amount Paid"]),
+    pick(["opening_due_amount", "Pending Dues", "Opening Due"]),
+    pick(["notes", "Notes", "Remarks"]),
+  ];
+}
+
+function formatPreviewMoney(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) {
+    return "Not recorded";
+  }
+  return `₹${val.toLocaleString("en-IN")}`;
+}
+
+type WizardStage = 1 | 2 | 3;
+
+export interface QuickMigrationPlanSummary {
+  id: string;
+  name: string;
+  branchId?: string | null;
+  price?: number | null;
+  durationDays?: number | null;
+  isActive?: boolean;
+}
 
 interface BulkImportModalProps {
   gymId: string;
   branchId: string;
   branches?: Array<{ id: string; name: string }>;
+  plans?: QuickMigrationPlanSummary[];
   triggerLabel?: string;
+  triggerAriaLabel?: string;
   triggerClassName?: string;
+  compactIconOnMobile?: boolean;
 }
 
 export function BulkImportModal({
   gymId,
   branchId: initialBranchId,
   branches = [],
-  triggerLabel = "Import CSV",
+  plans,
+  triggerLabel = "Bulk import",
+  triggerAriaLabel,
   triggerClassName,
+  compactIconOnMobile = false,
 }: BulkImportModalProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const executeInFlightRef = useRef(false);
+  const hasImportedInSessionRef = useRef(false);
+
+  const isMultiBranch = branches.length > 1;
+  const resolveInitialBranch = useCallback(() => {
+    if (!isMultiBranch) {
+      return initialBranchId || branches[0]?.id || "";
+    }
+    return branches.some((b) => b.id === initialBranchId) ? initialBranchId : "";
+  }, [isMultiBranch, initialBranchId, branches]);
+
   const [isOpen, setIsOpen] = useState(false);
-  const [selectedBranchId, setSelectedBranchId] = useState(
-    initialBranchId || branches[0]?.id || ""
-  );
+  const [stage, setStage] = useState<WizardStage>(1);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(resolveInitialBranch);
 
   const [file, setFile] = useState<File | null>(null);
+  const [detectedFileType, setDetectedFileType] = useState<"csv" | "xlsx" | null>(null);
+  const [parsedRows, setParsedRows] = useState<ParsedMigrationRowInput[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [serverRequiresPlanCreation, setServerRequiresPlanCreation] = useState(false);
 
-  const [previewResult, setPreviewResult] = useState<BulkImportPreviewResult | null>(
-    null
+  const [previewResult, setPreviewResult] =
+    useState<BulkImportPreviewResult | null>(null);
+  const [submittedPayloads, setSubmittedPayloads] = useState<BulkImportRowPayload[]>([]);
+  const [executionResult, setExecutionResult] =
+    useState<BulkImportExecutionResult | null>(null);
+
+  const [promptCopied, setPromptCopied] = useState(false);
+  const [showPromptBox, setShowPromptBox] = useState(false);
+
+  const effectiveBranchId = useMemo(() => {
+    if (!isMultiBranch) {
+      return selectedBranchId || branches[0]?.id || initialBranchId;
+    }
+    return branches.some((b) => b.id === selectedBranchId) ? selectedBranchId : "";
+  }, [isMultiBranch, selectedBranchId, branches, initialBranchId]);
+
+  const selectedBranchName = useMemo(() => {
+    const match = branches.find((b) => b.id === effectiveBranchId);
+    return match?.name || "Selected branch";
+  }, [branches, effectiveBranchId]);
+
+  // Active membership plan prerequisite check
+  const activePlansOverall = useMemo(() => {
+    if (plans === undefined) return null;
+    return plans.filter((p) => p.isActive !== false);
+  }, [plans]);
+
+  const activePlansForBranch = useMemo(() => {
+    if (activePlansOverall === null) return null;
+    if (!effectiveBranchId) return activePlansOverall;
+    return activePlansOverall.filter(
+      (p) => !p.branchId || p.branchId === effectiveBranchId
+    );
+  }, [activePlansOverall, effectiveBranchId]);
+
+  const hasZeroPlansAnywhere =
+    activePlansOverall !== null && activePlansOverall.length === 0;
+  const hasZeroPlansInSelectedBranch =
+    activePlansForBranch !== null &&
+    effectiveBranchId !== "" &&
+    activePlansForBranch.length === 0;
+  const isBlockedByMissingPlans =
+    hasZeroPlansAnywhere || hasZeroPlansInSelectedBranch || serverRequiresPlanCreation;
+
+  const categorized = useMemo(
+    () => categorizePreviewRows(previewResult?.rows || []),
+    [previewResult]
   );
-  const [filterTab, setFilterTab] = useState<"all" | "valid" | "exists" | "invalid">("all");
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const excludedCategorizedRows = useMemo(
+    () => [
+      ...categorized.existing,
+      ...categorized.unmatched_plan,
+      ...categorized.duplicate,
+      ...categorized.missing,
+      ...categorized.invalid,
+    ],
+    [categorized]
+  );
 
-  const csvTemplateData =
-    "Full Name,Phone,Email,Notes\n" +
-    "Rahul Sharma,9876543210,rahul@example.com,Morning Batch\n" +
-    "Priya Patel,+91 98765 43211,priya@example.com,Personal Training\n" +
-    "Amit Verma,09876543212,,Evening Regular";
-  const csvDataUri = `data:text/csv;charset=utf-8,${encodeURIComponent(csvTemplateData)}`;
-
-  function handleReset() {
+  const resetWizardState = useCallback(() => {
+    executeInFlightRef.current = false;
+    setStage(1);
+    setSelectedBranchId(resolveInitialBranch());
     setFile(null);
+    setDetectedFileType(null);
+    setParsedRows([]);
     setPreviewResult(null);
+    setSubmittedPayloads([]);
+    setExecutionResult(null);
     setError(null);
-    setSuccessMessage(null);
-    setFilterTab("all");
+    setServerRequiresPlanCreation(false);
+    setIsPreviewing(false);
+    setIsImporting(false);
+    setPromptCopied(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
-  }
+  }, [resolveInitialBranch]);
 
-  function handleClose() {
-    const shouldRefresh = Boolean(successMessage);
+  const handleOpen = () => {
+    hasImportedInSessionRef.current = false;
+    resetWizardState();
+    setIsOpen(true);
+  };
+
+  const handleClose = useCallback(() => {
+    if (isPreviewing || isImporting) return;
+    const hadConfirmedImports = Boolean(
+      hasImportedInSessionRef.current ||
+        (executionResult && executionResult.importedCount > 0)
+    );
+    hasImportedInSessionRef.current = false;
     setIsOpen(false);
-    handleReset();
-    if (shouldRefresh) {
-      setTimeout(() => {
-        startTransition(() => {
-          router.refresh();
-        });
-      }, 200);
+    resetWizardState();
+    if (hadConfirmedImports) {
+      startTransition(() => {
+        router.refresh();
+      });
     }
-  }
+  }, [isPreviewing, isImporting, executionResult, resetWizardState, router]);
 
-  async function handleFileProcess(selectedFile: File) {
+  const handleClearFile = () => {
+    setFile(null);
+    setDetectedFileType(null);
+    setParsedRows([]);
+    setPreviewResult(null);
     setError(null);
-    setSuccessMessage(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
 
-    if (!selectedFile.name.toLowerCase().endsWith(".csv")) {
-      setError("Please upload a standard CSV (.csv) file.");
+  const handleSelectFile = async (selectedFile: File) => {
+    setError(null);
+    setPreviewResult(null);
+    setServerRequiresPlanCreation(false);
+
+    const lowerName = selectedFile.name.toLowerCase();
+    if (!lowerName.endsWith(".csv") && !lowerName.endsWith(".xlsx")) {
+      setFile(selectedFile);
+      setDetectedFileType(null);
+      setParsedRows([]);
+      setError(
+        "Only CSV (.csv) and Excel (.xlsx) files are supported. Download the GymApra template or contact our team for migration help."
+      );
       return;
     }
 
-    setFile(selectedFile);
+    if (selectedFile.size > MAX_IMPORT_FILE_BYTES) {
+      setFile(selectedFile);
+      setDetectedFileType(null);
+      setParsedRows([]);
+      setError(
+        "File exceeds the 2 MB upload limit. Split the file into batches of up to 500 rows."
+      );
+      return;
+    }
+
+    try {
+      const bytes =
+        typeof selectedFile.arrayBuffer === "function"
+          ? new Uint8Array(await selectedFile.arrayBuffer())
+          : new TextEncoder().encode(await selectedFile.text());
+
+      const parsed = await parseMigrationSpreadsheet({
+        fileName: selectedFile.name,
+        bytes,
+      });
+      setFile(selectedFile);
+
+      if (!parsed.valid) {
+        setDetectedFileType(null);
+        setParsedRows([]);
+        setError(parsed.error);
+        return;
+      }
+
+      setDetectedFileType(parsed.fileType);
+      setParsedRows(parsed.rows);
+    } catch (err: unknown) {
+      setDetectedFileType(null);
+      setParsedRows([]);
+      setError(
+        err instanceof Error ? err.message : "Failed to read spreadsheet file."
+      );
+    }
+  };
+
+  const handleReviewRecords = async () => {
+    if (isBlockedByMissingPlans) {
+      setError(
+        "Create at least one active membership plan in the destination branch before migrating members."
+      );
+      return;
+    }
+    if (!effectiveBranchId) {
+      setError("Select a destination branch before reviewing records.");
+      return;
+    }
+    if (parsedRows.length === 0) {
+      setError("Upload a valid CSV or Excel (.xlsx) file with member records first.");
+      return;
+    }
+
+    setError(null);
     setIsPreviewing(true);
 
     try {
-      const text = await selectedFile.text();
-      const rawRows = parseCsv(text);
-
-      if (rawRows.length === 0) {
-        setError("The uploaded CSV has no data rows. Please use our template format.");
-        setIsPreviewing(false);
-        return;
-      }
-
-      if (rawRows.length > 500) {
-        setError(`File contains ${rawRows.length} rows. Maximum batch limit is 500 rows.`);
-        setIsPreviewing(false);
-        return;
-      }
-
       const res = await previewBulkImportMembersAction(
         gymId,
-        selectedBranchId,
-        rawRows
+        effectiveBranchId,
+        parsedRows
       );
 
-      if (!res.success) {
-        setError(res.error || "Failed to analyze CSV rows");
-      } else {
-        setPreviewResult(res);
+      if (res.requiresPlanCreation) {
+        setServerRequiresPlanCreation(true);
       }
+
+      if (!res.success) {
+        setError(res.error || "Failed to validate member records.");
+        return;
+      }
+
+      setPreviewResult(res);
+      setStage(2);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to read CSV file");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Network error while validating records. Please retry."
+      );
     } finally {
       setIsPreviewing(false);
     }
-  }
+  };
 
-  function handleFileInputChange(e: React.ChangeEvent<HTMLInputElement>) {
-    if (e.target.files && e.target.files[0]) {
-      handleFileProcess(e.target.files[0]);
+  const runImportPayloads = async (payloads: BulkImportRowPayload[]) => {
+    if (executeInFlightRef.current || isImporting || !effectiveBranchId) {
+      return;
     }
-  }
-
-  function handleDrop(e: React.DragEvent) {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileProcess(e.dataTransfer.files[0]);
-    }
-  }
-
-  async function handleExecuteImport() {
-    if (!previewResult) return;
-
-    const validRows = previewResult.rows
-      .filter((r) => r.status === "VALID")
-      .map((r) => ({
-        fullName: r.parsed.fullName,
-        phone: r.parsed.phone,
-        email: r.parsed.email,
-        notes: r.parsed.notes,
-      }));
-
-    if (validRows.length === 0) {
-      setError("No valid members available to import.");
+    if (payloads.length === 0) {
+      setError("No valid records available to import.");
       return;
     }
 
+    executeInFlightRef.current = true;
+    setSubmittedPayloads(payloads);
     setIsImporting(true);
     setError(null);
 
-    let res;
     try {
-      res = await bulkImportMembersAction(gymId, selectedBranchId, validRows);
+      const res = await bulkImportMembersAction(
+        gymId,
+        effectiveBranchId,
+        payloads
+      );
+
+      if (!res.success && res.importedCount === 0 && res.alreadyImportedCount === 0) {
+        setError(res.error || "Bulk import could not complete.");
+        return;
+      }
+
+      if (res.importedCount > 0 || res.alreadyImportedCount > 0) {
+        hasImportedInSessionRef.current = true;
+      }
+      setExecutionResult(res);
+      setStage(3);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to execute import");
+      setError(
+        err instanceof Error
+          ? `${err.message}. Check Members or click Retry safely—previously saved rows are idempotent.`
+          : "Connection interrupted during import. Check Members or retry safely—previously saved rows will not duplicate."
+      );
+    } finally {
+      executeInFlightRef.current = false;
       setIsImporting(false);
-      return;
     }
+  };
 
-    if (!res || !res.success) {
-      setError(res?.error || "Bulk import failed");
-      setIsImporting(false);
-      return;
-    }
+  const handleExecuteImport = async () => {
+    if (!previewResult) return;
+    const validPayloads: BulkImportRowPayload[] = previewResult.rows
+      .filter((r) => r.status === "VALID")
+      .map((r) => ({
+        rowId: r.rowId,
+        rowIndex: r.rowIndex,
+        sourceRowNumber: r.sourceRowNumber,
+        raw: r.raw,
+        full_name: r.parsed.fullName,
+        phone: r.parsed.phone,
+        email: r.parsed.email,
+        notes: r.parsed.notes,
+        joining_date: r.parsed.joiningDate,
+        plan_id: r.parsed.planId,
+        start_date: r.parsed.startDate,
+        end_date: r.parsed.endDate,
+        agreed_fee: r.parsed.agreedFee,
+        opening_paid_amount: r.parsed.openingPaidAmount,
+        opening_due_amount: r.parsed.openingDueAmount,
+      }));
 
-    setIsImporting(false);
-    setSuccessMessage(
-      `Successfully imported ${res.importedCount} member(s)!` +
-        (res.skippedCount > 0 ? ` (${res.skippedCount} duplicates skipped)` : "")
+    await runImportPayloads(validPayloads);
+  };
+
+  const handleRetryFailedRows = async () => {
+    if (!executionResult || executionResult.failedRows.length === 0) return;
+    const failedRowIdSet = new Set(executionResult.failedRows.map((f) => f.rowId));
+    const retryPayloads = submittedPayloads.filter((p) =>
+      failedRowIdSet.has(p.rowId)
     );
-    setPreviewResult(null);
-    setFile(null);
-  }
+    if (retryPayloads.length === 0) {
+      setError("Original failed row payloads are unavailable. Download and re-upload the failed rows spreadsheet.");
+      return;
+    }
+    await runImportPayloads(retryPayloads);
+  };
 
-  const displayedRows = (previewResult?.rows || []).filter((r) => {
-    if (filterTab === "valid") return r.status === "VALID";
-    if (filterTab === "exists") return r.status === "ALREADY_EXISTS";
-    if (filterTab === "invalid") return r.status === "INVALID";
-    return true;
-  });
+  const handleDownloadTemplate = (
+    format: "csv" | "xlsx",
+    withExampleRows: boolean
+  ) => {
+    const rows = withExampleRows ? EXAMPLE_MIGRATION_ROWS : [];
+    const filenameBase = withExampleRows
+      ? "gymapra-member-migration-example"
+      : "gymapra-member-migration-template";
+    triggerMigrationDownload({
+      format,
+      filenameBase,
+      headers: [...CANONICAL_MIGRATION_HEADERS],
+      rows,
+      sheetName: "Members",
+    });
+  };
+
+  const handleDownloadExcludedReuploadable = (format: "csv" | "xlsx") => {
+    if (excludedCategorizedRows.length === 0) return;
+    const rows = excludedCategorizedRows.map((item) =>
+      buildCanonicalMatrixRow(item.row.raw)
+    );
+    triggerMigrationDownload({
+      format,
+      filenameBase: "gymapra-excluded-records-for-correction",
+      headers: [...CANONICAL_MIGRATION_HEADERS],
+      rows,
+      sheetName: "Fix and Reupload",
+    });
+  };
+
+  const handleDownloadFailedRowsReuploadable = (format: "csv" | "xlsx") => {
+    if (!executionResult || executionResult.failedRows.length === 0) return;
+    const rows = executionResult.failedRows.map((item) =>
+      buildCanonicalMatrixRow(item.raw)
+    );
+    triggerMigrationDownload({
+      format,
+      filenameBase: "gymapra-failed-rows-for-retry",
+      headers: [...CANONICAL_MIGRATION_HEADERS],
+      rows,
+      sheetName: "Fix and Retry",
+    });
+  };
+
+  const handleDownloadImportReport = () => {
+    if (!executionResult) return;
+    const headers = [
+      "Section",
+      "Source Row",
+      "Name / Metric",
+      "Phone / Count",
+      "Status / Reason",
+    ];
+    const rows: Array<Array<string | number>> = [
+      ["Summary", "", "Target branch", selectedBranchName, "Confirmed by server"],
+      ["Summary", "", "Imported members", executionResult.importedCount, "Saved to GymApra"],
+      [
+        "Summary",
+        "",
+        "Already imported (safe retry)",
+        executionResult.alreadyImportedCount,
+        "Matched migration row ID",
+      ],
+      [
+        "Summary",
+        "",
+        "Skipped records",
+        excludedCategorizedRows.length + executionResult.skippedCount,
+        "Excluded at review or skipped as duplicate",
+      ],
+      [
+        "Summary",
+        "",
+        "Failed records",
+        executionResult.failedCount,
+        executionResult.error ||
+          (executionResult.failedCount > 0 ? "Failed during write" : "None"),
+      ],
+      [
+        "Summary",
+        "",
+        "Measured import time (ms)",
+        executionResult.durationMs,
+        executionResult.payloadBytes
+          ? `Payload ${Math.round(executionResult.payloadBytes / 1024)} KB`
+          : "RPC call",
+      ],
+    ];
+
+    const metaById = new Map(VALIDATION_CATEGORY_META.map((m) => [m.id, m.label]));
+    for (const item of excludedCategorizedRows) {
+      rows.push([
+        "Excluded before import",
+        item.row.sourceRowNumber || item.row.rowIndex,
+        item.displayName,
+        item.displayPhone,
+        `${metaById.get(item.category) || item.category}: ${item.row.reasons.join("; ")}`,
+      ]);
+    }
+    for (const item of executionResult.failedRows) {
+      rows.push([
+        "Failed during import",
+        item.sourceRowNumber || item.rowIndex,
+        item.raw.full_name || "Member",
+        item.phone,
+        item.reason,
+      ]);
+    }
+
+    triggerMigrationDownload({
+      format: "csv",
+      filenameBase: "gymapra-import-summary-report",
+      headers,
+      rows,
+    });
+  };
+
+  const handleCopyAiPrompt = async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(AI_CONVERSION_PROMPT);
+        setPromptCopied(true);
+        setTimeout(() => setPromptCopied(false), 2500);
+        return;
+      }
+    } catch {
+      // Fallback to read-only textarea cleanly
+    }
+    setShowPromptBox(true);
+  };
+
+  const stepLabels: Array<{ num: WizardStage; label: string }> = [
+    { num: 1, label: "Upload" },
+    { num: 2, label: "Review" },
+    { num: 3, label: "Results" },
+  ];
+
+  const dialogSubtitle =
+    stage === 1
+      ? "Quick member migration · Step 1 of 3"
+      : stage === 2
+        ? "Review records · Step 2 of 3"
+        : "Import summary · Step 3 of 3";
+
+  const footer =
+    stage === 1 ? (
+      <div className="flex items-center justify-between gap-2 w-full">
+        <button
+          type="button"
+          onClick={handleClose}
+          disabled={isPreviewing}
+          className="min-h-[44px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={handleReviewRecords}
+          disabled={
+            isBlockedByMissingPlans ||
+            parsedRows.length === 0 ||
+            !effectiveBranchId ||
+            isPreviewing
+          }
+          className="min-h-[44px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isPreviewing ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              <span>Validating…</span>
+            </>
+          ) : (
+            <>
+              <span>Review records</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </>
+          )}
+        </button>
+      </div>
+    ) : stage === 2 ? (
+      <div className="flex items-center justify-between gap-2 w-full">
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setStage(1);
+          }}
+          disabled={isImporting}
+          className="min-h-[44px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Back</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleExecuteImport}
+          disabled={
+            isBlockedByMissingPlans ||
+            !previewResult ||
+            previewResult.summary.validCount === 0 ||
+            isImporting
+          }
+          className="min-h-[44px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isImporting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              <span>Importing…</span>
+            </>
+          ) : (
+            <span>
+              Import {previewResult?.summary.validCount ?? 0}{" "}
+              {previewResult?.summary.validCount === 1 ? "member" : "members"}
+            </span>
+          )}
+        </button>
+      </div>
+    ) : (
+      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+        <button
+          type="button"
+          onClick={() => {
+            setIsOpen(false);
+            resetWizardState();
+            router.push(`/app/${gymId}/dashboard`);
+            startTransition(() => {
+              router.refresh();
+            });
+          }}
+          className="min-h-[44px] px-3.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+        >
+          Return to Dashboard
+        </button>
+        <div className="flex items-center gap-2 ml-auto">
+          <button
+            type="button"
+            onClick={resetWizardState}
+            className="min-h-[44px] px-3.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Import another file
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              resetWizardState();
+              router.push(`/app/${gymId}/members`);
+              startTransition(() => {
+                router.refresh();
+              });
+            }}
+            className="min-h-[44px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <span>View members</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    );
 
   return (
     <>
       <button
-        onClick={() => setIsOpen(true)}
+        type="button"
+        onClick={handleOpen}
+        aria-label={triggerAriaLabel || triggerLabel}
+        title={triggerAriaLabel || triggerLabel}
         className={
           triggerClassName ||
-          "flex items-center justify-center gap-2 h-10 sm:h-11 px-4 py-2 bg-card hover:bg-muted/80 text-foreground border border-border rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer w-full sm:w-auto"
+          "inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg bg-card hover:bg-hover text-foreground border border-border-strong text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
         }
       >
-        <Upload className="w-4 h-4 text-primary" />
-        <span>{triggerLabel}</span>
+        <Upload
+          className={
+            compactIconOnMobile
+              ? "w-5 h-5 md:w-4 md:h-4 shrink-0"
+              : "w-4 h-4 shrink-0"
+          }
+          aria-hidden="true"
+        />
+        <span className={compactIconOnMobile ? "hidden md:inline" : undefined}>
+          {triggerLabel}
+        </span>
       </button>
 
-      {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-card text-card-foreground rounded-3xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] flex flex-col">
-            {/* Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-border shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 text-primary rounded-2xl shadow-2xs">
-                  <FileSpreadsheet className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-foreground">
-                    Bulk Import Members
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Upload a CSV file to add multiple members at once
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={handleClose}
-                className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <ResponsiveMemberDialog
+        isOpen={isOpen}
+        onRequestClose={handleClose}
+        preventClose={isPreviewing || isImporting}
+        title="Quick member migration"
+        subtitle={dialogSubtitle}
+        icon={<FileSpreadsheet className="w-4 h-4" aria-hidden="true" />}
+        maxWidthClass="md:max-w-[780px]"
+        footer={footer}
+      >
+        <div className="space-y-4">
+          {/* Compact 3-stage step indicator */}
+          <ol aria-label="Import steps" className="grid grid-cols-3 gap-2 text-xs">
+            {stepLabels.map((item) => {
+              const isCurrent = stage === item.num;
+              const isDone = stage > item.num;
+              return (
+                <li
+                  key={item.num}
+                  aria-current={isCurrent ? "step" : undefined}
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 font-semibold ${
+                    isCurrent
+                      ? "bg-card-elevated border-primary text-foreground"
+                      : isDone
+                        ? "bg-success-bg border-success-border text-success-foreground"
+                        : "bg-surface-inset border-border text-muted-foreground"
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                      isCurrent
+                        ? "bg-primary text-primary-foreground"
+                        : isDone
+                          ? "bg-success text-primary-foreground"
+                          : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {isDone ? (
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      item.num
+                    )}
+                  </span>
+                  <span className="truncate">{item.label}</span>
+                </li>
+              );
+            })}
+          </ol>
 
-            {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto py-4 space-y-4">
-              {/* Branch Selector if multiple branches exist */}
-              {branches.length > 1 && (
-                <div className="p-3 bg-muted/40 rounded-2xl border border-border/60 flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 font-bold text-foreground">
-                    <Building2 className="w-4 h-4 text-primary" />
-                    <span>Assign Target Branch:</span>
+          {/* Error banner */}
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs font-medium text-destructive-foreground flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Processing Overlay State during server write */}
+          {isImporting && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-border bg-card-elevated p-6 sm:p-8 flex flex-col items-center justify-center text-center gap-3"
+            >
+              <Loader2 className="w-7 h-7 animate-spin text-primary" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-foreground">
+                  Importing {submittedPayloads.length} verified{" "}
+                  {submittedPayloads.length === 1 ? "member" : "members"}…
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Saving member profiles and opening balances to {selectedBranchName}. Keep this window open until confirmation returns.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* ================= STAGE 1: UPLOAD ================= */}
+          {!isImporting && stage === 1 && (
+            <div className="space-y-3.5">
+              {/* A. Multi-branch explicit target selection */}
+              {isMultiBranch && (
+                <div className="rounded-lg border border-border bg-card-elevated p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Building2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="bulk-import-branch"
+                        className="text-xs font-semibold text-foreground block"
+                      >
+                        Destination branch *
+                      </label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Explicitly select one authorized branch for this batch.
+                      </p>
+                    </div>
                   </div>
                   <select
-                    value={selectedBranchId}
-                    onChange={(e) => setSelectedBranchId(e.target.value)}
-                    disabled={isPreviewing || isImporting}
-                    className="h-9 px-3 bg-card border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/40"
+                    id="bulk-import-branch"
+                    aria-label="Destination branch"
+                    value={effectiveBranchId}
+                    onChange={(e) => {
+                      setSelectedBranchId(e.target.value);
+                      setPreviewResult(null);
+                      setServerRequiresPlanCreation(false);
+                      setError(null);
+                    }}
+                    disabled={isPreviewing}
+                    className="rounded-lg border border-border-strong bg-input-bg px-3 py-2 text-xs sm:text-sm font-semibold text-foreground min-h-[40px] sm:min-w-[200px]"
                   >
+                    <option value="">Select destination branch…</option>
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -266,266 +1124,666 @@ export function BulkImportModal({
                 </div>
               )}
 
-              {/* Status / Error Banner */}
-              {error && (
-                <div className="p-3.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 rounded-2xl text-xs font-semibold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {successMessage && (
-                <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 rounded-2xl text-xs font-bold flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-5 h-5 shrink-0" />
-                    <span>{successMessage}</span>
-                  </div>
-                  <button
-                    onClick={handleClose}
-                    className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-colors cursor-pointer"
-                  >
-                    Done
-                  </button>
-                </div>
-              )}
-
-              {/* Upload Dropzone (if no preview loaded) */}
-              {!previewResult && !successMessage && (
-                <div className="space-y-4">
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={() => setIsDragging(false)}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`p-8 border-2 border-dashed rounded-3xl text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3 ${
-                      isDragging
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:border-primary/50 hover:bg-muted/20 bg-muted/10"
-                    }`}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".csv"
-                      onChange={handleFileInputChange}
-                      className="hidden"
+              {/* Plan Prerequisite Blocker */}
+              {isBlockedByMissingPlans && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-warning-border bg-warning-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertTriangle
+                      className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5"
+                      aria-hidden="true"
                     />
-                    <div className="h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shadow-xs">
-                      {isPreviewing ? (
-                        <Loader2 className="w-6 h-6 animate-spin" />
-                      ) : (
-                        <Upload className="w-6 h-6" />
-                      )}
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-foreground">
-                        {isPreviewing ? "Analyzing CSV format..." : "Drop CSV file here or click to browse"}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Supports standard Indian phone numbers (+91, 0, spaced, or 10-digit)
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="text-sm font-bold text-warning-foreground">
+                        Create a membership plan first
+                      </h3>
+                      <p className="text-xs text-warning-foreground/90 leading-relaxed">
+                        {hasZeroPlansAnywhere
+                          ? "Active membership plans must exist in GymApra before running Quick Migration so imported member plans match your catalog and lifecycle rules apply cleanly."
+                          : `No active membership plans exist for ${selectedBranchName}. Create a plan in this branch or pick another branch above before migrating.`}
                       </p>
                     </div>
                   </div>
-
-                  {/* Template download prompt */}
-                  <div className="p-3.5 bg-muted/40 rounded-2xl border border-border flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                      <FileSpreadsheet className="w-4 h-4 text-primary shrink-0" />
-                      <span>Need the official template?</span>
-                    </div>
-                    <a
-                      href={csvDataUri}
-                      download="gymapra_member_import_template.csv"
-                      className="inline-flex items-center gap-1.5 font-bold text-primary hover:underline"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download .CSV</span>
-                    </a>
-                  </div>
+                  <Link
+                    href={`/app/${gymId}/memberships?tab=plans`}
+                    onClick={() => setIsOpen(false)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+                  >
+                    <span>Create membership plan first</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Link>
                 </div>
               )}
 
-              {/* Preview Analysis Results Table */}
-              {previewResult && (
-                <div className="space-y-3">
-                  {/* Summary Metric Chips */}
-                  <div className="grid grid-cols-4 gap-2 text-center text-xs">
-                    <div className="p-2.5 bg-muted/40 rounded-xl border border-border">
-                      <div className="text-[10px] uppercase font-bold text-muted-foreground">Total Rows</div>
-                      <div className="text-base font-black text-foreground mt-0.5">
-                        {previewResult.summary.totalRows}
-                      </div>
-                    </div>
-                    <div className="p-2.5 bg-emerald-500/10 rounded-xl border border-emerald-500/20">
-                      <div className="text-[10px] uppercase font-bold text-emerald-600">Valid to Import</div>
-                      <div className="text-base font-black text-emerald-600 mt-0.5">
-                        {previewResult.summary.validCount}
-                      </div>
-                    </div>
-                    <div className="p-2.5 bg-amber-500/10 rounded-xl border border-amber-500/20">
-                      <div className="text-[10px] uppercase font-bold text-amber-600">Already in Gym</div>
-                      <div className="text-base font-black text-amber-600 mt-0.5">
-                        {previewResult.summary.alreadyExistsCount}
-                      </div>
-                    </div>
-                    <div className="p-2.5 bg-rose-500/10 rounded-xl border border-rose-500/20">
-                      <div className="text-[10px] uppercase font-bold text-rose-600">Invalid / Error</div>
-                      <div className="text-base font-black text-rose-600 mt-0.5">
-                        {previewResult.summary.invalidCount}
-                      </div>
-                    </div>
+              {/* B. Download GymApra CSV & XLSX templates */}
+              <div className="rounded-lg border border-border bg-card-elevated p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <FileSpreadsheet
+                    className="w-4 h-4 text-success-foreground shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <h3 className="text-xs sm:text-sm font-semibold text-foreground">
+                      Download GymApra migration templates
+                    </h3>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Supports CSV (.csv) and Excel (.xlsx) up to {MAX_IMPORT_ROWS} rows. Columns:{" "}
+                      <span className="font-medium text-foreground">
+                        Full Name, Phone, Email, Joining Date, Membership Plan, Start Date, Expiry Date, Amount to Pay, Previously Paid, Pending Dues, Notes
+                      </span>. Leave unknown money amounts blank—never put 0 when unknown.
+                    </p>
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadTemplate("xlsx", false)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Blank Excel (.xlsx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadTemplate("csv", false)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Blank CSV (.csv)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadTemplate("xlsx", true)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Example Excel (.xlsx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadTemplate("csv", true)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Example CSV (.csv)</span>
+                  </button>
+                </div>
+              </div>
 
-                  {/* Filter Sub-Tabs */}
-                  <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
-                    <div className="flex items-center gap-1 text-xs">
-                      <button
-                        onClick={() => setFilterTab("all")}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                          filterTab === "all"
-                            ? "bg-foreground text-background shadow-2xs"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        All ({previewResult.rows.length})
-                      </button>
-                      <button
-                        onClick={() => setFilterTab("valid")}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                          filterTab === "valid"
-                            ? "bg-emerald-600 text-white shadow-2xs"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        Valid ({previewResult.summary.validCount})
-                      </button>
-                      <button
-                        onClick={() => setFilterTab("exists")}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                          filterTab === "exists"
-                            ? "bg-amber-600 text-white shadow-2xs"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        Exists ({previewResult.summary.alreadyExistsCount})
-                      </button>
-                      <button
-                        onClick={() => setFilterTab("invalid")}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                          filterTab === "invalid"
-                            ? "bg-rose-600 text-white shadow-2xs"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        Invalid ({previewResult.summary.invalidCount})
-                      </button>
-                    </div>
+              {/* C. File Upload Dropzone */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!isBlockedByMissingPlans) setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (!isBlockedByMissingPlans && e.dataTransfer.files?.[0]) {
+                    handleSelectFile(e.dataTransfer.files[0]);
+                  }
+                }}
+                className={`rounded-xl border-2 border-dashed p-5 sm:p-6 text-center transition-colors flex flex-col items-center justify-center gap-2.5 ${
+                  isBlockedByMissingPlans
+                    ? "border-border bg-surface-inset opacity-60"
+                    : isDragging
+                      ? "border-primary bg-accent-subtle"
+                      : "border-border-strong bg-card-elevated"
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  aria-label="Upload CSV or Excel member file"
+                  disabled={isBlockedByMissingPlans}
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) {
+                      handleSelectFile(e.target.files[0]);
+                    }
+                  }}
+                  className="hidden"
+                />
+                <span className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border inline-flex items-center justify-center">
+                  <Upload className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-foreground">
+                    Upload member CSV or Excel file
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Drag and drop a .csv or .xlsx file · Max {MAX_IMPORT_ROWS} rows · 2 MB limit
+                  </p>
+                </div>
 
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isBlockedByMissingPlans}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-[40px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{file ? "Replace file" : "Choose CSV / Excel file"}</span>
+                  </button>
+                  {file && (
                     <button
-                      onClick={handleReset}
-                      className="text-xs font-bold text-muted-foreground hover:text-foreground underline cursor-pointer"
+                      type="button"
+                      onClick={handleClearFile}
+                      className="min-h-[40px] px-3 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      Upload Different File
+                      Clear
                     </button>
-                  </div>
+                  )}
+                </div>
 
-                  {/* Preview Rows List */}
-                  <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
-                    {displayedRows.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-muted-foreground">
-                        No rows in this filter.
-                      </div>
-                    ) : (
-                      displayedRows.map((r) => (
-                        <div
-                          key={r.rowIndex}
-                          className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
-                            r.status === "VALID"
-                              ? "bg-emerald-500/5 border-emerald-500/20"
-                              : r.status === "ALREADY_EXISTS"
-                              ? "bg-amber-500/5 border-amber-500/20"
-                              : "bg-rose-500/5 border-rose-500/20"
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[10px] text-muted-foreground">
-                                #{r.rowIndex}
-                              </span>
-                              <span className="font-bold text-foreground truncate">
-                                {r.parsed.fullName || "—"}
-                              </span>
-                              <span className="font-mono text-xs text-foreground">
-                                {r.parsed.phone || "No phone"}
-                              </span>
-                            </div>
-                            {r.reasons.length > 0 && (
-                              <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                                {r.reasons.join(" • ")}
-                              </div>
-                            )}
-                          </div>
-
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                              r.status === "VALID"
-                                ? "bg-emerald-500/15 text-emerald-600 border border-emerald-500/30"
-                                : r.status === "ALREADY_EXISTS"
-                                ? "bg-amber-500/15 text-amber-600 border border-amber-500/30"
-                                : "bg-rose-500/15 text-rose-600 border border-rose-500/30"
-                            }`}
-                          >
-                            {r.status === "VALID"
-                              ? "Ready"
-                              : r.status === "ALREADY_EXISTS"
-                              ? "Duplicate"
-                              : "Error"}
-                          </span>
-                        </div>
-                      ))
+                {file && (
+                  <div className="text-xs pt-1 max-w-full">
+                    <p className="font-semibold text-foreground break-all">
+                      {file.name}
+                    </p>
+                    {parsedRows.length > 0 && (
+                      <p className="text-success-foreground font-medium tabular-nums">
+                        {parsedRows.length} member{" "}
+                        {parsedRows.length === 1 ? "record" : "records"} parsed
+                        {detectedFileType ? ` (${detectedFileType.toUpperCase()})` : ""}
+                      </p>
                     )}
                   </div>
+                )}
+              </div>
+
+              {/* D. External AI Conversion Assistance */}
+              <div className="rounded-lg border border-border bg-card-elevated p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <Sparkles className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <h3 className="text-xs sm:text-sm font-semibold text-foreground">
+                      Preparing records from paper registers or another format?
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Use the GymApra template with help from our team or an authorized spreadsheet conversion prompt. Always review dates, active plan names, and blank balances before importing.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyAiPrompt}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {promptCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-success-foreground" aria-hidden="true" />
+                        <span>Prompt copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy AI conversion prompt</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPromptBox((prev) => !prev)}
+                    className="text-xs font-semibold text-accent hover:underline cursor-pointer"
+                  >
+                    {showPromptBox ? "Hide prompt" : "View prompt"}
+                  </button>
+                </div>
+
+                {showPromptBox && (
+                  <textarea
+                    readOnly
+                    aria-label="AI conversion prompt"
+                    rows={7}
+                    value={AI_CONVERSION_PROMPT}
+                    className="w-full rounded-lg border border-border-strong bg-input-bg p-2.5 text-xs text-foreground leading-relaxed"
+                  />
+                )}
+
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Data handling notice: GymApra never sends member data to third-party AI tools automatically. Mask sensitive fields if converting offline and verify every row in Step 2 before saving.
+                </p>
+              </div>
+
+              {/* E. GymApra Assisted Onboarding Support */}
+              <div className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <h3 className="text-xs sm:text-sm font-semibold text-foreground">
+                    Let us help you migrate
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Share your existing Excel sheet or register photos securely via WhatsApp—our team can help prepare your GymApra migration file cleanly.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={COMPANY_CONTACT.callUrl}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-foreground border border-border-strong hover:bg-hover transition-colors"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Call {COMPANY_CONTACT.phone}</span>
+                  </a>
+                  <a
+                    href={COMPANY_CONTACT.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-foreground border border-success-border hover:opacity-90 transition-opacity"
+                  >
+                    <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>WhatsApp</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= STAGE 2: REVIEW RECORDS ================= */}
+          {!isImporting && stage === 2 && previewResult && (
+            <div className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-foreground truncate">
+                    {file?.name || "Uploaded spreadsheet"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Destination branch:{" "}
+                    <span className="font-semibold text-foreground">
+                      {selectedBranchName}
+                    </span>{" "}
+                    · {previewResult.summary.totalRows} rows validated
+                  </p>
+                </div>
+
+                {excludedCategorizedRows.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadExcludedReuploadable("csv")}
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Excluded (.csv)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadExcludedReuploadable("xlsx")}
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Excluded (.xlsx)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Summary Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="rounded-lg border border-border bg-card-elevated p-2.5">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Total rows
+                  </p>
+                  <p className="text-lg font-bold text-foreground tabular-nums">
+                    {previewResult.summary.totalRows}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-success-border bg-success-bg p-2.5">
+                  <p className="text-[11px] font-medium text-success-foreground">
+                    Ready to import
+                  </p>
+                  <p className="text-lg font-bold text-success-foreground tabular-nums">
+                    {previewResult.summary.validCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-info-border bg-info-bg p-2.5">
+                  <p className="text-[11px] font-medium text-info-foreground">
+                    Duplicates / Existing
+                  </p>
+                  <p className="text-lg font-bold text-info-foreground tabular-nums">
+                    {categorized.existing.length + categorized.duplicate.length}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-warning-border bg-warning-bg p-2.5">
+                  <p className="text-[11px] font-medium text-warning-foreground">
+                    Needs attention
+                  </p>
+                  <p className="text-lg font-bold text-warning-foreground tabular-nums">
+                    {categorized.unmatched_plan.length +
+                      categorized.missing.length +
+                      categorized.invalid.length}
+                  </p>
+                </div>
+              </div>
+
+              {/* Migration Breakdown Callout */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground bg-surface-subtle rounded-lg border border-border px-3 py-2">
+                <span>
+                  Unmatched plans:{" "}
+                  <strong className="text-foreground">
+                    {previewResult.summary.unmatchedPlanCount}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Expired memberships:{" "}
+                  <strong className="text-foreground">
+                    {previewResult.summary.expiredCount}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Future start:{" "}
+                  <strong className="text-foreground">
+                    {previewResult.summary.upcomingCount}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Balance not recorded:{" "}
+                  <strong className="text-foreground">
+                    {previewResult.summary.unknownFinancialCount}
+                  </strong>
+                </span>
+              </div>
+
+              {previewResult.summary.validCount === 0 && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-warning-border bg-warning-bg px-3.5 py-2.5 text-xs font-medium text-warning-foreground"
+                >
+                  No valid records can be imported from this file. Download the flagged rows below in clean CSV/Excel format, fix the values, and re-upload.
                 </div>
               )}
+
+              {/* Expandable Validation Categories */}
+              <div className="space-y-2">
+                {VALIDATION_CATEGORY_META.map((cat) => {
+                  const items = categorized[cat.id];
+                  const Icon = cat.icon;
+                  return (
+                    <details
+                      key={cat.id}
+                      open={cat.id !== "ready" && items.length > 0 && items.length <= 10}
+                      className="rounded-lg border border-border bg-card overflow-hidden"
+                    >
+                      <summary className="flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-foreground cursor-pointer hover:bg-hover select-none list-none">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <span className="truncate">{cat.label}</span>
+                        </span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${cat.badgeClass}`}
+                          >
+                            {items.length}
+                          </span>
+                          <ChevronDown className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                        </span>
+                      </summary>
+
+                      <div className="border-t border-divider max-h-64 overflow-y-auto divide-y divide-divider">
+                        {items.length === 0 ? (
+                          <p className="px-3.5 py-3 text-xs text-muted-foreground">
+                            No records in this category.
+                          </p>
+                        ) : (
+                          items.map(({ row, displayName, displayPhone }) => {
+                            const hasPlan = Boolean(row.parsed?.planName);
+                            const rowNum = row.sourceRowNumber || row.rowIndex;
+                            return (
+                              <div key={row.rowId || row.rowIndex} className="px-3.5 py-2.5 text-xs space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-foreground truncate">
+                                    Row {rowNum} · {displayName}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-muted-foreground shrink-0">
+                                    {displayPhone}
+                                  </span>
+                                </div>
+
+                                {(hasPlan || row.parsed?.joiningDate) && (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    {hasPlan && (
+                                      <span className="px-1.5 py-0.5 rounded bg-surface-inset border border-border text-foreground font-medium">
+                                        {row.parsed.planName} ({row.parsed.effectiveStatus})
+                                      </span>
+                                    )}
+                                    {row.parsed?.startDate && row.parsed?.endDate && (
+                                      <span>
+                                        {row.parsed.startDate} → {row.parsed.endDate}
+                                      </span>
+                                    )}
+                                    {row.parsed?.joiningDate && (
+                                      <span>· Joined {row.parsed.joiningDate}</span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {hasPlan && (
+                                  <div className="text-[11px] text-muted-foreground">
+                                    {row.parsed.isFinancialUnknown ? (
+                                      <span>Opening balance: Not recorded (preserved as unknown)</span>
+                                    ) : (
+                                      <span>
+                                        Fee: {formatPreviewMoney(row.parsed.agreedFee)} · Prev. Paid:{" "}
+                                        {formatPreviewMoney(row.parsed.openingPaidAmount)} · Opening Due:{" "}
+                                        {formatPreviewMoney(row.parsed.openingDueAmount)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {row.reasons.length > 0 && (
+                                  <p className="text-[11px] text-destructive-foreground">
+                                    {row.reasons.join(" · ")}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+
+              <p className="text-[11px] text-muted-foreground">
+                Opening balances are preserved at migration without creating false payment revenue. Existing members are skipped safely without exposing sibling-branch details.
+              </p>
             </div>
+          )}
 
-            {/* Modal Actions Footer */}
-            <div className="pt-4 border-t border-border flex items-center justify-between gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={handleClose}
-                className="h-10 px-4 bg-muted hover:bg-muted/80 text-foreground rounded-xl text-xs font-bold transition-colors cursor-pointer"
+          {/* ================= STAGE 3: IMPORT RESULTS ================= */}
+          {!isImporting && stage === 3 && executionResult && (
+            <div className="space-y-4">
+              <div
+                role="status"
+                className={`rounded-xl border p-4 flex items-start gap-3 ${
+                  executionResult.success && executionResult.failedCount === 0
+                    ? "border-success-border bg-success-bg text-success-foreground"
+                    : "border-warning-border bg-warning-bg text-warning-foreground"
+                }`}
               >
-                Cancel
-              </button>
+                {executionResult.success && executionResult.failedCount === 0 ? (
+                  <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+                )}
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-sm font-bold">
+                    {executionResult.success && executionResult.failedCount === 0
+                      ? "Migration completed"
+                      : executionResult.importedCount > 0 || executionResult.alreadyImportedCount > 0
+                        ? "Migration partially completed"
+                        : "Migration finished with skipped or failed records"}
+                  </h3>
+                  <p className="text-xs leading-relaxed">
+                    {executionResult.error
+                      ? executionResult.error
+                      : executionResult.failedCount > 0
+                        ? `${executionResult.importedCount} member(s) imported cleanly to ${selectedBranchName}, and ${executionResult.failedCount} row(s) need attention.`
+                        : `${executionResult.importedCount} member(s) imported cleanly to ${selectedBranchName}${
+                            executionResult.alreadyImportedCount > 0
+                              ? ` (${executionResult.alreadyImportedCount} already imported on earlier attempt)`
+                              : ""
+                          }.`}
+                  </p>
+                </div>
+              </div>
 
-              {previewResult && (
+              {/* Execution Result Metrics */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="rounded-lg border border-success-border bg-card-elevated p-3">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Imported
+                  </p>
+                  <p className="text-xl font-bold text-success-foreground tabular-nums">
+                    {executionResult.importedCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-card-elevated p-3">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Already imported
+                  </p>
+                  <p className="text-xl font-bold text-foreground tabular-nums">
+                    {executionResult.alreadyImportedCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-card-elevated p-3">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Skipped
+                  </p>
+                  <p className="text-xl font-bold text-foreground tabular-nums">
+                    {excludedCategorizedRows.length + executionResult.skippedCount}
+                  </p>
+                </div>
+                <div
+                  className={`rounded-lg border p-3 ${
+                    executionResult.failedCount > 0
+                      ? "border-destructive-border bg-destructive-bg"
+                      : "border-border bg-card-elevated"
+                  }`}
+                >
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Failed
+                  </p>
+                  <p
+                    className={`text-xl font-bold tabular-nums ${
+                      executionResult.failedCount > 0
+                        ? "text-destructive-foreground"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {executionResult.failedCount}
+                  </p>
+                </div>
+              </div>
+
+              {executionResult.failedRows.length > 0 && (
+                <div className="rounded-lg border border-destructive-border bg-card overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-destructive-bg/50 border-b border-destructive-border flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-destructive-foreground">
+                      Failed rows ({executionResult.failedRows.length}) — fix and retry safely
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleRetryFailedRows}
+                        className="min-h-[34px] px-2.5 py-1 rounded-md bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                        <span>Retry failed rows</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadFailedRowsReuploadable("csv")}
+                        className="min-h-[34px] px-2.5 py-1 rounded-md border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" aria-hidden="true" />
+                        <span>CSV</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadFailedRowsReuploadable("xlsx")}
+                        className="min-h-[34px] px-2.5 py-1 rounded-md border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" aria-hidden="true" />
+                        <span>XLSX</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto divide-y divide-divider">
+                    {executionResult.failedRows.map((item) => (
+                      <div key={item.rowId || item.rowIndex} className="px-3.5 py-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground truncate">
+                            Row {item.sourceRowNumber || item.rowIndex} · {item.raw.full_name || "Member"}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {item.phone}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-destructive-foreground">
+                          {item.reason}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {excludedCategorizedRows.length > 0 && (
+                <details className="rounded-lg border border-border bg-card overflow-hidden">
+                  <summary className="flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-foreground cursor-pointer hover:bg-hover select-none list-none">
+                    <span>
+                      Excluded during validation ({excludedCategorizedRows.length})
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                  </summary>
+                  <div className="border-t border-divider max-h-48 overflow-y-auto divide-y divide-divider">
+                    {excludedCategorizedRows.map(({ row, displayName, displayPhone }) => (
+                      <div key={row.rowId || row.rowIndex} className="px-3.5 py-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground truncate">
+                            Row {row.sourceRowNumber || row.rowIndex} · {displayName}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {displayPhone}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          {row.reasons.join(" · ")}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={handleExecuteImport}
-                  disabled={!previewResult.canProceed || isImporting}
-                  className="h-10 px-5 bg-primary hover:opacity-95 text-primary-foreground rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-primary/20 transition-all flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                  onClick={handleDownloadImportReport}
+                  className="min-h-[40px] px-3.5 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  {isImporting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Importing...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Import {previewResult.summary.validCount} Valid Member(s)</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Download import report</span>
                 </button>
-              )}
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  Completed in {executionResult.durationMs} ms
+                </span>
+              </div>
             </div>
-          </div>
+          )}
         </div>
-      )}
+      </ResponsiveMemberDialog>
     </>
   );
 }

@@ -1,14 +1,21 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
-import { WhatsAppLinkAdapter } from "@/lib/adapters/notification-adapter";
-import {
-  getTodayIST,
-  calculateRemainingDues,
-  validatePaymentAmountAgainstDues,
-} from "@/lib/utils";
+
+function revalidatePaymentWorkflowPaths(gymId: string, memberId?: string): void {
+  revalidatePath(`/app/${gymId}/payments`);
+  revalidatePath(`/app/${gymId}/members`);
+  revalidatePath(`/app/${gymId}/memberships`);
+  revalidatePath(`/app/${gymId}/follow-ups`);
+  revalidatePath(`/app/${gymId}/dashboard`);
+  revalidatePath(`/app/${gymId}/reports`);
+  if (memberId) {
+    revalidatePath(`/app/${gymId}/members/${memberId}`);
+  }
+}
 
 const recordPaymentSchema = z.object({
   gymId: z.string().uuid("Invalid gym ID"),
@@ -43,137 +50,75 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
 
     const supabase = await createClient();
 
-    // 1. Fetch member details
+    // 1. Fetch member details & gym/branch boundary check
     const { data: member, error: memberErr } = await supabase
       .from("members")
-      .select("id, full_name, phone")
+      .select("id, branch_id, full_name, phone, imported_at, branches!inner(gym_id)")
       .eq("id", validated.memberId)
+      .eq("branches.gym_id", context.gymId)
       .maybeSingle();
 
     if (memberErr || !member) {
       return { success: false, error: "Target member record not found" };
     }
 
-    // 2. Strict Dues & Overpayment Guard
-    let targetMembership: { id: string; pending_dues: number | null } | null = null;
-
-    if (validated.membershipId) {
-      const { data: mem } = await supabase
-        .from("memberships")
-        .select("id, pending_dues, status, member_id")
-        .eq("id", validated.membershipId)
-        .maybeSingle();
-
-      if (mem && mem.member_id === validated.memberId) {
-        targetMembership = mem;
-      }
-    } else {
-      // Find active membership with outstanding dues for this member
-      const { data: activeMem } = await supabase
-        .from("memberships")
-        .select("id, pending_dues, status")
-        .eq("member_id", validated.memberId)
-        .eq("status", "active")
-        .gt("pending_dues", 0)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (activeMem) {
-        targetMembership = activeMem;
-      }
+    if (member.branch_id && member.branch_id !== validated.branchId) {
+      return { success: false, error: "Selected member does not belong to this branch" };
     }
 
-    if (targetMembership) {
-      const currentDues = Number(targetMembership.pending_dues ?? 0);
-      const duesValidation = validatePaymentAmountAgainstDues(currentDues, validated.amount);
-      if (!duesValidation.isValid) {
-        return { success: false, error: duesValidation.error };
-      }
-    }
+    const normalizedIdempotencyKey = validated.idempotencyKey?.trim() || null;
 
-    // 3. Duplicate click protection (within 10 seconds for same gym, member, amount, and payment_date)
-    const tenSecondsAgo = new Date(Date.now() - 10 * 1000).toISOString();
-    const { data: recentDuplicate } = await supabase
-      .from("payments")
-      .select("id")
-      .eq("gym_id", context.gymId)
-      .eq("member_id", validated.memberId)
-      .eq("amount", validated.amount)
-      .eq("payment_date", validated.paymentDate)
-      .gte("created_at", tenSecondsAgo)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (recentDuplicate) {
+    if (typeof supabase.rpc !== "function") {
       return {
-        success: true,
-        paymentId: recentDuplicate.id,
-        isDuplicate: true,
+        success: false,
+        error: "Payment recording service is temporarily unavailable.",
       };
     }
 
-    // 4. Atomic insert without non-existent schema columns
-    const { data: payment, error } = await supabase
-      .from("payments")
-      .insert({
-        gym_id: context.gymId,
-        branch_id: validated.branchId,
-        member_id: validated.memberId,
-        membership_id: targetMembership?.id || validated.membershipId || null,
-        amount: validated.amount,
-        payment_method: validated.paymentMethod,
-        payment_status: validated.paymentStatus,
-        payment_date: validated.paymentDate,
-        notes: validated.notes || null,
-        created_by: context.userId,
-      })
-      .select("id")
-      .single();
+    const { data: rpcRes, error: rpcErr } = await supabase.rpc("record_payment_v1", {
+      p_gym_id: context.gymId,
+      p_branch_id: validated.branchId,
+      p_member_id: validated.memberId,
+      p_membership_id: validated.membershipId || null,
+      p_amount: validated.amount,
+      p_payment_method: validated.paymentMethod,
+      p_payment_status: validated.paymentStatus,
+      p_payment_date: validated.paymentDate,
+      p_notes: validated.notes || null,
+      p_idempotency_key: normalizedIdempotencyKey,
+    });
 
-    if (error) {
-      return { success: false, error: `Failed to record payment: ${error.message}` };
+    if (rpcErr) {
+      return { success: false, error: rpcErr.message };
     }
 
-    // 4. Atomically decrement pending_dues on paid payment
-    let remainingDues: number | undefined;
-    if (targetMembership && validated.paymentStatus === "paid") {
-      const currentDues = Number(targetMembership.pending_dues ?? 0);
-      remainingDues = calculateRemainingDues(currentDues, validated.amount);
-
-      await supabase
-        .from("memberships")
-        .update({
-          pending_dues: remainingDues,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", targetMembership.id);
+    if (!rpcRes || typeof rpcRes !== "object") {
+      return {
+        success: false,
+        error: "Payment service returned an unexpected response.",
+      };
     }
 
-    // 5. Generate WhatsApp direct receipt link
-    let receiptUrl: string | undefined;
-    if (member?.phone) {
-      const waAdapter = new WhatsAppLinkAdapter();
-      const receiptRes = await waAdapter.sendReceipt({
-        recipientName: member.full_name,
-        recipientPhone: member.phone,
-        receiptAmount: validated.amount,
-        receiptId: payment.id,
-        message:
-          remainingDues !== undefined && remainingDues > 0
-            ? `Remaining Dues: ₹${remainingDues.toFixed(2)}`
-            : "Remaining Dues: ₹0.00 (Cleared)",
-      });
-      receiptUrl = receiptRes.directUrl;
+    const resObj = rpcRes as {
+      success?: boolean;
+      error?: string;
+      payment_id?: string;
+      is_duplicate?: boolean;
+    };
+
+    if (resObj.success !== true || typeof resObj.payment_id !== "string" || !resObj.payment_id) {
+      return {
+        success: false,
+        error: resObj.error || "Failed to record payment.",
+      };
     }
 
+    revalidatePaymentWorkflowPaths(context.gymId, validated.memberId);
     return JSON.parse(
       JSON.stringify({
         success: true,
-        paymentId: payment.id,
-        receiptUrl: receiptUrl || null,
-        remainingDues: remainingDues !== undefined ? remainingDues : null,
+        paymentId: resObj.payment_id,
+        isDuplicate: Boolean(resObj.is_duplicate),
       })
     );
   } catch (err: unknown) {
@@ -190,85 +135,25 @@ const submitMemberUpiPaymentSchema = z.object({
   amount: z.number().positive("Amount must be greater than 0"),
   utrRef: z.string().max(100).optional().nullable(),
   notes: z.string().max(500).optional().nullable(),
+  idempotencyKey: z.string().min(1).max(255).optional().nullable(),
 });
 
-export type SubmitMemberUpiPaymentInput = z.infer<typeof submitMemberUpiPaymentSchema>;
+export type SubmitMemberUpiPaymentInput = z.input<typeof submitMemberUpiPaymentSchema>;
 
 export async function submitMemberUpiPaymentAction(input: SubmitMemberUpiPaymentInput) {
   try {
-    const validated = submitMemberUpiPaymentSchema.parse(input);
-    const user = await getCachedUser();
-    if (!user) {
-      return { success: false, error: "Authentication required to submit payment" };
-    }
-
-    const supabase = await createClient();
-
-    // Verify member belongs to authenticated user
-    const { data: member, error: memberErr } = await supabase
-      .from("members")
-      .select("id, branch_id, full_name, phone")
-      .eq("id", validated.memberId)
-      .eq("user_id", user.id)
-      .single();
-
-    if (memberErr || !member) {
-      return { success: false, error: "Member profile not found or unauthorized" };
-    }
-
-    // Overpayment guard if membershipId is specified
-    if (validated.membershipId) {
-      const { data: mem } = await supabase
-        .from("memberships")
-        .select("id, pending_dues")
-        .eq("id", validated.membershipId)
-        .eq("member_id", validated.memberId)
-        .maybeSingle();
-
-      if (mem) {
-        const dues = Number(mem.pending_dues ?? 0);
-        const check = validatePaymentAmountAgainstDues(dues, validated.amount);
-        if (!check.isValid) {
-          return { success: false, error: check.error };
-        }
-      }
-    }
-
-    const notes = validated.utrRef
-      ? `Member UPI transfer (UTR: ${validated.utrRef})${validated.notes ? ` - ${validated.notes}` : ""}`
-      : validated.notes || "Member UPI transfer";
-
-    // Submissions always create records with payment_status: 'pending' WITHOUT altering dues
-    const { data: payment, error } = await supabase
-      .from("payments")
-      .insert({
-        gym_id: validated.gymId,
-        branch_id: validated.branchId,
-        member_id: validated.memberId,
-        membership_id: validated.membershipId || null,
-        amount: validated.amount,
-        payment_method: "upi",
-        payment_status: "pending",
-        payment_date: getTodayIST(),
-        notes,
-        created_by: user.id,
-      })
-      .select("id")
-      .single();
-
-    if (error) {
-      return { success: false, error: `Failed to record payment claim: ${error.message}` };
-    }
-
+    submitMemberUpiPaymentSchema.parse(input);
     return JSON.parse(
       JSON.stringify({
-        success: true,
-        paymentId: payment.id,
+        success: false,
+        disabled: true,
+        error:
+          "Online UPI payment claims are temporarily unavailable. Please pay at the gym front desk.",
       })
     );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    return JSON.parse(JSON.stringify({ success: false, error: message }));
+    return JSON.parse(JSON.stringify({ success: false, disabled: true, error: message }));
   }
 }
 
@@ -287,95 +172,69 @@ export async function verifyPaymentAction(input: VerifyPaymentInput) {
 
     const context = await getAuthorizedActionContext({
       gymId: validated.gymId,
-      capability: "payments:record",
+      capability: "payments:manage",
     });
 
     const supabase = await createClient();
 
-    // Verify payment exists in this gym
-    const { data: payment, error: fetchErr } = await supabase
-      .from("payments")
-      .select("id, gym_id, branch_id, member_id, amount, payment_status, membership_id, notes")
-      .eq("id", validated.paymentId)
-      .eq("gym_id", context.gymId)
-      .single();
-
-    if (fetchErr || !payment) {
-      return { success: false, error: "Payment record not found" };
+    if (typeof supabase.rpc !== "function") {
+      return {
+        success: false,
+        error: "Payment verification service is temporarily unavailable.",
+      };
     }
 
-    if (validated.action === "approve") {
-      if (payment.payment_status === "paid") {
-        return { success: true, alreadyPaid: true };
+    const { data: rpcVerify, error: rpcVerifyErr } = await supabase.rpc(
+      "verify_or_reject_payment_v1",
+      {
+        p_gym_id: context.gymId,
+        p_payment_id: validated.paymentId,
+        p_action: validated.action,
+        p_rejection_reason: validated.rejectionReason || null,
       }
-      if (payment.payment_status === "rejected") {
-        return { success: false, error: "Cannot approve an already rejected payment claim" };
-      }
+    );
 
-      // Update payment to paid
-      const { error: updateErr } = await supabase
-        .from("payments")
-        .update({
-          payment_status: "paid",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", validated.paymentId)
-        .eq("gym_id", context.gymId);
-
-      if (updateErr) {
-        return { success: false, error: `Failed to verify payment: ${updateErr.message}` };
-      }
-
-      // Decrement pending dues on the linked membership upon approval
-      if (payment.membership_id) {
-        const { data: mem } = await supabase
-          .from("memberships")
-          .select("id, pending_dues")
-          .eq("id", payment.membership_id)
-          .maybeSingle();
-
-        if (mem) {
-          const currentDues = Number(mem.pending_dues ?? 0);
-          const newDues = calculateRemainingDues(currentDues, Number(payment.amount));
-
-          await supabase
-            .from("memberships")
-            .update({
-              pending_dues: newDues,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", mem.id);
-        }
-      }
-
-      return JSON.parse(JSON.stringify({ success: true, approved: true }));
+    if (rpcVerifyErr) {
+      return { success: false, error: rpcVerifyErr.message };
     }
 
-    // Action === "reject"
-    if (payment.payment_status === "paid") {
-      return { success: false, error: "Cannot reject a verified paid payment" };
+    if (!rpcVerify || typeof rpcVerify !== "object") {
+      return {
+        success: false,
+        error: "Payment verification service returned an unexpected response.",
+      };
     }
 
-    const rejectionTag = validated.rejectionReason
-      ? ` [REJECTED: ${validated.rejectionReason}]`
-      : " [REJECTED: Declined by front-desk]";
-    const updatedNotes = (payment.notes || "") + rejectionTag;
+    const verifyObj = rpcVerify as {
+      success?: boolean;
+      error?: string;
+      already_paid?: boolean;
+      approved?: boolean;
+      rejected?: boolean;
+      member_id?: string;
+    };
 
-    const { error: rejectErr } = await supabase
-      .from("payments")
-      .update({
-        payment_status: "rejected",
-        notes: updatedNotes.trim(),
-        updated_at: new Date().toISOString(),
+    if (verifyObj.success !== true) {
+      return {
+        success: false,
+        error: verifyObj.error || "Failed to verify payment.",
+      };
+    }
+
+    if (verifyObj.member_id) {
+      revalidatePaymentWorkflowPaths(context.gymId, verifyObj.member_id);
+    } else {
+      revalidatePaymentWorkflowPaths(context.gymId);
+    }
+
+    return JSON.parse(
+      JSON.stringify({
+        success: true,
+        alreadyPaid: Boolean(verifyObj.already_paid),
+        approved: Boolean(verifyObj.approved),
+        rejected: Boolean(verifyObj.rejected),
       })
-      .eq("id", validated.paymentId)
-      .eq("gym_id", context.gymId);
-
-    if (rejectErr) {
-      return { success: false, error: `Failed to reject payment claim: ${rejectErr.message}` };
-    }
-
-    return JSON.parse(JSON.stringify({ success: true, rejected: true }));
+    );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     return JSON.parse(JSON.stringify({ success: false, error: message }));

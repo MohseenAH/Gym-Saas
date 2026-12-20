@@ -67,6 +67,7 @@ function InviteStaffModalInner({
     "staff";
 
   const [role, setRole] = useState<InvitableStaffRole>(defaultRole);
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [sameAsPhone, setSameAsPhone] = useState(true);
@@ -170,6 +171,7 @@ function InviteStaffModalInner({
     try {
       const result = await createStaffInvitationAction({
         gymId,
+        email: email.trim(),
         phone: `91${phoneResult.phone}`,
         role,
         branchIds:
@@ -199,13 +201,11 @@ function InviteStaffModalInner({
 
       try {
         onSuccess?.();
-      } catch (err) {
-        console.error("Post-invite callback warning:", err);
+      } catch {
+        console.warn("Post-invite callback warning");
       }
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "An unexpected error occurred";
-      setError(message);
+    } catch {
+      setError("Unable to create invitation. Check the invitation list before retrying.");
       setLoading(false);
     }
   }
@@ -289,6 +289,12 @@ function InviteStaffModalInner({
       {!generatedLinks ? (
         /* 09-D: Simplified Invite Staff Form */
         <form id={formId} onSubmit={handleGenerate} className="space-y-3.5">
+          <label className="block text-xs font-semibold text-foreground">
+            Staff sign-in email
+            <input id="invite-staff-email" type="email" required value={email}
+              onChange={event => setEmail(event.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2" />
+          </label>
           {/* Phone Number (Mandatory) */}
           <div className="min-w-0">
             <label
@@ -338,7 +344,7 @@ function InviteStaffModalInner({
               </label>
             </div>
             <div className="relative">
-              <WhatsAppIcon className="w-4 h-4 text-[#25D366] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <WhatsAppIcon className="w-4 h-4 text-success-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="invite-staff-whatsapp"
                 type="tel"
@@ -504,7 +510,7 @@ function InviteStaffModalInner({
               href={generatedLinks.whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold text-sm shadow-xs transition-colors"
+              className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm shadow-xs transition-colors"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Send via WhatsApp</span>

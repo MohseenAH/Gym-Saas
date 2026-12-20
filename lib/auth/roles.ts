@@ -49,3 +49,48 @@ export function canAssignRole(operatorRole: StaffRole, targetRole: StaffRole): b
 export function canDemoteOrRemoveOwner(activeOwnerCount: number): boolean {
   return activeOwnerCount > 1;
 }
+
+/**
+ * Guards staff management mutations (suspend, demote, remove) against
+ * modifying the actual workspace account owner (`accounts.owner_id`) or
+ * equal/senior roles by non-owners.
+ */
+export function canModifyStaffTarget(params: {
+  operatorRole: StaffRole;
+  targetRole: StaffRole;
+  isTargetAccountOwner: boolean;
+  activeOwnerCount?: number;
+  action: "suspend" | "reactivate" | "demote" | "remove" | "role_change";
+}): { allowed: boolean; reason?: string } {
+  const { operatorRole, targetRole, isTargetAccountOwner, activeOwnerCount, action } = params;
+
+  if (
+    isTargetAccountOwner &&
+    (action === "suspend" || action === "demote" || action === "remove" || action === "role_change")
+  ) {
+    return {
+      allowed: false,
+      reason: "Permission denied: The workspace account owner cannot be suspended, demoted, or removed.",
+    };
+  }
+
+  if (operatorRole !== "owner" && ROLE_HIERARCHY[targetRole] >= ROLE_HIERARCHY[operatorRole]) {
+    return {
+      allowed: false,
+      reason: "Permission denied: Cannot modify a staff member with an equal or higher role.",
+    };
+  }
+
+  if (
+    targetRole === "owner" &&
+    (action === "suspend" || action === "demote" || action === "remove") &&
+    !canDemoteOrRemoveOwner(activeOwnerCount ?? 0)
+  ) {
+    return {
+      allowed: false,
+      reason: "Cannot suspend, demote, or remove the sole owner of this gym workspace.",
+    };
+  }
+
+  return { allowed: true };
+}

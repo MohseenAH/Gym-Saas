@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { COMPANY_CONTACT } from "@/lib/config/company";
+import {
+  COMPANY_CONTACT,
+  PUBLIC_CONTACT_NOTICE,
+  buildSupportEnquiryText,
+  buildSupportWhatsAppUrl,
+} from "@/lib/config/company";
 import { normalizeIndianPhone } from "@/lib/utils";
 
 describe("Official GymApra Company Contact Standardization", () => {
@@ -26,5 +31,28 @@ describe("Official GymApra Company Contact Standardization", () => {
   it("whatsapp link matches wa.me with international digits", () => {
     const digitsOnly = COMPANY_CONTACT.phoneInternational.replace("+", "");
     expect(COMPANY_CONTACT.whatsappUrl).toBe(`https://wa.me/${digitsOnly}`);
+  });
+
+  it("builds URL-encoded WhatsApp support enquiries and exposes public contact notice", () => {
+    expect(PUBLIC_CONTACT_NOTICE).toContain("protected transfer");
+    expect(buildSupportEnquiryText("Quick Migration")).toContain(
+      "Quick Migration"
+    );
+    expect(buildSupportWhatsAppUrl()).toBe(COMPANY_CONTACT.whatsappUrl);
+    expect(buildSupportWhatsAppUrl("Meta Ads Management")).toBe(
+      `${COMPANY_CONTACT.whatsappUrl}?text=${encodeURIComponent(
+        "Hi GymApra, I would like to enquire about Meta Ads Management."
+      )}`
+    );
+    expect(
+      buildSupportWhatsAppUrl(
+        "Meta Ads Management",
+        "Hi GymApra, I'm interested in Meta Ads Management for my gym. I'd like to discuss my requirements and budget."
+      )
+    ).toBe(
+      `${COMPANY_CONTACT.whatsappUrl}?text=${encodeURIComponent(
+        "Hi GymApra, I'm interested in Meta Ads Management for my gym. I'd like to discuss my requirements and budget."
+      )}`
+    );
   });
 });

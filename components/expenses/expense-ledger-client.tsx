@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { setPreferenceCookie } from "@/lib/preference-cookie";
+import { useState, useMemo, startTransition } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Search,
   Receipt,
@@ -53,6 +54,7 @@ import {
   resolveCoverageStartDate,
   getExpensePeriodOptions,
   isValidExpensePeriod,
+  filterCountableExpenses,
   filterExpensesByPeriod,
   formatINR,
 } from "@/lib/expenses/expense-analytics";
@@ -64,6 +66,7 @@ interface ExpenseLedgerClientProps {
   gymId: string;
   branches: { id: string; name: string }[];
   selectedBranchId?: string | null;
+  canSelectAllBranches?: boolean;
   initialExpenses: ExpenseItem[];
   canManage: boolean;
   canDelete: boolean;
@@ -71,6 +74,8 @@ interface ExpenseLedgerClientProps {
   gymCreatedDate?: string | null;
   initialCategory?: string;
   initialPeriod?: string;
+  initialCustomStartDate?: string;
+  initialCustomEndDate?: string;
   queryError?: string | null;
 }
 
@@ -108,6 +113,7 @@ export function ExpenseLedgerClient({
   gymId,
   branches,
   selectedBranchId: initialSelectedBranchId,
+  canSelectAllBranches = true,
   initialExpenses,
   canManage,
   canDelete,
@@ -115,8 +121,11 @@ export function ExpenseLedgerClient({
   gymCreatedDate = null,
   initialCategory,
   initialPeriod,
+  initialCustomStartDate,
+  initialCustomEndDate,
   queryError = null,
 }: ExpenseLedgerClientProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const urlCategory = searchParams.get("category") || initialCategory || "all";
   const urlPeriod = searchParams.get("period") || initialPeriod || "all_time";
@@ -125,13 +134,28 @@ export function ExpenseLedgerClient({
     : "all_time";
 
   const todayStr = providedTodayStr || getTodayIST();
+  const resolvedInitialBranch =
+    initialSelectedBranchId &&
+    branches.some((b) => b.id === initialSelectedBranchId)
+      ? initialSelectedBranchId
+      : canSelectAllBranches
+      ? "all"
+      : branches[0]?.id || "all";
 
   // Filter & Sort States
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>(urlCategory);
   const [selectedMethod, setSelectedMethod] = useState<string>("all");
   const [selectedPeriod, setSelectedPeriod] = useState<ExpensePeriod>(resolvedInitialPeriod);
-  const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const [customStartDate, setCustomStartDate] = useState<string>(
+    searchParams.get("startDate") ||
+      initialCustomStartDate ||
+      `${todayStr.slice(0, 7)}-01`
+  );
+  const [customEndDate, setCustomEndDate] = useState<string>(
+    searchParams.get("endDate") || initialCustomEndDate || todayStr
+  );
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(resolvedInitialBranch);
   const [sortBy, setSortBy] = useState<ExpenseSortOption>("date_desc");
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
@@ -151,15 +175,25 @@ export function ExpenseLedgerClient({
       ? selectedBranchId
       : initialSelectedBranchId || null;
 
+  const countableExpenses = useMemo(
+    () => filterCountableExpenses(initialExpenses),
+    [initialExpenses]
+  );
+
   const coverageStartDate = useMemo(
-    () => resolveCoverageStartDate(initialExpenses, gymCreatedDate, todayStr),
-    [initialExpenses, gymCreatedDate, todayStr]
+    () => resolveCoverageStartDate(countableExpenses, gymCreatedDate, todayStr),
+    [countableExpenses, gymCreatedDate, todayStr]
   );
 
   const periodOptions = useMemo(() => {
-    const all = getExpensePeriodOptions(todayStr, coverageStartDate, initialExpenses);
+    const all = getExpensePeriodOptions(
+      todayStr,
+      coverageStartDate,
+      countableExpenses,
+      { startDate: customStartDate, endDate: customEndDate }
+    );
     return all.filter((opt) => opt.hasCoverage);
-  }, [todayStr, coverageStartDate, initialExpenses]);
+  }, [todayStr, coverageStartDate, countableExpenses, customStartDate, customEndDate]);
 
   const activePeriodOption = useMemo(
     () =>
@@ -168,6 +202,19 @@ export function ExpenseLedgerClient({
       periodOptions[0],
     [periodOptions, selectedPeriod]
   );
+
+  function handleBranchChange(nextBranchId: string) {
+    setSelectedBranchId(nextBranchId);
+    setCurrentPage(1);
+    if (typeof document !== "undefined") {
+      setPreferenceCookie("gymapra_branch_" + gymId, nextBranchId, 2592000);
+    }
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.set("branchId", nextBranchId);
+    startTransition(() => {
+      router.push(`/app/${gymId}/expenses/all?${nextParams.toString()}`);
+    });
+  }
 
   function handleCategoryChange(cat: string) {
     setSelectedCategory(cat);
@@ -198,17 +245,19 @@ export function ExpenseLedgerClient({
     setSelectedCategory("all");
     setSelectedMethod("all");
     setSelectedPeriod("all_time");
-    setSelectedBranchId("all");
+    if (canSelectAllBranches && selectedBranchId !== "all") {
+      handleBranchChange("all");
+    }
     setSortBy("date_desc");
     setSearch("");
     setCurrentPage(1);
   }
 
-  // Filter + sort across complete authorized dataset
+  // Filter + sort across complete authorized & countable dataset
   const filteredExpenses = useMemo(() => {
     const byPeriod = activePeriodOption
-      ? filterExpensesByPeriod(initialExpenses, activePeriodOption)
-      : initialExpenses;
+      ? filterExpensesByPeriod(countableExpenses, activePeriodOption)
+      : countableExpenses;
 
     const filtered = byPeriod.filter((expense) => {
       if (selectedBranchId !== "all" && expense.branch_id !== selectedBranchId) {
@@ -260,7 +309,7 @@ export function ExpenseLedgerClient({
     });
     return sorted;
   }, [
-    initialExpenses,
+    countableExpenses,
     activePeriodOption,
     selectedBranchId,
     selectedCategory,
@@ -334,7 +383,11 @@ export function ExpenseLedgerClient({
           className="flex items-center gap-1.5 text-xs text-muted-foreground font-semibold"
         >
           <Link
-            href={`/app/${gymId}/expenses`}
+            href={
+              selectedBranchId !== "all"
+                ? `/app/${gymId}/expenses?branchId=${encodeURIComponent(selectedBranchId)}`
+                : `/app/${gymId}/expenses`
+            }
             className="hover:text-primary transition-colors inline-flex items-center gap-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -506,20 +559,43 @@ export function ExpenseLedgerClient({
           {branches.length > 1 && (
             <select
               value={selectedBranchId}
-              onChange={(e) => {
-                setSelectedBranchId(e.target.value);
-                setCurrentPage(1);
-              }}
+              onChange={(e) => handleBranchChange(e.target.value)}
               aria-label="Filter by branch"
               className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
             >
-              <option value="all">All Branches</option>
+              {canSelectAllBranches && <option value="all">All Branches</option>}
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
               ))}
             </select>
+          )}
+
+          {selectedPeriod === "custom" && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="Custom start date"
+                value={customStartDate}
+                onChange={(e) => {
+                  setCustomStartDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="h-9 px-2.5 bg-background border border-input rounded-xl text-xs font-semibold text-foreground"
+              />
+              <span className="text-xs text-muted-foreground">–</span>
+              <input
+                type="date"
+                aria-label="Custom end date"
+                value={customEndDate}
+                onChange={(e) => {
+                  setCustomEndDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="h-9 px-2.5 bg-background border border-input rounded-xl text-xs font-semibold text-foreground"
+              />
+            </div>
           )}
 
           <div className="ml-auto flex items-center gap-2">
@@ -596,17 +672,16 @@ export function ExpenseLedgerClient({
             {selectedBranchId !== "all" && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted border border-border text-foreground font-semibold">
                 {branches.find((b) => b.id === selectedBranchId)?.name || "Branch"}
-                <button
-                  type="button"
-                  aria-label="Remove branch filter"
-                  onClick={() => {
-                    setSelectedBranchId("all");
-                    setCurrentPage(1);
-                  }}
-                  className="hover:text-destructive cursor-pointer ml-0.5"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                {canSelectAllBranches && (
+                  <button
+                    type="button"
+                    aria-label="Remove branch filter"
+                    onClick={() => handleBranchChange("all")}
+                    className="hover:text-destructive cursor-pointer ml-0.5"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </span>
             )}
             <button
@@ -1063,19 +1138,57 @@ export function ExpenseLedgerClient({
                   <select
                     id="mob-filter-branch"
                     value={selectedBranchId}
-                    onChange={(e) => {
-                      setSelectedBranchId(e.target.value);
-                      setCurrentPage(1);
-                    }}
+                    onChange={(e) => handleBranchChange(e.target.value)}
                     className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
                   >
-                    <option value="all">All Branches</option>
+                    {canSelectAllBranches && <option value="all">All Branches</option>}
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {selectedPeriod === "custom" && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="mob-filter-start"
+                      className="block text-xs font-semibold text-foreground mb-1"
+                    >
+                      From
+                    </label>
+                    <input
+                      id="mob-filter-start"
+                      type="date"
+                      value={customStartDate}
+                      onChange={(e) => {
+                        setCustomStartDate(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full h-11 px-3 bg-background border border-input rounded-xl text-xs font-medium text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="mob-filter-end"
+                      className="block text-xs font-semibold text-foreground mb-1"
+                    >
+                      To
+                    </label>
+                    <input
+                      id="mob-filter-end"
+                      type="date"
+                      value={customEndDate}
+                      onChange={(e) => {
+                        setCustomEndDate(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full h-11 px-3 bg-background border border-input rounded-xl text-xs font-medium text-foreground"
+                    />
+                  </div>
                 </div>
               )}
 

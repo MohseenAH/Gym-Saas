@@ -1,5 +1,6 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useEffect, useRef, useSyncExternalStore, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { StaffRole } from "@/lib/auth/roles";
@@ -9,7 +10,6 @@ import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { MobileMoreMenu } from "./mobile-more-menu";
-import { ThemedPageBackground } from "./themed-page-background";
 import { ShellActionsProvider, HelpTopic } from "./shell-context";
 import { HelpSupportModal } from "./help-support-modal";
 import {
@@ -47,8 +47,12 @@ interface AppShellProps {
   gymName: string;
   role: StaffRole;
   branches: ShellBranch[];
+  initialBranchId?: string | null;
+  userId?: string;
   userEmail: string;
   userName: string;
+  userAvatarPath?: string | null;
+  userAvatarUrl?: string | null;
   planLabel?: string;
   trialStatus?: WorkspaceTrialStatus;
   children: React.ReactNode;
@@ -59,8 +63,12 @@ export function AppShell({
   gymName,
   role,
   branches,
+  initialBranchId = null,
+  userId,
   userEmail,
   userName,
+  userAvatarPath = null,
+  userAvatarUrl = null,
   planLabel = "Pilot Pro",
   trialStatus,
   children,
@@ -68,7 +76,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const currentBranchId = searchParams.get("branchId");
+  const currentBranchId = searchParams.get("branchId") ?? initialBranchId ?? null;
 
   const sidebarCollapsed = useSyncExternalStore(
     subscribeSidebarState,
@@ -124,7 +132,7 @@ export function AppShell({
 
   useEffect(() => {
     if (gymId && typeof document !== "undefined") {
-      document.cookie = `gymapra_last_gym_id=${gymId}; path=/; max-age=31536000; SameSite=Lax`;
+      setPreferenceCookie("gymapra_last_gym_id", gymId, 31536000);
     }
   }, [gymId]);
 
@@ -229,7 +237,7 @@ export function AppShell({
     <ShellActionsProvider value={{ openHelpSupport, openSearch }}>
       <div className="relative min-h-dvh bg-background text-foreground">
         {/* Main App Container (no z-index stacking trap so topbar/page popovers layer above MobileBottomNav) */}
-        <div className="relative flex h-dvh w-full overflow-hidden bg-transparent">
+        <div className="relative flex h-dvh w-full overflow-hidden bg-background">
           {/* Desktop Collapsible Flat Sidebar */}
           <div className="hidden md:flex shrink-0 relative z-20">
             <Sidebar
@@ -247,15 +255,14 @@ export function AppShell({
             />
           </div>
 
-          {/* Main Content Viewport (Layers 1 & 2 stationary; Layer 3 topbar + scrolling content above) */}
-          <div className="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden bg-background">
-            <ThemedPageBackground variant="app-viewport" />
-
+          {/* Main Content Viewport */}
+          <div className="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden bg-canvas">
             <Topbar
               gymId={gymId}
               gymName={gymName}
               role={role}
               branches={branches}
+              currentBranchId={currentBranchId}
               userEmail={userEmail}
               userName={userName}
               planLabel={planLabel}
@@ -264,7 +271,7 @@ export function AppShell({
               onOpenSearch={openSearch}
             />
 
-            <main className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5 sm:p-5 md:p-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 bg-transparent">
+            <main className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-3.5 sm:p-5 md:p-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6 bg-canvas">
               {children}
             </main>
           </div>
@@ -299,10 +306,14 @@ export function AppShell({
           gymId={gymId}
           gymName={gymName}
           role={role}
+          userId={userId}
           userEmail={userEmail}
           userName={userName}
+          userAvatarPath={userAvatarPath}
+          userAvatarUrl={userAvatarUrl}
           planLabel={planLabel}
           branches={branches}
+          currentBranchId={currentBranchId}
         />
 
         {/* Shared Quick Search Modal */}
@@ -321,7 +332,7 @@ export function AppShell({
           onClose={() => setHelpOpen(false)}
           gymId={gymId}
           initialTopic={helpTopic}
-          canManageMembers={hasCapability(role, "members:view")}
+          canManageMembers={hasCapability(role, "members:manage")}
         />
       </div>
     </ShellActionsProvider>

@@ -52,16 +52,18 @@ export function formatCurrency(amount: number): string {
  * Validates whether a member's contract satisfies active attendance requirements:
  * 1. Must exist
  * 2. status === 'active'
- * 3. end_date >= today (IST)
+ * 3. If start_date is present, start_date <= today (IST) — future memberships cannot check in early
+ * 4. end_date >= today (IST)
  */
 export function isMembershipValidForAttendance(
-  membership: { status?: string | null; end_date?: string | null } | null | undefined,
+  membership: { status?: string | null; start_date?: string | null; end_date?: string | null } | null | undefined,
   todayIST: string = getTodayIST()
-): { isValid: boolean; isExpired: boolean; reason?: string } {
+): { isValid: boolean; isExpired: boolean; isUpcoming?: boolean; reason?: string } {
   if (!membership || !membership.end_date) {
     return {
       isValid: false,
       isExpired: true,
+      isUpcoming: false,
       reason: "No active membership plan on record",
     };
   }
@@ -70,7 +72,17 @@ export function isMembershipValidForAttendance(
     return {
       isValid: false,
       isExpired: membership.status === "expired" || membership.status === "completed",
+      isUpcoming: false,
       reason: `Membership status is ${membership.status}`,
+    };
+  }
+
+  if (membership.start_date && membership.start_date > todayIST) {
+    return {
+      isValid: false,
+      isExpired: false,
+      isUpcoming: true,
+      reason: `Membership starts on ${membership.start_date}`,
     };
   }
 
@@ -78,11 +90,12 @@ export function isMembershipValidForAttendance(
     return {
       isValid: false,
       isExpired: true,
+      isUpcoming: false,
       reason: `Membership expired on ${membership.end_date}`,
     };
   }
 
-  return { isValid: true, isExpired: false };
+  return { isValid: true, isExpired: false, isUpcoming: false };
 }
 
 /**

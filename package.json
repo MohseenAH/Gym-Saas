@@ -12,18 +12,26 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:invariants": "vitest run tests/integration/database-invariants.test.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:smoke": "playwright test --config playwright.smoke.config.ts",
+    "test:smoke:headed": "playwright test --config playwright.smoke.config.ts --headed",
+    "test:smoke:report": "playwright show-report smoke-artifacts/report --host 127.0.0.1",
+    "test:smoke:recover": "node tests/smoke/recover.mjs",
+    "test:smoke:check": "node --test tests/smoke/environment.test.mjs tests/smoke/cleanup.test.mjs && npm run test:smoke -- isolation.spec.ts --reporter=list --output=smoke-artifacts/local-check"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",
     "@supabase/supabase-js": "^2.112.3",
     "clsx": "^2.1.1",
+    "fflate": "^0.8.4",
     "lucide-react": "^1.31.0",
-    "next": "16.3.0",
+    "next": "16.5.3",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "read-excel-file": "^9.3.28",
+    "sharp": "0.35.6",
     "tailwind-merge": "^3.0.2",
-    "zod": "^4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -32,9 +40,9 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.0",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^5.0.1"
+    "vitest": "5.1.2"
   }
 }

@@ -1,0 +1,10 @@
+import { createClient } from "@/lib/supabase/server";
+import { createHash } from "node:crypto";
+import Control from "./control";
+export default async function Page() {
+  const client = await createClient();
+  const valid = Reflect.get(client, "supabaseUrl") === "STAGING_ORIGIN" &&
+    createHash("sha256").update(Reflect.get(client, "supabaseKey")).digest("hex") === "STAGING_HASH" &&
+    !process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
+  return <Control server={valid} />;
+}

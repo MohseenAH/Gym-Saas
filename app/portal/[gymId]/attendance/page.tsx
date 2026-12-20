@@ -1,4 +1,5 @@
 import { createClient, getCachedUser } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
 import { CalendarCheck, Flame, Clock, CheckCircle } from "lucide-react";
 import { MemberCheckInButton } from "@/components/portal/member-checkin-button";
 import { getTodayIST } from "@/lib/utils";
@@ -14,16 +15,21 @@ export default async function MemberAttendancePage({ params }: AttendancePagePro
 
   const { data: member } = await supabase
     .from("members")
-    .select("id, full_name")
+    .select("id, full_name, branches!inner(gym_id)")
     .eq("user_id", user?.id)
-    .single();
+    .eq("branches.gym_id", gymId)
+    .eq("status", "active")
+    .maybeSingle();
 
   if (!member) {
-    return (
-      <div className="p-8 text-center text-xs text-muted-foreground font-medium">
-        Member profile not found.
-      </div>
+    const workspacesRes =
+      typeof supabase.rpc === "function"
+        ? await supabase.rpc("get_member_receipt_workspaces_v1")
+        : { data: [], error: null };
+    const isInactive = ((workspacesRes.data || []) as Array<{ gym_id: string; member_status: string }>).some(
+      (w) => w.gym_id === gymId && w.member_status === "inactive"
     );
+    redirect(isInactive ? `/portal/${gymId}/payments` : "/select-workspace");
   }
 
   const today = getTodayIST();

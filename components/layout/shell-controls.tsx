@@ -1,9 +1,11 @@
 "use client";
 
+import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { logoutAction } from "@/lib/actions/auth";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
 import { StaffRole, ROLE_LABELS } from "@/lib/auth/roles";
 import { hasCapability } from "@/lib/auth/capabilities";
 import { THEME_LIST, ThemeId, useGymTheme } from "@/lib/theme";
@@ -140,9 +142,9 @@ export function BranchSelectorControl({
     setOpen(false);
     const cookieName = `gymapra_branch_${gymId}`;
     if (!newBranchId || newBranchId === "all") {
-      document.cookie = `${cookieName}=; path=/; max-age=0`;
+      setPreferenceCookie(cookieName, "", 0);
     } else {
-      document.cookie = `${cookieName}=${newBranchId}; path=/; max-age=31536000; SameSite=Lax`;
+      setPreferenceCookie(cookieName, newBranchId, 31536000);
     }
 
     const params = new URLSearchParams(searchParams.toString());
@@ -170,7 +172,7 @@ export function BranchSelectorControl({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label="Select gym branch"
-        className={`inline-flex items-center justify-between gap-1.5 bg-muted/50 hover:bg-muted/80 border border-border/80 text-foreground font-medium transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 min-w-0 ${
+        className={`inline-flex items-center justify-between gap-1.5 bg-muted hover:bg-hover border border-border text-foreground font-medium transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 min-w-0 ${
           compact
             ? "h-8 px-2.5 rounded-xl text-xs max-w-[220px]"
             : "h-8 px-2.5 rounded-lg text-[13px] max-w-[210px]"
@@ -191,7 +193,7 @@ export function BranchSelectorControl({
       {open && (
         <div
           role="listbox"
-          className={`absolute mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-card text-card-foreground rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in-50 zoom-in-95 duration-150 ${
+          className={`absolute mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground rounded-xl border border-border shadow-lg p-1.5 z-50 animate-in fade-in-50 zoom-in-95 duration-150 ${
             compact ? "left-0" : "right-0"
           }`}
         >
@@ -260,6 +262,7 @@ interface ProfileAccountMenuProps {
   userName?: string;
   planLabel: string;
   branches?: ShellBranch[];
+  currentBranchId?: string | null;
   compact?: boolean;
 }
 
@@ -267,32 +270,44 @@ function AccountPanelContent({
   gymId,
   gymName,
   role,
+  userId,
   userEmail,
   userName,
+  userAvatarPath = null,
+  userAvatarUrl = null,
   planLabel,
   branches = [],
+  currentBranchId = null,
   showBranchSelector = false,
+  showAvatarEditor = false,
   onNavigate,
 }: {
   gymId: string;
   gymName: string;
   role: StaffRole;
+  userId?: string;
   userEmail: string;
   userName?: string;
+  userAvatarPath?: string | null;
+  userAvatarUrl?: string | null;
   planLabel: string;
   branches?: ShellBranch[];
+  currentBranchId?: string | null;
   showBranchSelector?: boolean;
+  showAvatarEditor?: boolean;
   onNavigate: () => void;
 }) {
   const router = useRouter();
   const { theme, changeTheme } = useGymTheme();
+  const [avatarPath, setAvatarPath] = useState<string | null>(userAvatarPath);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(userAvatarUrl);
   const roleLabel = ROLE_LABELS[role] || "Staff";
   const canManageSettings = hasCapability(role, "settings:manage");
 
   return (
     <>
       {/* Identity Summary */}
-      <div className="px-3 py-2.5 bg-muted/50 rounded-xl mb-2 border border-border">
+      <div className="px-3 py-2.5 bg-muted rounded-xl mb-2 border border-border">
         <div className="flex items-center justify-between gap-2">
           <div className="text-sm font-bold text-foreground truncate">
             {userName || "Gym Staff"}
@@ -315,9 +330,30 @@ function AccountPanelContent({
         </div>
       </div>
 
+      {/* Own Profile Photograph (available to every active user) */}
+      {showAvatarEditor && userId && (
+        <div className="px-3 py-2.5 bg-muted rounded-xl mb-2 border border-border">
+          <ImageUploadField
+            category="profile_avatar"
+            label="Profile Photo"
+            helperText="JPEG, PNG, or WebP (max 256×256 WebP)"
+            entityId={userId}
+            currentPath={avatarPath}
+            currentDisplayUrl={avatarUrl}
+            rounded="full"
+            captureMode="user"
+            onCommitted={(next) => {
+              setAvatarPath(next.path);
+              setAvatarUrl(next.signedUrl);
+              router.refresh();
+            }}
+          />
+        </div>
+      )}
+
       {/* Authorized Branch Control (rendered only when multiple authorized branches exist) */}
       {showBranchSelector && branches.length > 1 && (
-        <div className="px-2.5 py-2 mb-2 bg-muted/30 rounded-xl border border-border/70 flex items-center justify-between gap-2">
+        <div className="px-2.5 py-2 mb-2 bg-muted rounded-xl border border-border flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
             Branch
           </span>
@@ -325,13 +361,14 @@ function AccountPanelContent({
             gymId={gymId}
             branches={branches}
             role={role}
+            currentBranchId={currentBranchId}
             compact
           />
         </div>
       )}
 
       {/* Appearance Preferences (inside Profile controls) */}
-      <div className="px-2 py-2 mb-2 bg-muted/30 rounded-xl border border-border/70">
+      <div className="px-2 py-2 mb-2 bg-muted rounded-xl border border-border">
         <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5 px-1">
           <span className="flex items-center gap-1.5">
             <Palette className="w-3.5 h-3.5 text-primary" />
@@ -354,8 +391,8 @@ function AccountPanelContent({
                 aria-checked={isSelected}
                 className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex flex-col items-center gap-1 transition-all border cursor-pointer ${
                   isSelected
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground"
+                    ? "border-primary bg-accent text-accent-foreground"
+                    : "border-border bg-card hover:bg-hover text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <span
@@ -450,6 +487,7 @@ export function ProfileAccountMenu({
   userName,
   planLabel,
   branches = [],
+  currentBranchId = null,
   compact = false,
 }: ProfileAccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -502,7 +540,7 @@ export function ProfileAccountMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-card text-card-foreground rounded-2xl border border-border shadow-2xl p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
+          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
         >
           <AccountPanelContent
             gymId={gymId}
@@ -512,6 +550,7 @@ export function ProfileAccountMenu({
             userName={userName}
             planLabel={planLabel}
             branches={branches}
+            currentBranchId={currentBranchId}
             showBranchSelector={compact}
             onNavigate={() => setOpen(false)}
           />
@@ -530,20 +569,28 @@ export function MyProfileModal({
   gymId,
   gymName,
   role,
+  userId,
   userEmail,
   userName,
+  userAvatarPath = null,
+  userAvatarUrl = null,
   planLabel,
   branches = [],
+  currentBranchId = null,
 }: {
   open: boolean;
   onClose: () => void;
   gymId: string;
   gymName: string;
   role: StaffRole;
+  userId?: string;
   userEmail: string;
   userName?: string;
+  userAvatarPath?: string | null;
+  userAvatarUrl?: string | null;
   planLabel: string;
   branches?: ShellBranch[];
+  currentBranchId?: string | null;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -570,7 +617,7 @@ export function MyProfileModal({
         className="fixed inset-0 w-full h-full cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-sm bg-card text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden p-3.5 max-h-[90dvh] overflow-y-auto pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5">
+      <div className="relative z-10 w-full max-w-sm bg-modal text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden p-3.5 max-h-[90dvh] overflow-y-auto pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5">
         <div className="flex items-center justify-between px-1 pb-2.5">
           <div>
             <h2 className="text-sm font-bold text-foreground">My Profile</h2>
@@ -582,7 +629,7 @@ export function MyProfileModal({
             type="button"
             onClick={onClose}
             aria-label="Close My Profile"
-            className="w-9 h-9 rounded-xl border border-border bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-xl border border-border bg-muted hover:bg-hover text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -592,11 +639,16 @@ export function MyProfileModal({
           gymId={gymId}
           gymName={gymName}
           role={role}
+          userId={userId}
           userEmail={userEmail}
           userName={userName}
+          userAvatarPath={userAvatarPath}
+          userAvatarUrl={userAvatarUrl}
           planLabel={planLabel}
           branches={branches}
+          currentBranchId={currentBranchId}
           showBranchSelector
+          showAvatarEditor
           onNavigate={onClose}
         />
       </div>
@@ -658,7 +710,7 @@ export function NotificationButton({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-card text-card-foreground rounded-2xl border border-border shadow-2xl p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
+          className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg p-2 z-50 animate-in fade-in-50 zoom-in-95 duration-150"
         >
           <div className="px-2.5 py-1.5 border-b border-border mb-1.5">
             <div className="text-xs font-bold text-foreground">
@@ -786,7 +838,7 @@ export function ShellSearchModal({
         className="fixed inset-0 w-full h-full cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-lg bg-card text-card-foreground border border-border rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-lg bg-modal text-card-foreground border border-border rounded-2xl shadow-xl overflow-hidden">
         <div className="px-3.5 py-2.5 border-b border-border flex items-center gap-2.5">
           <Search className="w-4 h-4 text-muted-foreground shrink-0" />
           <input
@@ -833,7 +885,7 @@ export function ShellSearchModal({
           )}
         </div>
 
-        <div className="px-3.5 py-2 border-t border-border bg-muted/30 text-[11px] text-muted-foreground">
+        <div className="px-3.5 py-2 border-t border-border bg-muted text-[11px] text-muted-foreground">
           Quick module navigation. For member or invoice search, open Members or Payments.
         </div>
       </div>

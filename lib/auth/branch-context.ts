@@ -22,7 +22,9 @@ export function resolveBranchContext({
   requestedBranchId?: string | null;
   cookieBranchId?: string | null;
 }): BranchContextResolution {
-  const canSelectAll = role === "owner" || role === "partner" || role === "manager";
+  const canSelectAll =
+    (role === "owner" || role === "partner" || role === "manager") &&
+    authorizedBranchIds.length > 1;
   const candidateBranchId =
     requestedBranchId !== undefined && requestedBranchId !== null
       ? requestedBranchId

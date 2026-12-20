@@ -9,12 +9,14 @@ import { EXPENSE_CATEGORIES } from "@/components/expenses/expense-modals";
 export type ExpensePeriod =
   | "today"
   | "yesterday"
+  | "last_7_days"
   | "this_month"
   | "last_month"
   | "last_3_months"
   | "last_6_months"
   | "this_year"
-  | "all_time";
+  | "all_time"
+  | "custom";
 
 export interface ExpenseAnalyticsRecord {
   id: string;
@@ -23,6 +25,40 @@ export interface ExpenseAnalyticsRecord {
   expense_date: string; // YYYY-MM-DD
   payment_method: string;
   branch_id: string;
+  status?: string | null;
+}
+
+const EXCLUDED_EXPENSE_STATUSES = new Set([
+  "voided",
+  "cancelled",
+  "canceled",
+  "deleted",
+  "archived",
+]);
+
+/**
+ * Shared Batch 05-D / 05-F rule: only active ('recorded' or legacy null)
+ * expenses with finite positive amounts contribute to totals and charts.
+ */
+export function isCountableExpenseStatus(status?: string | null): boolean {
+  if (!status) return true;
+  return !EXCLUDED_EXPENSE_STATUSES.has(status.trim().toLowerCase());
+}
+
+export function filterCountableExpenses<
+  T extends Pick<ExpenseAnalyticsRecord, "id" | "amount"> & { status?: string | null }
+>(expenses: ReadonlyArray<T>): T[] {
+  const seenIds = new Set<string>();
+  const result: T[] = [];
+  for (const exp of expenses) {
+    if (!exp.id || seenIds.has(exp.id)) continue;
+    seenIds.add(exp.id);
+    if (!isCountableExpenseStatus(exp.status)) continue;
+    const amt = Number(exp.amount);
+    if (!Number.isFinite(amt) || amt <= 0) continue;
+    result.push(exp);
+  }
+  return result;
 }
 
 export interface ExpensePeriodOption {
@@ -163,13 +199,13 @@ export function formatCompactINR(amount: number): string {
  * and workspace creation date, preserving any valid pre-signup historical entries.
  */
 export function resolveCoverageStartDate(
-  expenses: ReadonlyArray<Pick<ExpenseAnalyticsRecord, "expense_date">>,
+  expenses: ReadonlyArray<Pick<ExpenseAnalyticsRecord, "expense_date"> & { status?: string | null }>,
   gymCreatedDate: string | null | undefined,
   todayStr: string
 ): string | null {
   let earliestExpense: string | null = null;
   for (const e of expenses) {
-    if (!e.expense_date) continue;
+    if (!e.expense_date || !isCountableExpenseStatus(e.status)) continue;
     if (!earliestExpense || e.expense_date < earliestExpense) {
       earliestExpense = e.expense_date;
     }
@@ -196,11 +232,15 @@ export function resolveCoverageStartDate(
 export function getExpensePeriodOptions(
   todayStr: string,
   coverageStartDate: string | null,
-  expenses: ReadonlyArray<Pick<ExpenseAnalyticsRecord, "expense_date">> = []
+  expenses: ReadonlyArray<Pick<ExpenseAnalyticsRecord, "expense_date"> & { status?: string | null }> = [],
+  customRange?: { startDate?: string | null; endDate?: string | null }
 ): ExpensePeriodOption[] {
   const [y, m] = todayStr.split("-").map(Number);
   const yesterdayStr = addDaysUtc(todayStr, -1);
   const dayBeforeYesterdayStr = addDaysUtc(todayStr, -2);
+  const last7Start = addDaysUtc(todayStr, -6);
+  const prior7Start = addDaysUtc(todayStr, -13);
+  const prior7End = addDaysUtc(todayStr, -7);
   const thisMonthStart = `${y}-${String(m).padStart(2, "0")}-01`;
   const lastMonth = getMonthRange(y, m - 2);
   const twoMonthsAgo = getMonthRange(y, m - 3);
@@ -208,8 +248,24 @@ export function getExpensePeriodOptions(
   const sixMonthsStart = getMonthRange(y, m - 6).start;
   const thisYearStart = `${y}-01-01`;
 
+  const hasValidStart =
+    customRange?.startDate && /^\d{4}-\d{2}-\d{2}$/.test(customRange.startDate)
+      ? customRange.startDate
+      : thisMonthStart;
+  const hasValidEnd =
+    customRange?.endDate && /^\d{4}-\d{2}-\d{2}$/.test(customRange.endDate)
+      ? customRange.endDate
+      : todayStr;
+  const customStart = hasValidStart <= hasValidEnd ? hasValidStart : hasValidEnd;
+  const customEnd = hasValidStart <= hasValidEnd ? hasValidEnd : hasValidStart;
+
   const hasRecordsInRange = (start: string | null, end: string) =>
-    expenses.some((e) => (!start || e.expense_date >= start) && e.expense_date <= end);
+    expenses.some(
+      (e) =>
+        isCountableExpenseStatus(e.status) &&
+        (!start || e.expense_date >= start) &&
+        e.expense_date <= end
+    );
 
   const checkCoverage = (start: string | null, end: string): boolean => {
     if (hasRecordsInRange(start, end)) return true;
@@ -255,6 +311,16 @@ export function getExpensePeriodOptions(
       priorStartDate: dayBeforeYesterdayStr,
       priorEndDate: dayBeforeYesterdayStr,
       priorLabel: "vs prior day",
+    },
+    {
+      value: "last_7_days",
+      label: "Last 7 Days",
+      shortLabel: "Last 7D",
+      startDate: last7Start,
+      endDate: todayStr,
+      priorStartDate: prior7Start,
+      priorEndDate: prior7End,
+      priorLabel: "vs prior 7d",
     },
     {
       value: "last_month",
@@ -306,15 +372,27 @@ export function getExpensePeriodOptions(
       priorEndDate: null,
       priorLabel: "",
     },
+    {
+      value: "custom",
+      label: `Custom (${formatDayShort(customStart)} – ${formatDayShort(customEnd)})`,
+      shortLabel: "Custom",
+      startDate: customStart,
+      endDate: customEnd,
+      priorStartDate: null,
+      priorEndDate: null,
+      priorLabel: "",
+    },
   ];
 
   return raw.map((opt) => {
-    // Always keep Today, This Month, This Year, All Time accessible; hide pre-coverage options
+    // Always keep Today, Last 7 Days, This Month, This Year, All Time, Custom accessible; hide pre-coverage options
     const alwaysKeep =
       opt.value === "this_month" ||
       opt.value === "today" ||
+      opt.value === "last_7_days" ||
       opt.value === "this_year" ||
-      opt.value === "all_time";
+      opt.value === "all_time" ||
+      opt.value === "custom";
 
     // Multi-month windows are only distinct/useful when coverage extends prior to current month
     const isMultiMonthWindow =
@@ -342,20 +420,26 @@ export function isValidExpensePeriod(val: string | null | undefined): val is Exp
   return (
     val === "today" ||
     val === "yesterday" ||
+    val === "last_7_days" ||
     val === "this_month" ||
     val === "last_month" ||
     val === "last_3_months" ||
     val === "last_6_months" ||
     val === "this_year" ||
-    val === "all_time"
+    val === "all_time" ||
+    val === "custom"
   );
 }
 
-export function filterExpensesByPeriod<T extends Pick<ExpenseAnalyticsRecord, "expense_date">>(
+export function filterExpensesByPeriod<
+  T extends Pick<ExpenseAnalyticsRecord, "id" | "amount" | "expense_date"> & {
+    status?: string | null;
+  }
+>(
   expenses: ReadonlyArray<T>,
   periodOption: Pick<ExpensePeriodOption, "startDate" | "endDate">
 ): T[] {
-  return expenses.filter((e) => {
+  return filterCountableExpenses(expenses).filter((e) => {
     if (periodOption.startDate && e.expense_date < periodOption.startDate) return false;
     if (e.expense_date > periodOption.endDate) return false;
     return true;
@@ -365,23 +449,29 @@ export function filterExpensesByPeriod<T extends Pick<ExpenseAnalyticsRecord, "e
 /**
  * Computes safe trend buckets for the selected reporting period.
  * - today / yesterday: single business-date bucket (never fabricates hourly points)
- * - this_month / last_month: daily grouping bounded by coverageStartDate (never fabricates pre-coverage days)
+ * - last_7_days / this_month / last_month: daily grouping bounded by coverageStartDate
  * - last_3_months: weekly grouping bounded by coverageStartDate
  * - last_6_months / this_year / all_time: monthly grouping bounded by coverageStartDate
+ * - custom: daily (<=35d), weekly (<=120d), or monthly
  */
 export function buildExpenseTrendBuckets(
-  expenses: ReadonlyArray<Pick<ExpenseAnalyticsRecord, "expense_date" | "amount">>,
+  expenses: ReadonlyArray<
+    Pick<ExpenseAnalyticsRecord, "id" | "expense_date" | "amount"> & {
+      status?: string | null;
+    }
+  >,
   periodOption: Pick<ExpensePeriodOption, "value" | "startDate" | "endDate">,
   coverageStartDate: string | null
 ): ExpenseTrendBucket[] {
-  if (expenses.length === 0) return [];
+  const countable = filterCountableExpenses(expenses);
+  if (countable.length === 0) return [];
 
   // Map date -> { amount, count }
   const byDate = new Map<string, { amount: number; count: number }>();
-  let minDateInSet = expenses[0].expense_date;
-  let maxDateInSet = expenses[0].expense_date;
+  let minDateInSet = countable[0].expense_date;
+  let maxDateInSet = countable[0].expense_date;
 
-  for (const exp of expenses) {
+  for (const exp of countable) {
     const cur = byDate.get(exp.expense_date) || { amount: 0, count: 0 };
     cur.amount += Number(exp.amount);
     cur.count += 1;
@@ -391,7 +481,11 @@ export function buildExpenseTrendBuckets(
   }
 
   // 1. Single-day periods: date-only records must not fabricate hourly series
-  if (periodOption.value === "today" || periodOption.value === "yesterday") {
+  if (
+    periodOption.value === "today" ||
+    periodOption.value === "yesterday" ||
+    (periodOption.value === "custom" && periodOption.startDate === periodOption.endDate)
+  ) {
     const targetDate = periodOption.startDate || periodOption.endDate;
     const entry = byDate.get(targetDate) || { amount: 0, count: 0 };
     return [
@@ -415,17 +509,32 @@ export function buildExpenseTrendBuckets(
       : periodStart;
   const boundedEnd = periodOption.endDate > maxDateInSet ? periodOption.endDate : maxDateInSet;
 
-  // 2. Monthly periods: daily buckets
-  if (periodOption.value === "this_month" || periodOption.value === "last_month") {
+  const spanDays =
+    Math.round(
+      (new Date(`${boundedEnd}T00:00:00Z`).getTime() -
+        new Date(`${boundedStart}T00:00:00Z`).getTime()) /
+        86400000
+    ) + 1;
+
+  // 2. Short windows (last_7_days, this_month, last_month, or <=35d custom): daily buckets
+  if (
+    periodOption.value === "last_7_days" ||
+    periodOption.value === "this_month" ||
+    periodOption.value === "last_month" ||
+    (periodOption.value === "custom" && spanDays <= 35)
+  ) {
     const buckets: ExpenseTrendBucket[] = [];
     let cursor = boundedStart;
     let guard = 0;
-    while (cursor <= boundedEnd && guard < 35) {
+    while (cursor <= boundedEnd && guard < 36) {
       const entry = byDate.get(cursor) || { amount: 0, count: 0 };
       const dayNum = Number(cursor.slice(8, 10));
       buckets.push({
         key: cursor,
-        label: String(dayNum),
+        label:
+          periodOption.value === "last_7_days" || periodOption.value === "custom"
+            ? formatDayShort(cursor)
+            : String(dayNum),
         fullLabel: formatDayShort(cursor),
         amount: Math.round(entry.amount * 100) / 100,
         count: entry.count,
@@ -436,8 +545,11 @@ export function buildExpenseTrendBuckets(
     return buckets;
   }
 
-  // 3. Last 3 Months: weekly buckets
-  if (periodOption.value === "last_3_months") {
+  // 3. Last 3 Months or medium custom range: weekly buckets
+  if (
+    periodOption.value === "last_3_months" ||
+    (periodOption.value === "custom" && spanDays <= 120)
+  ) {
     const buckets: ExpenseTrendBucket[] = [];
     let cursor = boundedStart;
     let guard = 0;
@@ -506,16 +618,28 @@ export function buildExpenseTrendBuckets(
 }
 
 export function buildCategoryBreakdown(
-  expenses: ReadonlyArray<Pick<ExpenseAnalyticsRecord, "category" | "amount">>
+  expenses: ReadonlyArray<
+    Pick<ExpenseAnalyticsRecord, "category" | "amount"> & {
+      id?: string;
+      status?: string | null;
+    }
+  >
 ): {
   total: number;
   items: ExpenseCategoryBreakdownItem[];
 } {
   const map = new Map<string, { amount: number; count: number }>();
+  const seenIds = new Set<string>();
   let total = 0;
 
   for (const e of expenses) {
+    if (e.id) {
+      if (seenIds.has(e.id)) continue;
+      seenIds.add(e.id);
+    }
+    if (!isCountableExpenseStatus(e.status)) continue;
     const amt = Number(e.amount);
+    if (!Number.isFinite(amt) || amt <= 0) continue;
     total += amt;
     const cur = map.get(e.category) || { amount: 0, count: 0 };
     cur.amount += amt;

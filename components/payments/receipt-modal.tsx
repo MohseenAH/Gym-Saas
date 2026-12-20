@@ -241,6 +241,42 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
       ? "Refunded Amount"
       : "Total Amount Paid";
 
+  const modalTitleText =
+    status === "pending"
+      ? "Payment Submission"
+      : status === "rejected"
+      ? "Declined Payment Notice"
+      : status === "refunded"
+      ? "Refund Record"
+      : "Payment Receipt";
+
+  const modalSubtitleText =
+    status === "pending"
+      ? "Payment claim awaiting front-desk verification."
+      : status === "rejected"
+      ? "Declined payment submission record."
+      : status === "refunded"
+      ? "Refunded transaction summary."
+      : "Receipt for the recorded payment.";
+
+  const shareDocumentTitle =
+    status === "pending"
+      ? "Payment Submission Summary (Pending Verification)"
+      : status === "rejected"
+      ? "Declined Payment Notice"
+      : status === "refunded"
+      ? "Refund Record"
+      : "Official Payment Receipt";
+
+  const footerNoticeText =
+    status === "pending"
+      ? "Pending verification summary — not a confirmed payment receipt."
+      : status === "rejected"
+      ? "Declined payment record — amount was not confirmed."
+      : status === "refunded"
+      ? "Recorded refund summary."
+      : "This is a computer-generated payment receipt.";
+
   const cleanPhone = receipt.memberPhone.replace(/\D/g, "");
   const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
   const duesWaLine =
@@ -253,8 +289,8 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
       : "";
 
   const waShareUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
-    `🧾 *${receipt.gymName} — Official Payment Receipt*\n\n` +
-      `Receipt No: ${receiptNo}\n` +
+    `🧾 *${receipt.gymName} — ${shareDocumentTitle}*\n\n` +
+      `${isConfirmed ? "Receipt No" : "Reference No"}: ${receiptNo}\n` +
       `Date: ${formattedDate}${paymentTimeStr ? `, ${paymentTimeStr}` : ""} (${istDateStr})\n` +
       `Member: ${receipt.memberName}\n` +
       `Phone: ${receipt.memberPhone}\n` +
@@ -277,7 +313,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
 
   function handleCopyDetails() {
     const text =
-      `Receipt ${receiptNo}\n` +
+      `${modalTitleText} ${receiptNo}\n` +
       `Gym: ${receipt.gymName} (${receipt.branchName})\n` +
       `Member: ${receipt.memberName} (${receipt.memberPhone})\n` +
       `Item: ${receipt.planName || "Gym Membership Subscription"}\n` +
@@ -317,7 +353,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
     >
       <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[94vh] sm:max-w-[620px] bg-background sm:bg-card text-foreground sm:border sm:border-border sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden print:h-auto print:max-h-none print:max-w-none print:border-0 print:shadow-none print:rounded-none print:bg-white">
         {/* Mobile Sticky Application Header */}
-        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card/95 backdrop-blur-sm shrink-0 print:hidden">
+        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card shrink-0 print:hidden">
           <button
             type="button"
             onClick={onClose}
@@ -328,7 +364,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
           </button>
           <div className="text-center min-w-0">
             <h2 className="text-base font-bold text-foreground truncate">
-              Payment Receipt
+              {modalTitleText}
             </h2>
           </div>
           <div className="w-10" aria-hidden="true" />
@@ -345,10 +381,10 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                 id="payment-receipt-modal-title"
                 className="text-base font-bold text-foreground truncate"
               >
-                Payment Receipt
+                {modalTitleText}
               </h2>
               <p className="text-xs text-muted-foreground truncate">
-                Receipt for the recorded payment.
+                {modalSubtitleText}
               </p>
             </div>
           </div>
@@ -363,7 +399,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
         </div>
 
         {/* Scrollable Document Viewport */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 bg-muted/35 print:bg-white print:p-0 print:overflow-visible">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 bg-muted print:bg-white print:p-0 print:overflow-visible">
           {/* Professional White Business Document Surface */}
           <div
             id="printable-receipt"
@@ -477,11 +513,6 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                   <div className="text-sm font-bold text-slate-900 break-words">
                     {receipt.memberName}
                   </div>
-                  {receipt.memberId && (
-                    <div className="text-[11px] font-mono text-slate-600">
-                      Member ID: #{receipt.memberId.slice(0, 8).toUpperCase()}
-                    </div>
-                  )}
                   <div className="text-xs text-slate-600 flex items-center gap-1">
                     <Phone className="w-3 h-3 text-slate-400 shrink-0" />
                     <span>{receipt.memberPhone}</span>
@@ -538,7 +569,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                 <span>Membership Details</span>
               </div>
 
-              <div className="p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="min-w-0">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                     Plan / Membership
@@ -549,7 +580,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                 </div>
 
                 {membershipPeriodText && (
-                  <div className="min-w-0">
+                  <div className="min-w-0 sm:text-right">
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                       Membership Period
                     </div>
@@ -559,18 +590,6 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                     </div>
                   </div>
                 )}
-
-                <div className="sm:text-right min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    Amount
-                  </div>
-                  <div className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                    ₹
-                    {receipt.amount.toLocaleString("en-IN", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </div>
-                </div>
               </div>
             </div>
 
@@ -695,7 +714,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                   Thank you for being a part of our fitness community.
                 </p>
                 <p className="text-[10px] text-slate-500 mt-0.5">
-                  This is a computer-generated payment receipt.
+                  {footerNoticeText}
                 </p>
               </div>
 
@@ -712,7 +731,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
         </div>
 
         {/* H. Safe-Area-Aware Sticky Action Footer (Outside Printable Area) */}
-        <div className="shrink-0 border-t border-border bg-card/95 backdrop-blur-sm px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 grid grid-cols-3 gap-2 sm:gap-3 print:hidden">
+        <div className="shrink-0 border-t border-border bg-card px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 grid grid-cols-3 gap-2 sm:gap-3 print:hidden">
           <button
             type="button"
             onClick={handlePrint}
@@ -744,7 +763,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
             rel="noopener noreferrer"
             className="h-11 px-2.5 sm:px-4 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
+            <WhatsAppIcon className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline truncate">Share via WhatsApp</span>
             <span className="sm:hidden">Share</span>
           </a>

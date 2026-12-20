@@ -28,7 +28,7 @@ vi.mock("@/lib/auth/guard", () => ({
 
 // Mutable mock state for Supabase
 let mockBranches: Array<{ id: string; gym_id: string; name?: string }> = [];
-let mockPlans: Array<{
+interface MockPlanRow {
   id: string;
   branch_id: string;
   name: string;
@@ -37,11 +37,20 @@ let mockPlans: Array<{
   price: number;
   is_active: boolean;
   branches: { gym_id: string };
-}> = [];
+}
+
+type MockPlanInsert = Omit<MockPlanRow, "id" | "branches"> & { id?: string };
+
+interface MockPlanUpdateRecord {
+  planId: string;
+  updates: Partial<MockPlanRow>;
+}
+
+let mockPlans: MockPlanRow[] = [];
 let mockMembershipsCountByPlan: Record<string, number> = {};
 let mockDeletedPlanIds: string[] = [];
-let mockInsertedPlans: any[] = [];
-let mockUpdatedPlans: any[] = [];
+let mockInsertedPlans: MockPlanInsert[] = [];
+let mockUpdatedPlans: MockPlanUpdateRecord[] = [];
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn().mockImplementation(async () => ({
@@ -82,9 +91,9 @@ vi.mock("@/lib/supabase/server", () => ({
               },
             }),
           }),
-          insert: (data: any) => {
+          insert: (data: MockPlanInsert) => {
             const newId = `plan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-            const created = { id: newId, ...data };
+            const created = { ...data, id: newId };
             mockInsertedPlans.push(created);
             return {
               select: () => ({
@@ -92,7 +101,7 @@ vi.mock("@/lib/supabase/server", () => ({
               }),
             };
           },
-          update: (updates: any) => ({
+          update: (updates: Partial<MockPlanRow>) => ({
             eq: (_col: string, planId: string) => {
               mockUpdatedPlans.push({ planId, updates });
               const idx = mockPlans.findIndex((p) => p.id === planId);
@@ -313,8 +322,8 @@ describe("Phase B: Flexible Membership Plan Studio Suite", () => {
   // ==========================================================================
   // 4. Deletion Guard & Referenced Contracts Invariant
   // ==========================================================================
-  describe("deletePlanAction & Safe Deletion Guard", () => {
-    it("BLOCKS hard deletion when contracts reference the plan and returns exact error message", async () => {
+  describe("deletePlanAction & Soft Archival Replacement", () => {
+    it("archives active plan cleanly even when contracts reference it (never hard deletes)", async () => {
       // Simulate that 5 active/historical member contracts reference this plan
       mockMembershipsCountByPlan[planId] = 5;
 
@@ -323,16 +332,15 @@ describe("Phase B: Flexible Membership Plan Studio Suite", () => {
         planId,
       });
 
-      expect(res.success).toBe(false);
-      expect(res.error).toBe(
-        "Cannot delete plan with existing member contracts. Archive it instead."
-      );
-      // Ensure the plan was NOT deleted
+      expect(res.success).toBe(true);
+      expect(res.archived).toBe(true);
+      expect(res.message).toContain("has been archived");
+      // Ensure the plan was NOT permanently deleted, and was archived via is_active = false
       expect(mockDeletedPlanIds).not.toContain(planId);
-      expect(mockPlans.find((p) => p.id === planId)).toBeDefined();
+      expect(mockPlans.find((p) => p.id === planId)?.is_active).toBe(false);
     });
 
-    it("permits hard deletion when zero contracts reference the plan", async () => {
+    it("archives plan safely via is_active = false when zero contracts reference it", async () => {
       mockMembershipsCountByPlan[planId] = 0;
 
       const res = await deletePlanAction({
@@ -341,12 +349,13 @@ describe("Phase B: Flexible Membership Plan Studio Suite", () => {
       });
 
       expect(res.success).toBe(true);
-      expect(res.message).toContain("has been permanently deleted");
-      expect(mockDeletedPlanIds).toContain(planId);
-      expect(mockPlans.find((p) => p.id === planId)).toBeUndefined();
+      expect(res.archived).toBe(true);
+      expect(res.message).toContain("has been archived");
+      expect(mockDeletedPlanIds).toHaveLength(0);
+      expect(mockPlans.find((p) => p.id === planId)?.is_active).toBe(false);
     });
 
-    it("blocks deletion of a plan belonging to another gym", async () => {
+    it("blocks archival of a plan belonging to another gym", async () => {
       const foreignPlanId = "99999999-9999-4999-a999-999999999999";
       mockPlans = [
         {

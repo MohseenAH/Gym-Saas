@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useCallback, useSyncExternalStore } from "react";
 import {
   ThemeId,
   VALID_THEMES,
@@ -30,7 +30,7 @@ export const THEME_CONFIGS: Record<
     label: "Titanium Chalk",
     description: "Crisp architectural chalk-white with sharp zinc contrast (Default Light).",
     primaryColor: "#18181B",
-    bgTone: "#F8F9FA",
+    bgTone: "#F4F5F7",
     mode: "light",
     swatchColors: ["#FFFFFF", "#18181B"],
   },
@@ -38,7 +38,7 @@ export const THEME_CONFIGS: Record<
     label: "Glacier Frost",
     description: "Clean, crisp sapphire & glacier-white SaaS.",
     primaryColor: "#2563EB",
-    bgTone: "#DCEAF7",
+    bgTone: "#E6EFF8",
     mode: "light",
     swatchColors: ["#FFFFFF", "#2563EB"],
   },
@@ -46,17 +46,17 @@ export const THEME_CONFIGS: Record<
     label: "Obsidian Champagne",
     description: "Premium, elegant dark luxury with warm champagne gold.",
     primaryColor: "#C9A66B",
-    bgTone: "#171717",
+    bgTone: "#111111",
     mode: "dark",
-    swatchColors: ["#242424", "#C9A66B"],
+    swatchColors: ["#1C1C1C", "#C9A66B"],
   },
   "obsidian-ember": {
     label: "Obsidian Ember",
     description: "Deep obsidian charcoal with high-contrast ember orange accents.",
     primaryColor: "#FF6500",
-    bgTone: "#121212",
+    bgTone: "#0E0E10",
     mode: "dark",
-    swatchColors: ["#1C1C1C", "#FF6500"],
+    swatchColors: ["#1A1A1D", "#FF6500"],
   },
 };
 
@@ -117,10 +117,12 @@ export function setGymTheme(theme: ThemeId | string) {
   if (typeof window === "undefined") return;
   try {
     const valid = normalizeTheme(theme);
+    const dark = isDarkTheme(valid);
     localStorage.setItem("gymapra_theme", valid);
     document.documentElement.setAttribute("data-theme", valid);
     document.documentElement.dataset.theme = valid;
-    document.documentElement.classList.toggle("dark", isDarkTheme(valid));
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
     window.dispatchEvent(new CustomEvent("gymapra-theme-change", { detail: valid }));
   } catch {
     // Ignore storage errors
@@ -130,52 +132,43 @@ export function setGymTheme(theme: ThemeId | string) {
 export const applyTheme = setGymTheme;
 export const setTheme = setGymTheme;
 
-export function useGymTheme() {
-  const [theme, setThemeState] = useState<ThemeId>(DEFAULT_THEME_ID);
+function applyThemeToDocument(theme: ThemeId) {
+  if (typeof document === "undefined") return;
+  const dark = isDarkTheme(theme);
+  document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+}
 
-  const syncTheme = useCallback(() => {
-    const current = getStoredTheme();
-    setThemeState(current);
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-theme", current);
-      document.documentElement.dataset.theme = current;
-      document.documentElement.classList.toggle("dark", isDarkTheme(current));
+function subscribeThemeStore(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === "gymapra_theme") {
+      onStoreChange();
     }
-  }, []);
+  };
+  window.addEventListener("gymapra-theme-change", onStoreChange);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener("gymapra-theme-change", onStoreChange);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+export function useGymTheme() {
+  const theme = useSyncExternalStore(
+    subscribeThemeStore,
+    getStoredTheme,
+    () => DEFAULT_THEME_ID
+  );
 
   useEffect(() => {
-    // Apply immediately on mount
-    syncTheme();
-
-    // Listen for theme changes across components and browser tabs
-    const handleThemeChange = (e: Event) => {
-      const customEvt = e as CustomEvent<ThemeId | string>;
-      if (customEvt && customEvt.detail) {
-        const valid = normalizeTheme(customEvt.detail);
-        setThemeState(valid);
-        if (typeof document !== "undefined") {
-          document.documentElement.setAttribute("data-theme", valid);
-          document.documentElement.dataset.theme = valid;
-          document.documentElement.classList.toggle("dark", isDarkTheme(valid));
-        }
-      } else {
-        syncTheme();
-      }
-    };
-
-    window.addEventListener("gymapra-theme-change", handleThemeChange);
-    window.addEventListener("storage", handleThemeChange);
-
-    return () => {
-      window.removeEventListener("gymapra-theme-change", handleThemeChange);
-      window.removeEventListener("storage", handleThemeChange);
-    };
-  }, [syncTheme]);
+    applyThemeToDocument(theme);
+  }, [theme]);
 
   const changeTheme = useCallback((newTheme: ThemeId | string) => {
-    const valid = normalizeTheme(newTheme);
-    setThemeState(valid);
-    setGymTheme(valid);
+    setGymTheme(newTheme);
   }, []);
 
   return {
