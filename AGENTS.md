@@ -33,15 +33,22 @@ Fix root causes instead of applying temporary patches.
 Never hide errors or fabricate verification results.
 
 ## Resource Efficiency
-Reuse existing context and previous findings.
-Search precisely; read only relevant files.
-Avoid repeated audits, redundant tool calls, and builds.
-Do not create unnecessary files, documentation, or skills.
-Use subagents only when they provide clear value.
-Keep reports concise.
 
-Minimize total effort, including rework.
-Never sacrifice correctness or security to save credits.
+- Use the smallest investigation necessary to complete the assigned task correctly.
+- Search for relevant symbols and files before reading large components. Read targeted sections instead of entire files where sufficient.
+- Reuse existing findings, test results and project context. Do not repeat completed investigations without new evidence.
+- Match reasoning depth and verification scope to task complexity and risk.
+- For routine UI changes, avoid repository-wide audits, architecture reviews and extensive planning.
+- Modify only assigned files. During parallel work, do not modify shared files without approval.
+- Run targeted verification first. Reserve full builds, repository-wide tests and exhaustive browser checks for batch completion or when explicitly required.
+- Do not repeatedly run failed commands without identifying and addressing the cause.
+- Use subagents only when their independent work provides substantial value.
+- Do not create unnecessary reports, temporary scripts, prototypes, documentation or skills.
+- Keep progress updates and final reports concise: changes, verification, blockers and untested behavior.
+- Stop when the acceptance criteria are satisfied. Do not pursue unrelated improvements.
+- If interrupted, provide a concise checkpoint so another session can resume without repeating the investigation.
+
+Minimize total effort, including rework. Never sacrifice correctness, security or necessary verification to save credits.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

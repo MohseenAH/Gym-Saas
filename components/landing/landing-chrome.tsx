@@ -114,63 +114,16 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
     const root = rootRef.current;
     if (!root) return;
 
-    let scrollFrame = 0;
     const reveals = Array.from(root.querySelectorAll<HTMLElement>(".ga-reveal"));
-    const pendingReveals = new Set<HTMLElement>(reveals);
-    let observer: IntersectionObserver | undefined;
+    let revealObserver: IntersectionObserver | undefined;
+    let navObserver: IntersectionObserver | undefined;
+    let heroObserver: IntersectionObserver | undefined;
 
     const revealElement = (el: HTMLElement) => {
-      if (!pendingReveals.has(el) && el.classList.contains("ga-in")) return;
+      if (el.classList.contains("ga-in")) return;
       el.classList.add("ga-in");
       el.removeAttribute("data-reveal-pending");
-      observer?.unobserve(el);
-      pendingReveals.delete(el);
-    };
-
-    const sweepReveals = (vh: number) => {
-      if (pendingReveals.size === 0) return;
-      const thresholdY = vh * 0.96;
-      const toReveal: HTMLElement[] = [];
-      for (const el of pendingReveals) {
-        if (el.getBoundingClientRect().top <= thresholdY) {
-          toReveal.push(el);
-        }
-      }
-      for (const el of toReveal) {
-        revealElement(el);
-      }
-    };
-
-    const syncScrollState = () => {
-      scrollFrame = 0;
-      const y = window.scrollY;
-      const vh = window.innerHeight;
-      const max = document.documentElement.scrollHeight - vh;
-      const progress = max > 0 ? Math.min(1, y / max) : 0;
-
-      let nextActive = "";
-      if (y > 36) {
-        for (const item of NAV_LINKS) {
-          const el = document.querySelector(item.href);
-          if (el && el.getBoundingClientRect().top < 170) {
-            nextActive = item.href;
-          }
-        }
-      }
-
-      root.style.setProperty("--ga-progress", progress.toFixed(4));
-      root.classList.toggle("ga-hero-away", y > vh * 1.15);
-
-      sweepReveals(vh);
-
-      const isCompact = y > 36;
-      setScrolled((prev) => (prev === isCompact ? prev : isCompact));
-      setActiveHash((prev) => (prev === nextActive ? prev : nextActive));
-    };
-
-    const handleScroll = () => {
-      if (scrollFrame) return;
-      scrollFrame = requestAnimationFrame(syncScrollState);
+      revealObserver?.unobserve(el);
     };
 
     const handleVisibility = () => {
@@ -178,35 +131,24 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
     };
 
     if (!prefersReduced && "IntersectionObserver" in window) {
-      const vh = window.innerHeight;
-      // Reveal anything already inside or above the viewport immediately before marking remaining items pending
+      // Single IntersectionObserver for all .ga-reveal elements (zero scroll polling / getBoundingClientRect loops).
+      // Use threshold 0.01 + rootMargin so tall mobile blocks (360px–390px) always trigger reliably.
       for (const node of reveals) {
-        if (node.getBoundingClientRect().top <= vh * 0.96) {
-          revealElement(node);
-        } else {
-          node.setAttribute("data-reveal-pending", "true");
-        }
+        node.setAttribute("data-reveal-pending", "true");
       }
 
-      if (pendingReveals.size > 0) {
-        observer = new IntersectionObserver(
-          (entries) => {
-            const currentVh = window.innerHeight;
-            for (const entry of entries) {
-              const target = entry.target as HTMLElement;
-              if (
-                entry.isIntersecting ||
-                entry.boundingClientRect.top <= currentVh * 0.96
-              ) {
-                revealElement(target);
-              }
+      revealObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              revealElement(entry.target as HTMLElement);
             }
-          },
-          { threshold: 0, rootMargin: "0px 0px 40px 0px" }
-        );
-        for (const node of pendingReveals) {
-          observer.observe(node);
-        }
+          }
+        },
+        { threshold: 0.01, rootMargin: "0px 0px -4% 0px" }
+      );
+      for (const node of reveals) {
+        revealObserver.observe(node);
       }
     } else {
       for (const node of reveals) {
@@ -214,23 +156,67 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (window.scrollY > 36) {
-      handleScroll();
+    if ("IntersectionObserver" in window) {
+      // Observe hero section to toggle compact navbar & pause hero animations offscreen (zero scroll listener).
+      const heroEl = document.getElementById("top");
+      if (heroEl) {
+        heroObserver = new IntersectionObserver(
+          (entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            const isHeroAway = !entry.isIntersecting;
+            root.classList.toggle("ga-hero-away", isHeroAway);
+            setScrolled((prev) => (prev === isHeroAway ? prev : isHeroAway));
+          },
+          { threshold: 0 }
+        );
+        heroObserver.observe(heroEl);
+      }
+
+      // Observe nav target sections for activeHash without getBoundingClientRect() scroll loops.
+      const navSections = NAV_LINKS.map((item) => ({
+        href: item.href,
+        el: document.querySelector<HTMLElement>(item.href),
+      })).filter(
+        (entry): entry is { href: (typeof NAV_LINKS)[number]["href"]; el: HTMLElement } =>
+          Boolean(entry.el)
+      );
+
+      if (navSections.length > 0) {
+        const visibleSet = new Set<string>();
+        navObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              const match = navSections.find((s) => s.el === entry.target);
+              if (!match) continue;
+              if (entry.isIntersecting) visibleSet.add(match.href);
+              else visibleSet.delete(match.href);
+            }
+            let nextActive = "";
+            for (const s of navSections) {
+              if (visibleSet.has(s.href)) {
+                nextActive = s.href;
+                break;
+              }
+            }
+            setActiveHash((prev) => (prev === nextActive ? prev : nextActive));
+          },
+          { rootMargin: "-20% 0px -65% 0px", threshold: 0 }
+        );
+        for (const s of navSections) {
+          navObserver.observe(s.el);
+        }
+      }
     }
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleScroll, { passive: true });
-    window.addEventListener("orientationchange", handleScroll, { passive: true });
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
-      if (scrollFrame) cancelAnimationFrame(scrollFrame);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleScroll);
-      window.removeEventListener("orientationchange", handleScroll);
       document.removeEventListener("visibilitychange", handleVisibility);
-      observer?.disconnect();
+      revealObserver?.disconnect();
+      navObserver?.disconnect();
+      heroObserver?.disconnect();
     };
   }, [prefersReduced]);
 
