@@ -247,14 +247,14 @@ export function AssignMembershipModal({
       title="Assign Membership"
       subtitle="Give a membership plan to a member."
       icon={<UserPlus className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[700px]"
+      maxWidthClass="md:max-w-[760px]"
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="h-10 sm:h-11 px-4 rounded-xl border border-border bg-card hover:bg-muted text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-4 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -262,7 +262,7 @@ export function AssignMembershipModal({
             type="submit"
             form="assign-membership-form"
             disabled={loading || availablePlans.length === 0 || !selectedMember}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 h-10 sm:h-11 px-5 rounded-xl bg-primary hover:opacity-95 text-primary-foreground text-sm font-bold shadow-md shadow-primary/20 transition-all disabled:opacity-50 cursor-pointer"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 min-h-[44px] md:min-h-0 md:h-10 px-5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -274,341 +274,398 @@ export function AssignMembershipModal({
         </div>
       }
     >
-      <form id="assign-membership-form" onSubmit={handleSubmit} className="space-y-5">
+      <form id="assign-membership-form" onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <div
             role="alert"
-            className="p-3 bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-semibold"
+            className="p-3 bg-destructive-bg border border-destructive-border text-destructive-foreground rounded-[10px] text-xs font-medium"
           >
             {error}
           </div>
         )}
 
-        {/* Section 1: Member */}
-        <section className="space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Member
-          </h3>
-
-          {selectedMember && (
-            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-muted/35 border border-border">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-primary/15 text-primary border border-primary/25 flex items-center justify-center text-xs font-bold shrink-0">
-                  {getInitials(selectedMember.fullName)}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-foreground truncate">
-                    {selectedMember.fullName}
-                  </div>
-                  <div className="text-xs text-muted-foreground truncate">
-                    {selectedMember.phone}
-                    {selectedMember.branchName ? ` · ${selectedMember.branchName}` : ""}
-                  </div>
-                </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start">
+          {/* Left Column: Member, Plan & Payment Controls */}
+          <div className="space-y-4 min-w-0">
+            {/* Section 1: Member */}
+            <section className="space-y-2.5">
+              <div className="border-b border-divider pb-1.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Member
+                </h3>
               </div>
-              <span className="shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
-                Ready to Assign
-              </span>
-            </div>
-          )}
 
-          {(!initialMemberId || members.length > 1) && (
-            <div className="space-y-2">
-              {members.length > 5 && (
-                <div className="relative">
-                  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    type="text"
-                    aria-label="Search member by name or phone"
-                    placeholder="Search member by name or phone..."
-                    value={memberSearch}
-                    onChange={(e) => setMemberSearch(e.target.value)}
-                    className="w-full h-10 pl-9 pr-3 bg-muted/40 border border-input rounded-xl text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-                  />
-                </div>
-              )}
-              <select
-                aria-label="Select member"
-                value={selectedMemberId}
-                onChange={(e) => {
-                  setSelectedMemberId(e.target.value);
-                  setSelectedPlanId("");
-                  setAmountPaidOverride(null);
-                }}
-                required
-                className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-              >
-                {filteredMembers.length === 0 ? (
-                  <option value="">No matching members</option>
-                ) : (
-                  filteredMembers.map((m) => (
-                    <option key={m.id} value={m.id} className="bg-popover text-popover-foreground">
-                      {m.fullName} ({m.phone}) {m.branchName ? `• ${m.branchName}` : ""}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-          )}
-        </section>
-
-        {/* Section 2: Membership Details */}
-        <section className="space-y-3">
-          <div className="border-b border-border/70 pb-1.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Membership Details
-            </h3>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
-            <div>
-              <label
-                htmlFor="assign-plan-select"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Membership Plan <span className="text-rose-500">*</span>
-              </label>
-              {availablePlans.length === 0 ? (
-                <div className="p-3 bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 rounded-xl text-xs flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>No active plans for this member&apos;s branch.</span>
-                </div>
-              ) : (
-                <select
-                  id="assign-plan-select"
-                  value={effectivePlanId}
-                  onChange={(e) => handleSelectPlan(e.target.value)}
-                  required
-                  className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-                >
-                  {availablePlans.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-popover text-popover-foreground">
-                      {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} days)
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {/* Selected Plan Details Card */}
-            {currentPlan && (
-              <div className="p-3 rounded-xl bg-muted/30 border border-border flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-primary/12 text-primary flex items-center justify-center shrink-0">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-foreground truncate">
-                      {currentPlan.name}
+              {(!initialMemberId || members.length > 1) ? (
+                <div className="space-y-2">
+                  {members.length > 5 && (
+                    <div className="relative flex items-center">
+                      <Search className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                      <input
+                        type="text"
+                        aria-label="Search member by name or phone"
+                        placeholder="Search member by name or phone..."
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                      />
                     </div>
-                    <div className="text-xs text-muted-foreground">
-                      {currentPlan.durationDays} days validity
+                  )}
+                  <select
+                    aria-label="Select member"
+                    value={selectedMemberId}
+                    onChange={(e) => {
+                      setSelectedMemberId(e.target.value);
+                      setSelectedPlanId("");
+                      setAmountPaidOverride(null);
+                    }}
+                    required
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                  >
+                    {filteredMembers.length === 0 ? (
+                      <option value="" className="bg-card text-foreground">No matching members</option>
+                    ) : (
+                      filteredMembers.map((m) => (
+                        <option key={m.id} value={m.id} className="bg-card text-foreground">
+                          {m.fullName} ({m.phone}) {m.branchName ? `• ${m.branchName}` : ""}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              ) : selectedMember ? (
+                <div className="flex items-center justify-between gap-3 p-3 rounded-[11px] bg-card-elevated border border-border">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center text-xs font-bold shrink-0">
+                      {getInitials(selectedMember.fullName)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-foreground truncate">
+                        {selectedMember.fullName}
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate">
+                        {selectedMember.phone}
+                        {selectedMember.branchName ? ` · ${selectedMember.branchName}` : ""}
+                      </div>
                     </div>
                   </div>
                 </div>
-                <div className="text-sm font-bold text-primary tabular-nums shrink-0">
-                  ₹{currentPlan.price.toLocaleString("en-IN")}
-                </div>
-              </div>
-            )}
-          </div>
+              ) : null}
+            </section>
 
-          {/* Start Date & Read-only Auto-calculated Expiry Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="assign-start-date"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Start Date <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-3.5 pointer-events-none" />
-                <input
-                  id="assign-start-date"
-                  type="date"
-                  required
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full h-11 pl-10 pr-3.5 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-                />
+            {/* Section 2: Membership Details */}
+            <section className="space-y-3.5">
+              <div className="border-b border-divider pb-1.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Membership details
+                </h3>
               </div>
-            </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-foreground">Expiry Date</span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
-                  <Lock className="w-3 h-3" />
-                  <span>Auto-calculated</span>
-                </span>
-              </div>
-              <div
-                aria-readonly="true"
-                className="w-full h-11 px-3.5 bg-muted/50 border border-border rounded-xl text-sm font-semibold text-foreground flex items-center gap-2 tabular-nums"
-              >
-                <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>{calculatedEndDate ? formatDate(calculatedEndDate) : "—"}</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 3: Payment Information */}
-        <section className="space-y-3">
-          <div className="border-b border-border/70 pb-1.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Payment Information
-            </h3>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
-            <div className="md:col-span-7 space-y-3">
               <div>
-                <span className="block text-xs font-semibold text-foreground mb-1.5">
-                  Payment Option <span className="text-rose-500">*</span>
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: "full" as const, label: "Full Payment" },
-                    { id: "partial" as const, label: "Partial" },
-                    { id: "later" as const, label: "Pay Later" },
-                  ].map((opt) => {
-                    const active = derivedPaymentMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => handleSelectPaymentPreset(opt.id)}
-                        className={`h-10 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center justify-center ${
-                          active
-                            ? "bg-primary/12 border-primary text-primary shadow-2xs"
-                            : "bg-muted/30 border-border text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <label
+                  htmlFor="assign-plan-select"
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
+                </label>
+                {availablePlans.length === 0 ? (
+                  <div className="p-3 bg-warning-bg border border-warning-border text-warning-foreground rounded-[10px] text-xs flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>No active plans for this member&apos;s branch.</span>
+                  </div>
+                ) : (
+                  <select
+                    id="assign-plan-select"
+                    value={effectivePlanId}
+                    onChange={(e) => handleSelectPlan(e.target.value)}
+                    required
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                  >
+                    {availablePlans.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-card text-foreground">
+                        {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} days)
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Start Date & Read-only Auto-calculated Expiry Date */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
                   <label
-                    htmlFor="assign-amount-paid"
-                    className="block text-xs font-semibold text-foreground mb-1.5"
+                    htmlFor="assign-start-date"
+                    className="block text-sm font-medium text-foreground mb-1.5"
                   >
-                    Amount Collected (₹)
+                    Start date<span className="ml-0.5 text-destructive-foreground">*</span>
                   </label>
-                  <div className="relative">
-                    <IndianRupee className="w-4 h-4 text-muted-foreground absolute left-3 top-3 pointer-events-none" />
+                  <div className="relative flex items-center">
+                    <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
                     <input
-                      id="assign-amount-paid"
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      step="any"
-                      value={amountPaidStr}
-                      onChange={(e) => setAmountPaidOverride(e.target.value)}
-                      placeholder={currentPlan ? String(currentPlan.price) : "0"}
-                      className="w-full h-10 pl-9 pr-3 bg-muted/40 border border-input rounded-xl text-sm font-bold text-foreground tabular-nums focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+                      id="assign-start-date"
+                      type="date"
+                      required
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="assign-payment-method"
-                    className="block text-xs font-semibold text-foreground mb-1.5"
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-sm font-medium text-foreground">Expiry date</span>
+                    <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
+                      <Lock className="w-3 h-3" />
+                      <span>Auto-calculated</span>
+                    </span>
+                  </div>
+                  <div
+                    aria-readonly="true"
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-muted/60 border border-border rounded-[10px] text-sm font-semibold text-foreground flex items-center gap-2 tabular-nums"
                   >
-                    Payment Method
-                  </label>
-                  <select
-                    id="assign-payment-method"
-                    value={paymentMethod}
-                    onChange={(e) =>
-                      setPaymentMethod(
-                        e.target.value as
-                          | "cash"
-                          | "upi"
-                          | "card"
-                          | "bank_transfer"
-                          | "cheque"
-                          | "other"
-                      )
-                    }
-                    className="w-full h-10 px-3 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-                  >
-                    <option value="upi" className="bg-popover text-popover-foreground">
-                      UPI / GPay / PhonePe
-                    </option>
-                    <option value="cash" className="bg-popover text-popover-foreground">
-                      Cash
-                    </option>
-                    <option value="card" className="bg-popover text-popover-foreground">
-                      Card
-                    </option>
-                    <option value="bank_transfer" className="bg-popover text-popover-foreground">
-                      Bank Transfer
-                    </option>
-                    <option value="cheque" className="bg-popover text-popover-foreground">
-                      Cheque
-                    </option>
-                    <option value="other" className="bg-popover text-popover-foreground">
-                      Other
-                    </option>
-                  </select>
+                    <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span>{calculatedEndDate ? formatDate(calculatedEndDate) : "—"}</span>
+                  </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* Payment Summary Card */}
-            <div className="md:col-span-5 rounded-xl border border-border bg-muted/25 overflow-hidden">
-              <div className="px-3.5 py-2.5 border-b border-border/70 flex items-center gap-2 text-xs font-bold text-foreground">
-                <Receipt className="w-3.5 h-3.5 text-primary" />
-                <span>Payment Summary</span>
+            {/* Section 3: Payment Information */}
+            <section className="space-y-3.5">
+              <div className="border-b border-divider pb-1.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Payment information
+                </h3>
               </div>
-              <div className="p-3.5 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Plan Price</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    ₹{planPrice.toLocaleString("en-IN")}
+
+              <div className="space-y-3.5">
+                <div>
+                  <span className="block text-sm font-medium text-foreground mb-1.5">
+                    Payment option<span className="ml-0.5 text-destructive-foreground">*</span>
                   </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: "full" as const, label: "Full Payment" },
+                      { id: "partial" as const, label: "Partial" },
+                      { id: "later" as const, label: "Pay Later" },
+                    ].map((opt) => {
+                      const active = derivedPaymentMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleSelectPaymentPreset(opt.id)}
+                          className={`min-h-[44px] md:min-h-0 md:h-10 px-2.5 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center ${
+                            active
+                              ? "bg-accent border-primary text-accent-foreground"
+                              : "bg-card-elevated border-border text-muted-foreground hover:text-foreground hover:bg-hover"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Amount Paid</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    ₹{numPaid.toLocaleString("en-IN")}
-                  </span>
-                </div>
-                <div className="mt-1 p-2.5 rounded-lg bg-primary/12 border border-primary/20 flex items-center justify-between">
-                  <span className="font-bold text-primary">Balance Due</span>
-                  <span className="font-bold text-primary tabular-nums">
-                    ₹{balanceDue.toLocaleString("en-IN")}
-                  </span>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      htmlFor="assign-amount-paid"
+                      className="block text-sm font-medium text-foreground mb-1.5"
+                    >
+                      Amount collected (₹)
+                    </label>
+                    <div className="relative flex items-center">
+                      <IndianRupee className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                      <input
+                        id="assign-amount-paid"
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="any"
+                        value={amountPaidStr}
+                        onChange={(e) => setAmountPaidOverride(e.target.value)}
+                        placeholder={currentPlan ? String(currentPlan.price) : "0"}
+                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-bold text-foreground tabular-nums placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="assign-payment-method"
+                      className="block text-sm font-medium text-foreground mb-1.5"
+                    >
+                      Payment method
+                    </label>
+                    <select
+                      id="assign-payment-method"
+                      value={paymentMethod}
+                      onChange={(e) =>
+                        setPaymentMethod(
+                          e.target.value as
+                            | "cash"
+                            | "upi"
+                            | "card"
+                            | "bank_transfer"
+                            | "cheque"
+                            | "other"
+                        )
+                      }
+                      className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                    >
+                      <option value="upi" className="bg-card text-foreground">
+                        UPI / GPay / PhonePe
+                      </option>
+                      <option value="cash" className="bg-card text-foreground">
+                        Cash
+                      </option>
+                      <option value="card" className="bg-card text-foreground">
+                        Card
+                      </option>
+                      <option value="bank_transfer" className="bg-card text-foreground">
+                        Bank Transfer
+                      </option>
+                      <option value="cheque" className="bg-card text-foreground">
+                        Cheque
+                      </option>
+                      <option value="other" className="bg-card text-foreground">
+                        Other
+                      </option>
+                    </select>
+                  </div>
                 </div>
               </div>
-            </div>
+
+              <div>
+                <label
+                  htmlFor="assign-notes"
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Notes{" "}
+                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <input
+                  id="assign-notes"
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="e.g., Payment mode reference or enrollment note..."
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                />
+              </div>
+            </section>
           </div>
 
-          <div>
-            <label
-              htmlFor="assign-notes"
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Notes <span className="text-muted-foreground font-normal">(optional)</span>
-            </label>
-            <input
-              id="assign-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g., Payment mode reference or enrollment note..."
-              className="w-full h-10 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-            />
-          </div>
-        </section>
+          {/* Right Column: Sticky Validity & Payment Reconciliation Card */}
+          <aside className="space-y-3.5 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
+            {selectedMember && (
+              <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2.5">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center text-xs font-bold shrink-0">
+                      {getInitials(selectedMember.fullName)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-foreground truncate">
+                        {selectedMember.fullName}
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate">
+                        {selectedMember.phone}
+                        {selectedMember.branchName ? ` · ${selectedMember.branchName}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-divider flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Status
+                  </span>
+                  <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-success-bg text-success-foreground border border-success-border">
+                    Ready to Assign
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Validity & Plan Preview Card */}
+            {currentPlan && (
+              <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
+                <div className="flex items-center gap-2 pb-1.5 border-b border-divider text-sm font-semibold text-foreground">
+                  <Calendar className="w-3.5 h-3.5 text-primary" />
+                  <span>Validity preview</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Plan</span>
+                  <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
+                    {currentPlan.name}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Duration</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {currentPlan.durationDays} days
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Period</span>
+                  <span className="font-semibold text-foreground text-right tabular-nums text-xs">
+                    {startDate ? formatDate(startDate) : "—"} –{" "}
+                    {calculatedEndDate ? formatDate(calculatedEndDate) : "—"}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Payment Summary Callout Card */}
+            <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-divider">
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Receipt className="w-3.5 h-3.5 text-primary" />
+                  <span>Payment summary</span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
+                    derivedPaymentMode === "full"
+                      ? "bg-success-bg text-success-foreground border-success-border"
+                      : derivedPaymentMode === "partial"
+                      ? "bg-warning-bg text-warning-foreground border-warning-border"
+                      : "bg-accent text-accent-foreground border-primary/25"
+                  }`}
+                >
+                  {derivedPaymentMode === "full"
+                    ? "Full"
+                    : derivedPaymentMode === "partial"
+                    ? "Partial"
+                    : "Pay Later"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Plan Price</span>
+                <span className="font-semibold text-foreground tabular-nums">
+                  ₹{planPrice.toLocaleString("en-IN")}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Amount Paid</span>
+                <span className="font-bold text-success-foreground tabular-nums">
+                  ₹{numPaid.toLocaleString("en-IN")}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                <span className="font-semibold text-foreground">Balance Due</span>
+                <span
+                  className={`text-base font-bold tabular-nums ${
+                    balanceDue === 0 ? "text-success-foreground" : "text-warning-foreground"
+                  }`}
+                >
+                  ₹{balanceDue.toLocaleString("en-IN")}
+                </span>
+              </div>
+            </div>
+          </aside>
+        </div>
       </form>
     </ResponsiveMemberDialog>
   );

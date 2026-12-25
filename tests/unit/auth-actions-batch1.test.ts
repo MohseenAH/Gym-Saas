@@ -153,6 +153,17 @@ describe("Auth Server Actions (Batch 01)", () => {
     });
   });
 
+  it("does not imply delivery or reveal account state after verification resend", async () => {
+    const { resendVerificationEmailAction } = await import("@/lib/actions/auth");
+    for (const error of [null, { status: 400, code: "email_exists" }, { status: 404, code: "user_not_found" }]) {
+      mockSupabaseAuth.resend.mockResolvedValueOnce({ error });
+      await expect(resendVerificationEmailAction("owner@example.invalid")).resolves.toEqual({
+        success: true,
+        message: "If your email needs verification, check your inbox and spam folder. Already verified? Sign in.",
+      });
+    }
+  });
+
   it("handles resendVerificationEmailAction safely for valid, invalid, rate-limited, 5xx, and network errors", async () => {
     const { resendVerificationEmailAction } = await import("@/lib/actions/auth");
 

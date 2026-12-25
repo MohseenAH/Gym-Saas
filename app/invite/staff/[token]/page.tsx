@@ -1,9 +1,10 @@
 import { verifyInvitationTokenAction } from "@/lib/actions/invitations";
 import { getCachedUser } from "@/lib/supabase/server";
 import { StaffAcceptanceClient } from "./client";
-import { AlertTriangle } from "lucide-react";
-import { GymApraLogo } from "@/components/ui/gymapra-logo";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
+import { AuthIconBadge } from "@/components/auth/auth-primitives";
 
 interface PageProps {
   params: Promise<{ token: string }>;
@@ -12,7 +13,11 @@ interface PageProps {
 function getRealInviteEmail(email?: string | null): string | undefined {
   if (!email) return undefined;
   const trimmed = email.trim();
-  if (!trimmed || trimmed.endsWith("@wa.invite") || trimmed.endsWith("@invite.local")) {
+  if (
+    !trimmed ||
+    trimmed.endsWith("@wa.invite") ||
+    trimmed.endsWith("@invite.local")
+  ) {
     return undefined;
   }
   return trimmed;
@@ -39,57 +44,60 @@ export default async function StaffInvitePage({ params }: PageProps) {
 
   if (!verification || !verification.valid || verification.type !== "staff") {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/80 p-8 text-center shadow-sm">
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-2xl w-fit mx-auto mb-4">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900 mb-2">
-            Invalid or Expired Invitation
-          </h1>
-          <p className="text-sm text-slate-500 mb-6">
-            This staff invitation link has expired or has already been used.
-          </p>
-          <Link
-            href="/login"
-            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-indigo-600 text-white font-medium text-sm hover:bg-indigo-700"
-          >
-            Return to Login
-          </Link>
-        </div>
-      </div>
+      <AuthSplitLayout
+        imageSrc="/images/auth-gym-kettlebells.jpg"
+        anchorText="Build a connected gym team."
+        anchorSubtext="Role-based staff invitations keep front-desk access secure."
+        title="Invalid or Expired Invitation"
+        subtitle="This staff invitation link has expired or has already been used."
+      >
+        <AuthIconBadge tone="warning">
+          <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+        </AuthIconBadge>
+
+        <p className="text-[13px] text-muted-foreground leading-relaxed mb-5">
+          Ask your gym owner or manager to send you a fresh staff invitation
+          link, or sign in if you have already accepted it.
+        </p>
+
+        <Link
+          href="/login"
+          className="h-[44px] w-full rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Return to Login</span>
+        </Link>
+      </AuthSplitLayout>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/80 shadow-sm p-8">
-        <div className="flex flex-col items-center text-center mb-6">
-          <div className="p-2.5 bg-black rounded-2xl shadow-sm mb-3 flex items-center justify-center">
-            <GymApraLogo variant="symbol" size="md" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Join {verification.gym_name}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            You&apos;ve been invited to join as <span className="capitalize font-semibold text-slate-700">{verification.role}</span>
-          </p>
-        </div>
-
-        <StaffAcceptanceClient
-          token={token}
-          gymName={verification.gym_name}
-          role={verification.role}
-          invitedEmail={getRealInviteEmail(verification.email)}
-          invitedPhone={getResolvedInvitePhone(verification.phone, verification.email)}
-          signedInEmail={currentUser?.email || undefined}
-          signedInName={
-            typeof currentUser?.user_metadata?.full_name === "string"
-              ? currentUser.user_metadata.full_name
-              : undefined
-          }
-        />
-      </div>
-    </div>
+    <AuthSplitLayout
+      imageSrc="/images/auth-gym-kettlebells.jpg"
+      anchorText={`Welcome to ${verification.gym_name}.`}
+      anchorSubtext="Accept your invitation to start managing daily operations."
+      title={`Join ${verification.gym_name}`}
+      subtitle={`You’ve been invited to join as ${
+        verification.role.charAt(0).toUpperCase() + verification.role.slice(1)
+      }.`}
+      backLink={{ href: "/login", label: "Back to login" }}
+    >
+      <StaffAcceptanceClient
+        token={token}
+        gymName={verification.gym_name}
+        role={verification.role}
+        invitedEmail={getRealInviteEmail(verification.email)}
+        invitedPhone={getResolvedInvitePhone(
+          verification.phone,
+          verification.email
+        )}
+        signedInEmail={currentUser?.email || undefined}
+        signedInName={
+          typeof currentUser?.user_metadata?.full_name === "string"
+            ? currentUser.user_metadata.full_name
+            : undefined
+        }
+      />
+    </AuthSplitLayout>
   );
 }

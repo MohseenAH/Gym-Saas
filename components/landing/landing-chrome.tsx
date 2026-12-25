@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -13,7 +14,6 @@ import Link from "next/link";
 import { Check, Phone, X } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import "./gymapra-landing.css";
-import { usePublicTheme } from "@/lib/themes/auth-themes";
 import {
   COMPANY_CONTACT,
   PUBLIC_CONTACT_NOTICE,
@@ -59,7 +59,6 @@ function getReducedMotionSnapshot(): boolean {
 }
 
 export function LandingChrome({ children }: { children: React.ReactNode }) {
-  const { theme } = usePublicTheme();
   const prefersReduced = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
@@ -117,6 +116,30 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
 
     let scrollFrame = 0;
     const reveals = Array.from(root.querySelectorAll<HTMLElement>(".ga-reveal"));
+    const pendingReveals = new Set<HTMLElement>(reveals);
+    let observer: IntersectionObserver | undefined;
+
+    const revealElement = (el: HTMLElement) => {
+      if (!pendingReveals.has(el) && el.classList.contains("ga-in")) return;
+      el.classList.add("ga-in");
+      el.removeAttribute("data-reveal-pending");
+      observer?.unobserve(el);
+      pendingReveals.delete(el);
+    };
+
+    const sweepReveals = (vh: number) => {
+      if (pendingReveals.size === 0) return;
+      const thresholdY = vh * 0.96;
+      const toReveal: HTMLElement[] = [];
+      for (const el of pendingReveals) {
+        if (el.getBoundingClientRect().top <= thresholdY) {
+          toReveal.push(el);
+        }
+      }
+      for (const el of toReveal) {
+        revealElement(el);
+      }
+    };
 
     const syncScrollState = () => {
       scrollFrame = 0;
@@ -138,6 +161,8 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
       root.style.setProperty("--ga-progress", progress.toFixed(4));
       root.classList.toggle("ga-hero-away", y > vh * 1.15);
 
+      sweepReveals(vh);
+
       const isCompact = y > 36;
       setScrolled((prev) => (prev === isCompact ? prev : isCompact));
       setActiveHash((prev) => (prev === nextActive ? prev : nextActive));
@@ -152,41 +177,40 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
       root.classList.toggle("ga-hidden", document.hidden);
     };
 
-    let observer: IntersectionObserver | undefined;
     if (!prefersReduced && "IntersectionObserver" in window) {
-      observer = new IntersectionObserver(
-        (entries) => {
-          const vh = window.innerHeight;
-          const toReveal: Element[] = [];
-          const toPend: Element[] = [];
-          for (const entry of entries) {
-            if (
-              entry.isIntersecting ||
-              entry.boundingClientRect.top <= vh * 0.92
-            ) {
-              toReveal.push(entry.target);
-            } else if (!entry.target.classList.contains("ga-in")) {
-              toPend.push(entry.target);
-            }
-          }
-          for (const el of toReveal) {
-            el.classList.add("ga-in");
-            el.removeAttribute("data-reveal-pending");
-            observer?.unobserve(el);
-          }
-          for (const el of toPend) {
-            el.setAttribute("data-reveal-pending", "true");
-          }
-        },
-        { threshold: 0.08, rootMargin: "0px 0px -60px 0px" }
-      );
+      const vh = window.innerHeight;
+      // Reveal anything already inside or above the viewport immediately before marking remaining items pending
       for (const node of reveals) {
-        observer.observe(node);
+        if (node.getBoundingClientRect().top <= vh * 0.96) {
+          revealElement(node);
+        } else {
+          node.setAttribute("data-reveal-pending", "true");
+        }
+      }
+
+      if (pendingReveals.size > 0) {
+        observer = new IntersectionObserver(
+          (entries) => {
+            const currentVh = window.innerHeight;
+            for (const entry of entries) {
+              const target = entry.target as HTMLElement;
+              if (
+                entry.isIntersecting ||
+                entry.boundingClientRect.top <= currentVh * 0.96
+              ) {
+                revealElement(target);
+              }
+            }
+          },
+          { threshold: 0, rootMargin: "0px 0px 40px 0px" }
+        );
+        for (const node of pendingReveals) {
+          observer.observe(node);
+        }
       }
     } else {
       for (const node of reveals) {
-        node.classList.add("ga-in");
-        node.removeAttribute("data-reveal-pending");
+        revealElement(node);
       }
     }
 
@@ -195,12 +219,16 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
     }
 
     window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", handleScroll, { passive: true });
+    window.addEventListener("orientationchange", handleScroll, { passive: true });
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       if (scrollFrame) cancelAnimationFrame(scrollFrame);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("resize", handleScroll);
+      window.removeEventListener("orientationchange", handleScroll);
       document.removeEventListener("visibilitychange", handleVisibility);
       observer?.disconnect();
     };
@@ -235,21 +263,23 @@ export function LandingChrome({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [contactState, closeContact]);
 
+  const contextValue = useMemo<LandingChromeContextValue>(
+    () => ({
+      scrolled,
+      activeHash,
+      prefersReduced,
+      openContact,
+      showToast,
+      jumpToDemoTab,
+    }),
+    [scrolled, activeHash, prefersReduced, openContact, showToast, jumpToDemoTab]
+  );
+
   return (
-    <LandingChromeContext.Provider
-      value={{
-        scrolled,
-        activeHash,
-        prefersReduced,
-        openContact,
-        showToast,
-        jumpToDemoTab,
-      }}
-    >
+    <LandingChromeContext.Provider value={contextValue}>
       <div
         ref={rootRef}
         className="ga-site"
-        data-public-theme={theme}
       >
         <a className="ga-skip" href="#main">
           Skip to content

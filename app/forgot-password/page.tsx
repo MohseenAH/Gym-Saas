@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
+import { useEmailCooldown } from "@/lib/auth/use-email-cooldown";
 import { Loader2, Mail } from "lucide-react";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
@@ -16,8 +17,6 @@ const forgotEmailSchema = z
   .string()
   .trim()
   .email("Enter a valid email address.");
-
-const RESEND_COOLDOWN_SECONDS = 60;
 
 type BannerState = {
   tone: "warning" | "danger";
@@ -52,8 +51,7 @@ function mapRecoveryRequestError(err: unknown): {
   if (
     msg.includes("fetch") ||
     msg.includes("network") ||
-    msg.includes("timeout") ||
-    (typeof obj.status === "number" && obj.status >= 500)
+    msg.includes("timeout")
   ) {
     return {
       tone: "danger",
@@ -75,22 +73,14 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [cooldownSeconds, startCooldown] = useEmailCooldown();
+  const [lastRequestEmail, setLastRequestEmail] = useState("");
+  const coolingDown = cooldownSeconds > 0 && lastRequestEmail === email.trim().toLowerCase();
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [banner, setBanner] = useState<BannerState>(null);
 
-  useEffect(() => {
-    if (cooldownSeconds <= 0) {
-      return;
-    }
-    const timer = setInterval(() => {
-      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [cooldownSeconds]);
-
   const sendRecoveryRequest = async (targetEmail: string) => {
-    if (submittingRef.current) {
+    if (submittingRef.current || coolingDown) {
       return;
     }
 
@@ -126,10 +116,11 @@ export default function ForgotPasswordPage() {
 
       setEmail(parsed.data);
       setSubmitted(true);
-      setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
       setBanner(mapRecoveryRequestError(err));
     } finally {
+      setLastRequestEmail(parsed.data.toLowerCase());
+      startCooldown();
       submittingRef.current = false;
       setSending(false);
     }
@@ -164,8 +155,7 @@ export default function ForgotPasswordPage() {
               Check your email
             </h1>
             <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-              If an account exists for this email address, you will receive a
-              password reset link.
+              If this email is registered, check your inbox and spam folder for a password reset link.
             </p>
 
             {banner && (
@@ -221,7 +211,7 @@ export default function ForgotPasswordPage() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="forgot-email"
-                  className="block text-[13px] font-medium text-text-secondary"
+                  className="block text-sm font-medium text-foreground"
                 >
                   Email
                 </label>
@@ -249,7 +239,7 @@ export default function ForgotPasswordPage() {
                   <p
                     id="forgot-email-error"
                     role="alert"
-                    className="text-xs text-destructive-foreground"
+                    className="text-xs font-medium text-destructive-foreground"
                   >
                     {fieldError}
                   </p>
@@ -258,7 +248,7 @@ export default function ForgotPasswordPage() {
 
               <button
                 type="submit"
-                disabled={sending}
+                disabled={sending || coolingDown}
                 className="mt-2 h-11 w-full rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none active:scale-[0.99] inline-flex items-center justify-center gap-2 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
               >
                 {sending ? (
@@ -266,6 +256,8 @@ export default function ForgotPasswordPage() {
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     Sending...
                   </>
+                ) : coolingDown ? (
+                  `Resend in ${cooldownSeconds}s`
                 ) : (
                   "Send reset link"
                 )}

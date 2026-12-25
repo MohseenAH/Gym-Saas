@@ -6,12 +6,15 @@ import { resolveBranchContext } from "@/lib/auth/branch-context";
 import {
   DashboardViewClient,
   type AttendanceTrendPoint,
+  type BranchPerformanceItem,
   type FinancialChartPoint,
+  type FinancialDailyPoint,
   type MembersOverviewSegment,
   type NeedsAttentionSummary,
   type RecentActivityItem,
 } from "@/components/dashboard/dashboard-view-client";
 import { getTodayIST } from "@/lib/utils";
+import { filterCountableExpenses } from "@/lib/expenses/expense-analytics";
 import {
   canRunQuickMigration,
   getQuickMigrationAuthorizedBranches,
@@ -153,17 +156,27 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   interface RawAttendance60Row {
     id: string;
     member_id: string;
+    branch_id?: string | null;
     check_in_date: string;
   }
 
   interface RawPaymentRow {
     id: string;
+    branch_id?: string | null;
     membership_id?: string | null;
     amount: number | string;
     payment_method: string;
     payment_status: string;
     payment_date: string;
     created_at: string;
+  }
+
+  interface RawExpenseRow {
+    id: string;
+    branch_id?: string | null;
+    amount: number | string;
+    expense_date: string;
+    status?: string | null;
   }
 
   const emptyPaginated = <T,>() =>
@@ -209,7 +222,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     ? fetchAllPaginatedRows<RawAttendance60Row>(() =>
         supabase
           .from("attendance")
-          .select("id, member_id, check_in_date")
+          .select("id, member_id, branch_id, check_in_date")
           .gte("check_in_date", sixtyDaysAgoStr)
           .in("branch_id", activeBranchFilterIds)
           .order("check_in_date", { ascending: false })
@@ -257,13 +270,16 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       return Promise.resolve([
         { data: [] as RawPaymentRow[], error: null, truncated: false, pagesFetched: 0 },
         { data: [], error: null },
+        { data: [] as RawExpenseRow[], error: null, truncated: false, pagesFetched: 0 },
       ] as const);
     }
 
     const paymentsPromise = fetchAllPaginatedRows<RawPaymentRow>(() =>
       supabase
         .from("payments")
-        .select("id, membership_id, amount, payment_method, payment_status, payment_date, created_at")
+        .select(
+          "id, branch_id, membership_id, amount, payment_method, payment_status, payment_date, created_at"
+        )
         .eq("gym_id", gymId)
         .in("branch_id", activeBranchFilterIds)
         .order("payment_date", { ascending: false })
@@ -272,14 +288,26 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
 
     const recentPaymentsPromise = supabase
       .from("payments")
-      .select("id, amount, payment_status, created_at, members(id, full_name), branches(name)")
+      .select(
+        "id, amount, payment_method, payment_status, created_at, members(id, full_name), branches(name)"
+      )
       .eq("gym_id", gymId)
       .in("payment_status", ["paid", "partial"])
       .in("branch_id", activeBranchFilterIds)
       .order("created_at", { ascending: false })
       .limit(5);
 
-    return Promise.all([paymentsPromise, recentPaymentsPromise] as const);
+    const expensesPromise = fetchAllPaginatedRows<RawExpenseRow>(() =>
+      supabase
+        .from("expenses")
+        .select("id, branch_id, amount, expense_date, status")
+        .eq("gym_id", gymId)
+        .in("branch_id", activeBranchFilterIds)
+        .order("expense_date", { ascending: false })
+        .order("id", { ascending: true })
+    );
+
+    return Promise.all([paymentsPromise, recentPaymentsPromise, expensesPromise] as const);
   };
 
   const [
@@ -290,7 +318,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     recentAttendanceRes,
     plansRes,
     recentMembershipsRes,
-    [paymentsRes, recentPaymentsRes],
+    [paymentsRes, recentPaymentsRes, expensesRes],
   ] = await Promise.all([
     allMembersPromise,
     attendanceCountPromise,
@@ -304,10 +332,12 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       : Promise.resolve([
           { data: [] as RawPaymentRow[], error: null, truncated: false, pagesFetched: 0 },
           { data: [], error: null },
+          { data: [] as RawExpenseRow[], error: null, truncated: false, pagesFetched: 0 },
         ] as const),
   ]);
 
   const collectionsReady = showFinancials && hasBranchScope && isCompleteRead(paymentsRes);
+  const expensesReady = showFinancials && hasBranchScope && isCompleteRead(expensesRes);
   const membershipsReady = hasBranchScope && isCompleteRead(membershipsRes) &&
     membershipsRes.data.every(m => m.members?.branch_id);
   const duesReady = collectionsReady && membershipsReady;
@@ -318,6 +348,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     attendance60DaysRes.error,
     paymentsRes.error,
     recentPaymentsRes.error,
+    expensesRes.error,
     membershipsRes.error,
     plansRes.error,
   ].filter(Boolean);
@@ -326,18 +357,31 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     allMembersRes.truncated ||
       attendance60DaysRes.truncated ||
       membershipsRes.truncated ||
-      paymentsRes.truncated
+      paymentsRes.truncated ||
+      expensesRes.truncated
   );
 
   const readWarning =
-    queryErrors.length > 0 || (showFinancials && hasBranchScope && !duesReady && !anyTruncated)
+    queryErrors.length > 0 || (showFinancials && hasBranchScope && (!duesReady || !expensesReady) && !anyTruncated)
       ? "Some dashboard metrics could not be loaded. Try refreshing."
       : anyTruncated
         ? "Some dashboard data is incomplete. The pagination limit was reached."
         : null;
 
-  const loadError = showFinancials && hasBranchScope && !duesReady
-    ? [readWarning, collectionsReady ? "Pending dues are unavailable." : "Financial data is unavailable."].filter(Boolean).join(" ")
+  const loadError = showFinancials && hasBranchScope && (!duesReady || !expensesReady)
+    ? [
+        readWarning,
+        !collectionsReady
+          ? "Financial data is unavailable."
+          : [
+              !duesReady ? "Pending dues are unavailable." : null,
+              !expensesReady ? "Expense data is unavailable." : null,
+            ]
+              .filter(Boolean)
+              .join(" "),
+      ]
+        .filter(Boolean)
+        .join(" ")
     : readWarning;
 
   const gym = authContext.gym;
@@ -409,6 +453,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const allPayments = collectionsReady
     ? deduplicateById(paymentsRes.data).map((p) => ({
         id: p.id,
+        branchId: p.branch_id ?? null,
         membershipId: p.membership_id,
         amount: p.amount,
         paymentMethod: p.payment_method,
@@ -418,13 +463,35 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       }))
     : [];
 
+  const countableExpenses = expensesReady
+    ? filterCountableExpenses(
+        expensesRes.data.map((e) => ({
+          id: e.id,
+          branchId: e.branch_id ?? null,
+          amount: Number(e.amount),
+          expenseDate: String(e.expense_date).slice(0, 10),
+          status: e.status ?? null,
+        }))
+      )
+    : [];
+
   const pendingPaymentApprovalsCount = collectionsReady
     ? allPayments.filter((p) => p.paymentStatus === "pending").length
     : null;
 
+  const todayPayments = collectionsReady
+    ? allPayments.filter((p) => p.paymentDate === todayStr)
+    : [];
+
   const todayCollection = collectionsReady
+    ? sumNetConfirmedCollections(todayPayments)
+    : null;
+
+  const todayUpiCollection = collectionsReady
     ? sumNetConfirmedCollections(
-        allPayments.filter((p) => p.paymentDate === todayStr)
+        todayPayments.filter(
+          (p) => (p.paymentMethod || "").trim().toLowerCase() === "upi"
+        )
       )
     : null;
 
@@ -442,6 +509,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   let totalOutstandingDues = 0;
   let unpaidBalancesCount = 0;
   let hasUnknownBalances = false;
+  const duesByBranch = new Map<string, number>();
   const bestExpiringByMember = new Map<string, { endDate: string; potentialRenewal: number }>();
 
   rawMemberships.forEach((m) => {
@@ -480,6 +548,10 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       ) {
         totalOutstandingDues += financials.currentDue;
         unpaidBalancesCount += 1;
+        duesByBranch.set(
+          member.branch_id,
+          roundMoney((duesByBranch.get(member.branch_id) || 0) + financials.currentDue)
+        );
       }
     }
 
@@ -515,6 +587,8 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   let financialOverview: {
     collectedThisMonth: number;
     collectedToday: number;
+    expensesReady: boolean;
+    dailySeries: FinancialDailyPoint[];
     weekPoints: FinancialChartPoint[];
     monthBuckets: FinancialChartPoint[];
   } | null = null;
@@ -527,6 +601,35 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       list.push(p);
       paymentsByDate.set(p.paymentDate, list);
     });
+
+    const expensesByDate = new Map<string, number>();
+    if (expensesReady) {
+      countableExpenses.forEach((e) => {
+        if (!e.expenseDate) return;
+        expensesByDate.set(
+          e.expenseDate,
+          roundMoney((expensesByDate.get(e.expenseDate) || 0) + Number(e.amount || 0))
+        );
+      });
+    }
+
+    const earliestWindowDate = addDaysIST(todayStr, -400);
+    const activeDates = new Set<string>();
+    paymentsByDate.forEach((_, dateKey) => {
+      if (dateKey >= earliestWindowDate && dateKey <= todayStr) activeDates.add(dateKey);
+    });
+    if (expensesReady) {
+      expensesByDate.forEach((_, dateKey) => {
+        if (dateKey >= earliestWindowDate && dateKey <= todayStr) activeDates.add(dateKey);
+      });
+    }
+    const dailySeries: FinancialDailyPoint[] = Array.from(activeDates)
+      .sort()
+      .map((date) => ({
+        date,
+        collected: sumNetConfirmedCollections(paymentsByDate.get(date) || []),
+        expenses: expensesReady ? expensesByDate.get(date) || 0 : 0,
+      }));
 
     const weekPoints: FinancialChartPoint[] = [];
     for (let i = 6; i >= 0; i--) {
@@ -562,19 +665,25 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     financialOverview = {
       collectedThisMonth: moneyCollectedThisMonth,
       collectedToday: todayCollection,
+      expensesReady,
+      dailySeries,
       weekPoints,
       monthBuckets,
     };
   }
 
-  // Attendance 7D / 30D series + 7-day unique visitors count
+  // Attendance 7D / 30D series + 7-day unique visitors count + per-branch today visits
   const attendanceByDate = new Map<string, number>();
+  const todayVisitsByBranch = new Map<string, number>();
   const sevenDayStartStr = addDaysIST(todayStr, -6);
   const uniqueMembers7DSet = new Set<string>();
 
   deduplicateById(attendance60DaysRes.data || []).forEach((a) => {
     if (a.check_in_date) {
       attendanceByDate.set(a.check_in_date, (attendanceByDate.get(a.check_in_date) || 0) + 1);
+      if (a.check_in_date === todayStr && a.branch_id) {
+        todayVisitsByBranch.set(a.branch_id, (todayVisitsByBranch.get(a.branch_id) || 0) + 1);
+      }
       if (a.member_id && a.check_in_date >= sevenDayStartStr && a.check_in_date <= todayStr) {
         uniqueMembers7DSet.add(a.member_id);
       }
@@ -636,11 +745,16 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       branches?: { name: string } | null;
     } | null;
     if (!ci.check_in_time) return;
-    const branchLabel = member?.branches?.name ? ` (${member.branches.name})` : "";
+    const methodLabel =
+      typeof ci.check_in_method === "string" && ci.check_in_method.trim()
+        ? ci.check_in_method.trim().toUpperCase()
+        : "Check-in";
+    const metaParts = [methodLabel, member?.branches?.name].filter(Boolean);
     rawActivityItems.push({
       id: `att-${ci.id}`,
       type: "check_in",
-      title: `${member?.full_name || "Member"} checked in${branchLabel}`,
+      title: `${member?.full_name || "Member"} checked in`,
+      meta: metaParts.join(" · "),
       timestamp: ci.check_in_time,
       href: `/app/${gymId}/attendance`,
     });
@@ -649,13 +763,18 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   if (collectionsReady && !recentPaymentsRes.error) {
     (recentPaymentsRes.data || []).forEach((p) => {
       const member = p.members as unknown as { id?: string; full_name?: string } | null;
+      const paymentMethodRaw = (p as { payment_method?: string | null }).payment_method;
       if (!p.created_at) return;
       const amt = Number(p.amount || 0).toLocaleString("en-IN");
-      const memberSuffix = member?.full_name ? ` (${member.full_name})` : "";
+      const methodLabel = paymentMethodRaw
+        ? paymentMethodRaw.replace(/_/g, " ").toUpperCase()
+        : "Payment";
+      const metaParts = [member?.full_name, methodLabel].filter(Boolean);
       rawActivityItems.push({
         id: `pay-${p.id}`,
         type: "payment",
-        title: `Payment of ₹${amt} received${memberSuffix}`,
+        title: `Collected ₹${amt}`,
+        meta: metaParts.join(" · "),
         timestamp: p.created_at,
         href: `/app/${gymId}/payments`,
       });
@@ -666,12 +785,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     const member = ms.members as unknown as { id?: string; full_name?: string } | null;
     const plan = ms.membership_plans as unknown as { name?: string } | null;
     if (!ms.created_at) return;
-    const verb = ms.status === "renewed" ? "membership renewed" : "membership assigned";
-    const planLabel = plan?.name ? ` (${plan.name})` : "";
+    const verb = ms.status === "renewed" ? "Membership renewed" : "Membership assigned";
+    const metaParts = [member?.full_name, plan?.name].filter(Boolean);
     rawActivityItems.push({
       id: `ms-${ms.id}`,
       type: "membership",
-      title: `${member?.full_name || "Member"} ${verb}${planLabel}`,
+      title: verb,
+      meta: metaParts.join(" · "),
       timestamp: ms.created_at,
       href: `/app/${gymId}/memberships`,
     });
@@ -686,9 +806,8 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       rawActivityItems.push({
         id: `mem-${m.id}`,
         type: "member",
-        title: isMigrated
-          ? `Member migrated – ${m.full_name || "Member"}`
-          : `New member added – ${m.full_name || "Member"}`,
+        title: m.full_name || "Member",
+        meta: isMigrated ? "Migrated member" : "New member added",
         timestamp: m.created_at,
         href: `/app/${gymId}/members/${m.id}`,
       });
@@ -702,7 +821,8 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       rawActivityItems.push({
         id: `plan-${p.id}`,
         type: "plan",
-        title: `Membership plan created – ${p.name}`,
+        title: p.name,
+        meta: "Membership plan created",
         timestamp: p.created_at,
         href: `/app/${gymId}/memberships?tab=plans`,
       });
@@ -712,12 +832,29 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, 5);
 
+  // Multi-branch comparison rows (only in All Branches view when 2+ branches exist)
+  const branchPerformance: BranchPerformanceItem[] | null =
+    !isValidBranchFilter && branchList.length > 1
+      ? branchList.map((b) => ({
+          id: b.id,
+          name: b.name,
+          todayCollection: collectionsReady
+            ? sumNetConfirmedCollections(todayPayments.filter((p) => p.branchId === b.id))
+            : null,
+          pendingDues:
+            duesReady && (!hasUnknownBalances || (duesByBranch.get(b.id) || 0) > 0)
+              ? roundMoney(duesByBranch.get(b.id) || 0)
+              : null,
+          todayVisits: todayVisitsByBranch.get(b.id) || 0,
+        }))
+      : null;
+
   const currentBranchName =
     branchList.find((b) => b.id === selectedBranchId)?.name ||
     (branchList.length === 1 ? branchList[0]?.name : "All Branches");
 
   return (
-    <div className="space-y-4 max-w-7xl mx-auto text-foreground">
+    <div className="space-y-4 max-w-[1260px] mx-auto text-foreground">
       <DashboardViewClient
         gymId={gymId}
         gymName={gym?.name || "GymApra"}
@@ -728,6 +865,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         quickImportBranches={quickImportBranches.map((b) => ({ id: b.id, name: b.name }))}
         userFirstName={userFirstName}
         greeting={greeting}
+        todayIST={todayStr}
         formattedDateIST={formattedDateIST}
         generatedAtIso={generatedAtIso}
         capabilities={capabilities}
@@ -736,11 +874,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
           presentTodayCount: todayCheckIns,
           moneyCollectedThisMonth,
           todayCollection,
+          todayUpiCollection,
           pendingDuesTotal: roundedPendingDues,
           unpaidBalancesCount: roundedPendingDues !== null ? unpaidBalancesCount : null,
         }}
         hasUnknownBalances={hasUnknownBalances}
         financialOverview={financialOverview}
+        branchPerformance={branchPerformance}
         attendanceTrend={{
           points7D,
           points30D,

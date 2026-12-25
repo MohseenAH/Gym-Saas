@@ -179,6 +179,11 @@ export function BranchFormDialog({
       : "Update the details of this gym branch.");
 
   const formId = `branch-form-${mode}-${initialBranch?.id || "new"}`;
+  const trimmedPreviewName = name.trim();
+  const trimmedPreviewAddress = address.trim();
+  const trimmedPreviewCity = city.trim();
+  const isMainBranch = mode === "edit" && Boolean(initialBranch?.isMain);
+  const previewIsActive = mode === "create" || isMainBranch || isActive;
 
   return (
     <ResponsiveMemberDialog
@@ -193,7 +198,7 @@ export function BranchFormDialog({
           <Building2 className="w-5 h-5" />
         )
       }
-      maxWidthClass="md:max-w-[600px]"
+      maxWidthClass="md:max-w-[720px]"
       showUnsavedConfirm={showUnsavedConfirm}
       onConfirmDiscard={handleConfirmDiscard}
       onCancelDiscard={() => setShowUnsavedConfirm(false)}
@@ -203,7 +208,7 @@ export function BranchFormDialog({
             type="button"
             disabled={loading}
             onClick={handleRequestClose}
-            className="h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -211,7 +216,7 @@ export function BranchFormDialog({
             type="submit"
             form={formId}
             disabled={loading}
-            className="h-11 w-full sm:w-auto px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold shadow-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -229,161 +234,233 @@ export function BranchFormDialog({
         {serverError && (
           <div
             role="alert"
-            className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs sm:text-sm font-medium flex items-start gap-2"
+            className="p-3 rounded-[11px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs sm:text-sm font-medium flex items-start gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{serverError}</span>
           </div>
         )}
 
-        {/* Section A — Branch Details */}
-        <section className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary border border-primary/15 flex items-center justify-center shrink-0">
-              <Building2 className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-foreground leading-tight">
-                Branch Details
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Basic information about this branch.
-              </p>
-            </div>
-          </div>
-
-          <div
-            className={
-              mode === "edit"
-                ? "grid grid-cols-1 sm:grid-cols-[1fr_160px] gap-3"
-                : ""
-            }
-          >
-            <div className="min-w-0">
-              <label
-                htmlFor={`${formId}-name`}
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Branch Name <span className="text-destructive">*</span>
-              </label>
-              <div className="relative">
-                <Building2 className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id={`${formId}-name`}
-                  type="text"
-                  required
-                  minLength={2}
-                  placeholder="e.g., Downtown Branch"
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    if (fieldErrors.name) {
-                      setFieldErrors((prev) => ({ ...prev, name: undefined }));
-                    }
-                  }}
-                  aria-invalid={Boolean(fieldErrors.name)}
-                  className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium transition-all"
-                />
-              </div>
-              {fieldErrors.name && (
-                <p className="mt-1 text-xs font-medium text-destructive">
-                  {fieldErrors.name}
-                </p>
-              )}
-            </div>
-
-            {mode === "edit" && (
-              <div className="min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(230px,0.85fr)] gap-5 items-start">
+          {/* Left Column — Branch Details & Location */}
+          <div className="min-w-0 space-y-4">
+            {/* Branch Details */}
+            <section className="space-y-3">
+              <div className="min-w-0 space-y-1.5">
                 <label
-                  htmlFor={`${formId}-status`}
-                  className="block text-xs font-semibold text-foreground mb-1.5"
+                  htmlFor={`${formId}-name`}
+                  className="block text-sm font-medium text-foreground"
                 >
-                  Status
+                  Branch name{" "}
+                  <span className="ml-0.5 text-destructive-foreground">*</span>
                 </label>
-                {initialBranch?.isMain ? (
-                  <div
-                    id={`${formId}-status`}
-                    className="h-11 px-3 bg-muted/50 border border-border rounded-xl text-xs font-semibold text-foreground flex items-center gap-2"
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                    <span>Active (Main)</span>
-                  </div>
-                ) : (
-                  <select
-                    id={`${formId}-status`}
-                    value={isActive ? "active" : "inactive"}
-                    onChange={(e) => setIsActive(e.target.value === "active")}
-                    className="w-full h-11 px-3 bg-background border border-border rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary cursor-pointer"
-                  >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
+                <div className="relative flex items-center">
+                  <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                  <input
+                    id={`${formId}-name`}
+                    type="text"
+                    required
+                    minLength={2}
+                    placeholder="e.g., Downtown Branch"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (fieldErrors.name) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          name: undefined,
+                        }));
+                      }
+                    }}
+                    aria-invalid={Boolean(fieldErrors.name)}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                  />
+                </div>
+                {fieldErrors.name && (
+                  <p className="text-xs font-medium text-destructive-foreground">
+                    {fieldErrors.name}
+                  </p>
                 )}
               </div>
-            )}
+
+              {mode === "edit" && (
+                <fieldset className="min-w-0 space-y-1.5">
+                  <legend className="block text-sm font-medium text-foreground">
+                    Status
+                  </legend>
+                  {initialBranch?.isMain ? (
+                    <div
+                      id={`${formId}-status`}
+                      className="min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] bg-disabled-bg border border-border text-xs sm:text-sm font-semibold text-foreground flex items-center gap-2"
+                    >
+                      <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                      <span className="truncate">Active (Main Branch)</span>
+                    </div>
+                  ) : (
+                    <div
+                      id={`${formId}-status`}
+                      className="grid grid-cols-2 gap-1.5"
+                      role="group"
+                      aria-label="Branch status"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setIsActive(true)}
+                        className={`min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                          isActive
+                            ? "border-primary bg-accent text-accent-foreground"
+                            : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isActive ? "bg-success" : "bg-muted-foreground/50"
+                          }`}
+                        />
+                        <span>Active</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={!isActive}
+                        onClick={() => setIsActive(false)}
+                        className={`min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                          !isActive
+                            ? "border-primary bg-accent text-accent-foreground"
+                            : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            !isActive
+                              ? "bg-warning"
+                              : "bg-muted-foreground/50"
+                          }`}
+                        />
+                        <span>Inactive</span>
+                      </button>
+                    </div>
+                  )}
+                </fieldset>
+              )}
+            </section>
+
+            <hr className="border-divider" />
+
+            {/* Location */}
+            <section className="space-y-3">
+              <div className="min-w-0 space-y-1.5">
+                <label
+                  htmlFor={`${formId}-address`}
+                  className="block text-sm font-medium text-foreground"
+                >
+                  Address
+                </label>
+                <div className="relative flex items-center">
+                  <MapPin className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                  <input
+                    id={`${formId}-address`}
+                    type="text"
+                    placeholder="e.g., 123 Fitness Street, Sector 4"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0 space-y-1.5">
+                <label
+                  htmlFor={`${formId}-city`}
+                  className="block text-sm font-medium text-foreground"
+                >
+                  City
+                </label>
+                <div className="relative flex items-center">
+                  <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                  <input
+                    id={`${formId}-city`}
+                    type="text"
+                    placeholder="e.g., Pune"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                  />
+                </div>
+              </div>
+            </section>
           </div>
-        </section>
 
-        <hr className="border-border/70" />
-
-        {/* Section B — Location */}
-        <section className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary border border-primary/15 flex items-center justify-center shrink-0">
-              <MapPin className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-foreground leading-tight">
-                Location
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Branch address and area details.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="min-w-0">
-              <label
-                htmlFor={`${formId}-address`}
-                className="block text-xs font-semibold text-foreground mb-1.5"
+          {/* Right Column — Live Branch Summary / Preview Card */}
+          <aside className="min-w-0 rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
+                <Building2 className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">Branch preview</span>
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 inline-flex items-center gap-1.5 ${
+                  previewIsActive
+                    ? "bg-success-bg border-success-border text-success-foreground"
+                    : "bg-muted border-border text-muted-foreground"
+                }`}
               >
-                Address
-              </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id={`${formId}-address`}
-                  type="text"
-                  placeholder="e.g., 123 Fitness Street, Sector 4"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium transition-all"
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    previewIsActive ? "bg-success" : "bg-muted-foreground"
+                  }`}
                 />
+                {isMainBranch
+                  ? "Main Branch"
+                  : previewIsActive
+                  ? "Active"
+                  : "Inactive"}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div
+                className={`text-sm sm:text-base font-semibold leading-snug break-words ${
+                  trimmedPreviewName
+                    ? "text-foreground"
+                    : "text-muted-foreground"
+                }`}
+              >
+                {trimmedPreviewName || "Untitled Branch"}
+              </div>
+
+              <div className="flex items-start gap-2 text-xs text-muted-foreground">
+                <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  {trimmedPreviewAddress || trimmedPreviewCity ? (
+                    <>
+                      {trimmedPreviewAddress && (
+                        <p className="text-foreground/90 break-words leading-snug">
+                          {trimmedPreviewAddress}
+                        </p>
+                      )}
+                      {trimmedPreviewCity && (
+                        <p className="text-muted-foreground break-words leading-snug">
+                          {trimmedPreviewCity}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>No location added yet</p>
+                  )}
+                </div>
               </div>
             </div>
 
-            <div className="min-w-0">
-              <label
-                htmlFor={`${formId}-city`}
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                City
-              </label>
-              <div className="relative">
-                <Building2 className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id={`${formId}-city`}
-                  type="text"
-                  placeholder="e.g., Pune"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium transition-all"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
+            <p className="pt-2.5 border-t border-divider text-xs leading-snug text-muted-foreground">
+              {mode === "create"
+                ? "New branches start active and can be assigned to staff immediately."
+                : isMainBranch
+                ? "Primary branch for your workspace. Main branches stay active."
+                : "Changes take effect across your workspace once saved."}
+            </p>
+          </aside>
+        </div>
       </form>
     </ResponsiveMemberDialog>
   );

@@ -647,14 +647,14 @@ export function ReportsOverviewClient({
         <div className="hidden sm:flex items-center gap-2">
           <button
             onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-[var(--shadow-card)]"
           >
             <Download className="w-3.5 h-3.5 text-muted-foreground" />
             Export CSV
           </button>
           <button
             onClick={handlePrintPDF}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-[var(--shadow-card)]"
           >
             <Printer className="w-3.5 h-3.5 text-muted-foreground" />
             Print PDF
@@ -695,7 +695,7 @@ export function ReportsOverviewClient({
       {/* CONTROL BAR (Period Selector + Financial Reports Link) */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 no-print">
         {/* Desktop Period Pills */}
-        <div className="hidden sm:inline-flex items-center p-1 rounded-xl bg-card border border-border gap-1 shadow-xs">
+        <div className="hidden sm:inline-flex items-center p-1 rounded-xl bg-card border border-border gap-1 shadow-[var(--shadow-card)]">
           {(
             [
               { id: "today", label: "Today" },
@@ -710,7 +710,7 @@ export function ReportsOverviewClient({
               onClick={() => setPeriod(item.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
                 period === item.id
-                  ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                  ? "bg-primary text-primary-foreground shadow-[var(--shadow-card)] font-semibold"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
               }`}
             >
@@ -724,7 +724,7 @@ export function ReportsOverviewClient({
           <select
             value={period}
             onChange={(e) => setPeriod(e.target.value as ReportPeriod)}
-            className="w-full px-3 py-2 text-xs font-medium rounded-xl border border-border bg-card text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-xs"
+            className="w-full px-3 py-2 text-xs font-medium rounded-xl border border-border bg-card text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-[var(--shadow-card)]"
           >
             <option value="today">Today</option>
             <option value="weekly">Weekly</option>
@@ -737,7 +737,7 @@ export function ReportsOverviewClient({
         {/* Prominent Financial Reports Link */}
         <Link
           href={`/app/${gymId}/reports/financial`}
-          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-primary/25 bg-primary/10 text-primary hover:bg-primary/15 transition-all shadow-xs shrink-0 group"
+          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-primary/25 bg-primary/10 text-primary hover:bg-primary/15 transition-all shadow-[var(--shadow-card)] shrink-0 group"
         >
           <span>Financial Reports</span>
           <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
@@ -756,9 +756,9 @@ export function ReportsOverviewClient({
               <span
                 className={`text-[11px] font-medium flex items-center tabular-nums ${
                   attendanceComparison.isUp
-                    ? "text-emerald-600 [.dark_&]:text-emerald-400"
+                    ? "text-success-foreground"
                     : attendanceComparison.isDown
-                    ? "text-rose-500"
+                    ? "text-destructive-foreground"
                     : "text-muted-foreground"
                 }`}
               >
@@ -781,9 +781,9 @@ export function ReportsOverviewClient({
               <span
                 className={`text-[11px] font-medium flex items-center tabular-nums ${
                   renewalComparison.isUp
-                    ? "text-emerald-600 [.dark_&]:text-emerald-400"
+                    ? "text-success-foreground"
                     : renewalComparison.isDown
-                    ? "text-rose-500"
+                    ? "text-destructive-foreground"
                     : "text-muted-foreground"
                 }`}
               >
@@ -814,7 +814,7 @@ export function ReportsOverviewClient({
           value={expiringSoonMemberships.length}
           variant="purple"
           icon={<Clock className="w-4 h-4 sm:w-5 sm:h-5" />}
-          trend={<span className="text-[11px] font-medium text-rose-500">Next 7 days</span>}
+          trend={<span className="text-[11px] font-medium text-destructive-foreground">Next 7 days</span>}
           subtext="Active memberships expiring"
           href={`/app/${gymId}/follow-ups`}
         />
@@ -823,7 +823,7 @@ export function ReportsOverviewClient({
       {/* 3 VISUAL CHARTS (Pure SVG / Tailwind — Zero External Chart Libraries) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* CHART 1: ATTENDANCE TREND (Full Width on desktop) */}
-        <div className="col-span-full bg-card border border-border rounded-xl p-5 shadow-xs">
+        <div className="col-span-full bg-card border border-border rounded-xl p-5 shadow-[var(--shadow-card)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border/60">
             <div>
               <div className="flex items-center gap-2">
@@ -845,9 +845,9 @@ export function ReportsOverviewClient({
                 <span
                   className={`text-xs font-medium flex items-center tabular-nums ml-2 ${
                     visitsComparison.isUp
-                      ? "text-emerald-600 dark:text-emerald-400"
+                      ? "text-success-foreground"
                       : visitsComparison.isDown
-                      ? "text-rose-500"
+                      ? "text-destructive-foreground"
                       : "text-muted-foreground"
                   }`}
                 >
@@ -988,7 +988,7 @@ export function ReportsOverviewClient({
         </div>
 
         {/* CHART 2: MEMBERSHIP DISTRIBUTION (Donut Chart) */}
-        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-xs">
+        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-[var(--shadow-card)]">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-border/60">
               <h2 className="text-sm font-semibold text-foreground">Membership Distribution</h2>
@@ -1070,7 +1070,7 @@ export function ReportsOverviewClient({
               {/* Expired */}
               <div className="flex items-center justify-between sm:justify-start gap-3">
                 <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-slate-400 shrink-0" />
+                  <span className="w-3 h-3 rounded-full bg-muted-foreground shrink-0" />
                   <span className="text-xs font-medium text-foreground">Expired</span>
                 </div>
                 <div className="text-right tabular-nums">
@@ -1112,7 +1112,7 @@ export function ReportsOverviewClient({
         </div>
 
         {/* CHART 3: MEMBER ENGAGEMENT (Horizontal Bars) */}
-        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-xs">
+        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-[var(--shadow-card)]">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-border/60">
               <h2 className="text-sm font-semibold text-foreground">Member Engagement</h2>
@@ -1130,7 +1130,7 @@ export function ReportsOverviewClient({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium text-foreground flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span className="w-2 h-2 rounded-full bg-success" />
                   Regular (5+ visits)
                 </span>
                 <span className="tabular-nums font-semibold text-foreground">
@@ -1142,7 +1142,7 @@ export function ReportsOverviewClient({
               </div>
               <div className="w-full h-2.5 rounded-full bg-muted/60 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                  className="h-full rounded-full bg-success transition-all duration-500"
                   style={{ width: `${engagementData.regular.pct}%` }}
                 />
               </div>
@@ -1174,7 +1174,7 @@ export function ReportsOverviewClient({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium text-foreground flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  <span className="w-2 h-2 rounded-full bg-destructive" />
                   No Visits (0 visits)
                 </span>
                 <span className="tabular-nums font-semibold text-foreground">
@@ -1186,7 +1186,7 @@ export function ReportsOverviewClient({
               </div>
               <div className="w-full h-2.5 rounded-full bg-muted/60 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-rose-500 transition-all duration-500"
+                  className="h-full rounded-full bg-destructive transition-all duration-500"
                   style={{ width: `${engagementData.noVisits.pct}%` }}
                 />
               </div>
@@ -1205,13 +1205,13 @@ export function ReportsOverviewClient({
       </div>
 
       {/* NEEDS ATTENTION (Bottom Action Card) */}
-      <div className="bg-card border border-border rounded-xl p-5 shadow-xs">
+      <div className="bg-card border border-border rounded-xl p-5 shadow-[var(--shadow-card)]">
         <div className="flex items-center justify-between pb-3 border-b border-border/60">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-500" />
+            <AlertCircle className="w-4 h-4 text-warning-foreground" />
             <h2 className="text-sm font-semibold text-foreground">Needs Attention</h2>
           </div>
-          <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 tabular-nums">
+          <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-warning-bg text-warning-foreground border border-warning-border tabular-nums">
             {totalActionsCount} actions
           </span>
         </div>

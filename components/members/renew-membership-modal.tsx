@@ -243,14 +243,14 @@ export function RenewMembershipModal({
       title="Renew Membership"
       subtitle={`Purchase another membership period for ${memberName}.`}
       icon={<RefreshCw className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[640px]"
+      maxWidthClass="md:max-w-[760px]"
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="h-10 sm:h-11 px-4 rounded-xl border border-border bg-card hover:bg-muted text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-4 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -258,7 +258,7 @@ export function RenewMembershipModal({
             type="submit"
             form="renew-membership-form"
             disabled={loading || plans.length === 0}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 h-10 sm:h-11 px-5 rounded-xl bg-primary hover:opacity-95 text-primary-foreground text-sm font-bold shadow-md shadow-primary/20 transition-all disabled:opacity-50 cursor-pointer"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 min-h-[44px] md:min-h-0 md:h-10 px-5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -270,345 +270,407 @@ export function RenewMembershipModal({
         </div>
       }
     >
-      <form id="renew-membership-form" onSubmit={handleSubmit} className="space-y-5">
+      <form id="renew-membership-form" onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <div
             role="alert"
-            className="p-3 bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-semibold"
+            className="p-3 bg-destructive-bg border border-destructive-border text-destructive-foreground rounded-[10px] text-xs font-medium"
           >
             {error}
           </div>
         )}
 
-        {/* Member & Current Membership Card */}
-        <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-primary/15 text-primary border border-primary/25 flex items-center justify-center text-xs font-bold shrink-0">
-                {getInitials(memberName)}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-bold text-foreground truncate">{memberName}</span>
-                  {memberCode && (
-                    <span className="px-2 py-0.5 rounded-md bg-muted text-[11px] font-semibold text-muted-foreground border border-border">
-                      {memberCode}
-                    </span>
-                  )}
-                </div>
-                {memberPhone && (
-                  <div className="text-xs text-muted-foreground truncate">{memberPhone}</div>
-                )}
-              </div>
-            </div>
-            {currentMembership && (
-              <span
-                className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                  currentMembership.status === "expired"
-                    ? "bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/25"
-                    : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
-                }`}
-              >
-                {currentMembership.status === "expired" ? "Expired" : "Active"}
-              </span>
-            )}
-          </div>
-
-          {currentMembership && (
-            <div className="pt-2.5 border-t border-border/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <Layers className="w-4 h-4 text-primary shrink-0" />
-                <span className="font-semibold text-foreground truncate">
-                  {currentMembership.planName}
-                </span>
-              </div>
-              <div className="text-muted-foreground tabular-nums">
-                Valid Till:{" "}
-                <span className="font-semibold text-foreground">
-                  {formatDate(currentMembership.endDate)}
-                </span>
-                {typeof currentMembership.daysRemaining === "number" &&
-                  currentMembership.status === "active" &&
-                  currentMembership.daysRemaining >= 0 && (
-                    <span className="ml-1.5 text-primary font-semibold">
-                      ({currentMembership.daysRemaining}d left)
-                    </span>
-                  )}
-              </div>
-            </div>
-          )}
-        </div>
-
         {isPreviousPlanArchived && (
-          <div className="p-3 bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 rounded-xl text-xs font-semibold">
+          <div className="p-3 bg-warning-bg border border-warning-border text-warning-foreground rounded-[10px] text-xs font-semibold">
             The previous plan for this membership was archived or updated. Please select an active
             plan below.
           </div>
         )}
 
-        {/* Section 1: Renewal Details */}
-        <section className="space-y-3">
-          <div className="border-b border-border/70 pb-1.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Renewal Details
-            </h3>
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start">
+          {/* Left Column: Renewal & Payment Controls */}
+          <div className="space-y-4 min-w-0">
+            {/* Section 1: Renewal Details */}
+            <section className="space-y-3.5">
+              <div className="border-b border-divider pb-1.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Renewal details
+                </h3>
+              </div>
 
-          <div>
-            <label
-              htmlFor="renew-plan-select"
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Renewal Plan <span className="text-rose-500">*</span>
-            </label>
-            <select
-              id="renew-plan-select"
-              value={selectedPlanId}
-              onChange={(e) => handlePlanChange(e.target.value)}
-              required
-              className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-            >
-              {plans.map((p) => (
-                <option key={p.id} value={p.id} className="bg-popover text-popover-foreground">
-                  {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} days)
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* New Start Date: Read-only if active stacking, editable if expired/no active */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div>
                 <label
-                  htmlFor="renew-start-date"
-                  className="text-xs font-semibold text-foreground"
+                  htmlFor="renew-plan-select"
+                  className="block text-sm font-medium text-foreground mb-1.5"
                 >
-                  New Start Date {!isActiveStacking && <span className="text-rose-500">*</span>}
+                  Renewal plan<span className="ml-0.5 text-destructive-foreground">*</span>
                 </label>
-                {isActiveStacking && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
-                    <Lock className="w-3 h-3" />
-                    <span>Auto-stacked</span>
+                <select
+                  id="renew-plan-select"
+                  value={selectedPlanId}
+                  onChange={(e) => handlePlanChange(e.target.value)}
+                  required
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                >
+                  {plans.map((p) => (
+                    <option key={p.id} value={p.id} className="bg-card text-foreground">
+                      {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} days)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {/* New Start Date: Read-only if active stacking, editable if expired/no active */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="renew-start-date"
+                      className="text-sm font-medium text-foreground"
+                    >
+                      New start date{!isActiveStacking && <span className="ml-0.5 text-destructive-foreground">*</span>}
+                    </label>
+                    {isActiveStacking && (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                        <Lock className="w-3 h-3" />
+                        <span>Auto-stacked</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {isActiveStacking ? (
+                    <div
+                      aria-readonly="true"
+                      className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-muted/60 border border-border rounded-[10px] text-sm font-semibold text-foreground flex items-center gap-2 tabular-nums"
+                    >
+                      <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
+                      <span>{formatDate(effectiveStartDate)}</span>
+                    </div>
+                  ) : (
+                    <div className="relative flex items-center">
+                      <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                      <input
+                        id="renew-start-date"
+                        type="date"
+                        required
+                        min={
+                          currentMembership && currentMembership.status === "active"
+                            ? todayIST
+                            : undefined
+                        }
+                        value={editableStartDate ?? todayIST}
+                        onChange={(e) => setEditableStartDate(e.target.value)}
+                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* New Expiry Date: Always read-only */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-sm font-medium text-foreground">New expiry date</span>
+                    <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
+                      <Lock className="w-3 h-3" />
+                      <span>Auto-calculated</span>
+                    </span>
+                  </div>
+                  <div
+                    aria-readonly="true"
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-muted/60 border border-border rounded-[10px] text-sm font-semibold text-foreground flex items-center gap-2 tabular-nums"
+                  >
+                    <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span>{computedEndDate ? formatDate(computedEndDate) : "—"}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Section 2: Payment Details */}
+            <section className="space-y-3.5">
+              <div className="border-b border-divider pb-1.5 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Payment details
+                </h3>
+                {currentPlan && (
+                  <span className="text-xs font-bold text-foreground tabular-nums lg:hidden">
+                    Total: ₹{currentPlan.price.toLocaleString("en-IN")}
                   </span>
                 )}
               </div>
 
-              {isActiveStacking ? (
-                <div
-                  aria-readonly="true"
-                  className="w-full h-11 px-3.5 bg-muted/50 border border-border rounded-xl text-sm font-semibold text-foreground flex items-center gap-2 tabular-nums"
-                >
-                  <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
-                  <span>{formatDate(effectiveStartDate)}</span>
+              {currentPlan && (
+                <div>
+                  <span className="block text-sm font-medium text-foreground mb-1.5">
+                    Payment option
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAmountPaid(currentPlan.price)}
+                      className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
+                        amountPaid >= currentPlan.price
+                          ? "bg-success-bg border-success-border text-success-foreground"
+                          : "bg-card-elevated border-border text-muted-foreground hover:text-foreground hover:bg-hover"
+                      }`}
+                    >
+                      Full Payment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const half = Math.round((currentPlan.price / 2) * 100) / 100;
+                        setAmountPaid(half > 0 ? half : 500);
+                      }}
+                      className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
+                        amountPaid > 0 && amountPaid < currentPlan.price
+                          ? "bg-warning-bg border-warning-border text-warning-foreground"
+                          : "bg-card-elevated border-border text-muted-foreground hover:text-foreground hover:bg-hover"
+                      }`}
+                    >
+                      Partial
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAmountPaid(0)}
+                      className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
+                        amountPaid === 0
+                          ? "bg-accent border-primary text-accent-foreground"
+                          : "bg-card-elevated border-border text-muted-foreground hover:text-foreground hover:bg-hover"
+                      }`}
+                    >
+                      Pay Later
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <div className="relative">
-                  <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-3.5 pointer-events-none" />
-                  <input
-                    id="renew-start-date"
-                    type="date"
-                    required
-                    min={
-                      currentMembership && currentMembership.status === "active"
-                        ? todayIST
-                        : undefined
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="renew-amount-paid"
+                    className="block text-sm font-medium text-foreground mb-1.5"
+                  >
+                    Amount collected (₹)
+                  </label>
+                  <div className="relative flex items-center">
+                    <IndianRupee className="w-4 h-4 absolute left-3 text-muted-foreground pointer-events-none" />
+                    <input
+                      id="renew-amount-paid"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="any"
+                      value={amountPaid}
+                      onChange={(e) => setAmountPaid(Number(e.target.value))}
+                      className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-bold text-foreground tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="renew-payment-method"
+                    className="block text-sm font-medium text-foreground mb-1.5"
+                  >
+                    Payment method
+                  </label>
+                  <select
+                    id="renew-payment-method"
+                    value={paymentMethod}
+                    onChange={(e) =>
+                      setPaymentMethod(
+                        e.target.value as
+                          | "cash"
+                          | "upi"
+                          | "card"
+                          | "bank_transfer"
+                          | "cheque"
+                          | "other"
+                      )
                     }
-                    value={editableStartDate ?? todayIST}
-                    onChange={(e) => setEditableStartDate(e.target.value)}
-                    className="w-full h-11 pl-10 pr-3.5 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-                  />
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                  >
+                    <option value="upi" className="bg-card text-foreground">
+                      UPI / GPay / PhonePe
+                    </option>
+                    <option value="cash" className="bg-card text-foreground">
+                      Cash
+                    </option>
+                    <option value="card" className="bg-card text-foreground">
+                      Card
+                    </option>
+                    <option value="bank_transfer" className="bg-card text-foreground">
+                      Bank Transfer
+                    </option>
+                    <option value="cheque" className="bg-card text-foreground">
+                      Cheque
+                    </option>
+                    <option value="other" className="bg-card text-foreground">
+                      Other
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="renew-notes"
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Notes{" "}
+                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <input
+                  id="renew-notes"
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="e.g., Festival offer, renewed for 3 months"
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                />
+              </div>
+            </section>
+          </div>
+
+          {/* Right Column: Sticky Member + Live Contract & Balance Reconciliation */}
+          <aside className="space-y-3.5 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
+            {/* Member & Current Contract Card */}
+            <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-3">
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center text-xs font-bold shrink-0">
+                    {getInitials(memberName)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-foreground truncate">{memberName}</div>
+                    {memberCode && (
+                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-[6px] bg-muted text-[10.5px] font-semibold text-muted-foreground border border-border">
+                        {memberCode}
+                      </span>
+                    )}
+                    {memberPhone && (
+                      <div className="text-xs text-muted-foreground truncate mt-0.5">{memberPhone}</div>
+                    )}
+                  </div>
+                </div>
+                {currentMembership && (
+                  <span
+                    className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      currentMembership.status === "expired"
+                        ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
+                        : "bg-success-bg text-success-foreground border-success-border"
+                    }`}
+                  >
+                    {currentMembership.status === "expired" ? "Expired" : "Active"}
+                  </span>
+                )}
+              </div>
+
+              {currentMembership && (
+                <div className="pt-2.5 border-t border-divider space-y-1.5 text-xs">
+                  <div className="text-sm font-semibold text-foreground">
+                    Current contract
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Layers className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="font-semibold text-foreground truncate">
+                      {currentMembership.planName}
+                    </span>
+                  </div>
+                  <div className="text-muted-foreground tabular-nums">
+                    Valid Till:{" "}
+                    <span className="font-semibold text-foreground">
+                      {formatDate(currentMembership.endDate)}
+                    </span>
+                    {typeof currentMembership.daysRemaining === "number" &&
+                      currentMembership.status === "active" &&
+                      currentMembership.daysRemaining >= 0 && (
+                        <span className="ml-1.5 text-primary font-semibold">
+                          ({currentMembership.daysRemaining}d left)
+                        </span>
+                      )}
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* New Expiry Date: Always read-only */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-foreground">New Expiry Date</span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
-                  <Lock className="w-3 h-3" />
-                  <span>Auto-calculated</span>
+            {/* Live Renewal & Balance Reconciliation Card */}
+            {currentPlan && (
+              <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
+                <div className="text-sm font-semibold text-foreground pb-1 border-b border-divider">
+                  Renewal summary
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Plan</span>
+                  <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
+                    {currentPlan.name}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Duration</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {currentPlan.durationDays} days
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Validity</span>
+                  <span className="font-semibold text-foreground text-right tabular-nums text-xs">
+                    {formatDate(effectiveStartDate)} – {computedEndDate ? formatDate(computedEndDate) : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                  <span className="text-muted-foreground">Plan price</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    ₹{currentPlan.price.toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Collected now</span>
+                  <span className="font-bold text-success-foreground tabular-nums">
+                    ₹{Math.max(0, Number(amountPaid) || 0).toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                  <span className="font-semibold text-foreground">Balance due</span>
+                  <span
+                    className={`text-base font-bold tabular-nums ${
+                      amountPaid >= currentPlan.price
+                        ? "text-success-foreground"
+                        : "text-warning-foreground"
+                    }`}
+                  >
+                    ₹{Math.max(0, currentPlan.price - (Number(amountPaid) || 0)).toLocaleString("en-IN")}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Payment Status Callout */}
+            {currentPlan && amountPaid >= currentPlan.price ? (
+              <div className="text-xs font-semibold text-success-foreground bg-success-bg border border-success-border rounded-[11px] p-3 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>Full renewal payment received. Balance due: ₹0.</span>
+              </div>
+            ) : currentPlan && amountPaid > 0 && amountPaid < currentPlan.price ? (
+              <div className="text-xs font-semibold text-warning-foreground bg-warning-bg border border-warning-border rounded-[11px] p-3 flex items-start gap-2">
+                <IndianRupee className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Partial payment: Remaining dues ₹
+                  {(currentPlan.price - amountPaid).toLocaleString("en-IN")}.
                 </span>
               </div>
-              <div
-                aria-readonly="true"
-                className="w-full h-11 px-3.5 bg-muted/50 border border-border rounded-xl text-sm font-semibold text-foreground flex items-center gap-2 tabular-nums"
-              >
-                <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>{computedEndDate ? formatDate(computedEndDate) : "—"}</span>
+            ) : currentPlan && amountPaid === 0 ? (
+              <div className="text-xs font-semibold text-accent-foreground bg-accent border border-primary/25 rounded-[11px] p-3 flex items-start gap-2">
+                <IndianRupee className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Pay Later: Renewal active immediately. Full fee of ₹
+                  {currentPlan.price.toLocaleString("en-IN")} tracked as pending dues.
+                </span>
               </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 2: Payment Details */}
-        <section className="space-y-3">
-          <div className="border-b border-border/70 pb-1.5 flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Payment Details
-            </h3>
-            {currentPlan && (
-              <span className="text-sm font-bold text-foreground tabular-nums">
-                Total: ₹{currentPlan.price.toLocaleString("en-IN")}
-              </span>
-            )}
-          </div>
-
-          {currentPlan && (
-            <div>
-              <span className="block text-xs font-semibold text-foreground mb-1.5">
-                Payment Option
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAmountPaid(currentPlan.price)}
-                  className={`h-10 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center ${
-                    amountPaid >= currentPlan.price
-                      ? "bg-emerald-500/12 border-emerald-500 text-emerald-600 dark:text-emerald-400 shadow-2xs"
-                      : "bg-muted/35 border-border text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  Full Payment
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const half = Math.round((currentPlan.price / 2) * 100) / 100;
-                    setAmountPaid(half > 0 ? half : 500);
-                  }}
-                  className={`h-10 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center ${
-                    amountPaid > 0 && amountPaid < currentPlan.price
-                      ? "bg-amber-500/12 border-amber-500 text-amber-600 dark:text-amber-400 shadow-2xs"
-                      : "bg-muted/35 border-border text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  Partial
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAmountPaid(0)}
-                  className={`h-10 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center ${
-                    amountPaid === 0
-                      ? "bg-primary/12 border-primary text-primary shadow-2xs"
-                      : "bg-muted/35 border-border text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  Pay Later
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="renew-amount-paid"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Amount Collected (₹)
-              </label>
-              <div className="relative">
-                <IndianRupee className="w-4 h-4 absolute left-3 top-3 text-muted-foreground pointer-events-none" />
-                <input
-                  id="renew-amount-paid"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="any"
-                  value={amountPaid}
-                  onChange={(e) => setAmountPaid(Number(e.target.value))}
-                  className="w-full h-10 pl-9 pr-3 bg-muted/40 border border-input rounded-xl text-sm font-bold text-foreground tabular-nums focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="renew-payment-method"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Payment Method
-              </label>
-              <select
-                id="renew-payment-method"
-                value={paymentMethod}
-                onChange={(e) =>
-                  setPaymentMethod(
-                    e.target.value as
-                      | "cash"
-                      | "upi"
-                      | "card"
-                      | "bank_transfer"
-                      | "cheque"
-                      | "other"
-                  )
-                }
-                className="w-full h-10 px-3 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-              >
-                <option value="upi" className="bg-popover text-popover-foreground">
-                  UPI / GPay / PhonePe
-                </option>
-                <option value="cash" className="bg-popover text-popover-foreground">
-                  Cash
-                </option>
-                <option value="card" className="bg-popover text-popover-foreground">
-                  Card
-                </option>
-                <option value="bank_transfer" className="bg-popover text-popover-foreground">
-                  Bank Transfer
-                </option>
-                <option value="cheque" className="bg-popover text-popover-foreground">
-                  Cheque
-                </option>
-                <option value="other" className="bg-popover text-popover-foreground">
-                  Other
-                </option>
-              </select>
-            </div>
-          </div>
-
-          {currentPlan && amountPaid >= currentPlan.price ? (
-            <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Full renewal payment received. Balance due: ₹0.</span>
-            </div>
-          ) : currentPlan && amountPaid > 0 && amountPaid < currentPlan.price ? (
-            <div className="text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 flex items-center gap-2">
-              <IndianRupee className="w-4 h-4 shrink-0" />
-              <span>
-                Partial payment: Remaining dues ₹
-                {(currentPlan.price - amountPaid).toLocaleString("en-IN")}.
-              </span>
-            </div>
-          ) : currentPlan && amountPaid === 0 ? (
-            <div className="text-xs font-semibold text-primary bg-primary/10 border border-primary/20 rounded-xl p-3 flex items-center gap-2">
-              <IndianRupee className="w-4 h-4 shrink-0" />
-              <span>
-                Pay Later: Renewal active immediately. Full fee of ₹
-                {currentPlan.price.toLocaleString("en-IN")} tracked as pending dues.
-              </span>
-            </div>
-          ) : null}
-
-          <div>
-            <label
-              htmlFor="renew-notes"
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Notes <span className="text-muted-foreground font-normal">(optional)</span>
-            </label>
-            <input
-              id="renew-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g., Festival offer, renewed for 3 months"
-              className="w-full h-10 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-            />
-          </div>
-        </section>
+            ) : null}
+          </aside>
+        </div>
       </form>
     </ResponsiveMemberDialog>
   );

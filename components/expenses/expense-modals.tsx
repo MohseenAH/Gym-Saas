@@ -15,6 +15,11 @@ import {
   Calendar,
   Building2,
   CreditCard,
+  Banknote,
+  Smartphone,
+  Landmark,
+  FileSpreadsheet,
+  MoreHorizontal,
   Tag,
   FileText,
   Hash,
@@ -82,6 +87,18 @@ export const PAYMENT_METHODS = [
   { value: "other", label: "Other" },
 ] as const;
 
+const PAYMENT_METHOD_ICONS: Record<
+  (typeof PAYMENT_METHODS)[number]["value"],
+  React.ComponentType<{ className?: string }>
+> = {
+  cash: Banknote,
+  upi: Smartphone,
+  bank_transfer: Landmark,
+  card: CreditCard,
+  cheque: FileSpreadsheet,
+  other: MoreHorizontal,
+};
+
 export function getCategoryLabel(category: string): string {
   return (
     EXPENSE_CATEGORIES.find((c) => c.value === category)?.label || category
@@ -95,19 +112,19 @@ export function getPaymentMethodLabel(method: string): string {
 export function getCategoryBadgeClass(category: string): string {
   switch (category) {
     case "rent":
-      return "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30";
+      return "bg-info-bg text-info-foreground border-info-border";
     case "electricity":
-      return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30";
+      return "bg-warning-bg text-warning-foreground border-warning-border";
     case "salaries":
-      return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
+      return "bg-success-bg text-success-foreground border-success-border";
     case "equipment":
-      return "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30";
+      return "bg-chart-4/15 text-foreground border-chart-4/35";
     case "maintenance":
-      return "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30";
+      return "bg-chart-2/15 text-foreground border-chart-2/35";
     case "marketing":
-      return "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30";
+      return "bg-destructive-bg text-destructive-foreground border-destructive-border";
     case "miscellaneous":
-      return "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30";
+      return "bg-muted text-text-secondary border-border";
     default:
       return "bg-muted text-muted-foreground border-border";
   }
@@ -376,6 +393,21 @@ function ExpenseFormDialogInner({
     branches.find((b) => b.id === expense?.branch_id)?.name ||
     "Main Branch";
 
+  const selectedBranchName =
+    mode === "edit"
+      ? editBranchName
+      : branches.find((b) => b.id === branchId)?.name ||
+        (branches.length === 1 ? branches[0].name : "Not selected");
+
+  const parsedSummaryAmount = Number(amount);
+  const hasValidSummaryAmount =
+    amount.trim() !== "" &&
+    Number.isFinite(parsedSummaryAmount) &&
+    parsedSummaryAmount > 0;
+  const formattedSummaryDate = isValidCalendarISODate(expenseDate)
+    ? formatDate(expenseDate)
+    : "Not set";
+
   return (
     <ResponsiveMemberDialog
       isOpen={isOpen}
@@ -389,7 +421,7 @@ function ExpenseFormDialogInner({
           <Edit2 className="w-5 h-5" />
         )
       }
-      maxWidthClass="md:max-w-[540px]"
+      maxWidthClass="md:max-w-[760px]"
       showUnsavedConfirm={showUnsavedConfirm}
       onConfirmDiscard={handleConfirmDiscard}
       onCancelDiscard={() => setShowUnsavedConfirm(false)}
@@ -399,7 +431,7 @@ function ExpenseFormDialogInner({
             type="button"
             disabled={loading}
             onClick={handleRequestClose}
-            className="h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Cancel
           </button>
@@ -407,7 +439,7 @@ function ExpenseFormDialogInner({
             type="submit"
             form={formId}
             disabled={loading}
-            className="h-11 w-full sm:w-auto px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold shadow-[var(--shadow-card)] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -423,11 +455,11 @@ function ExpenseFormDialogInner({
         </div>
       }
     >
-      <form id={formId} onSubmit={handleSubmit} className="space-y-4">
+      <form id={formId} onSubmit={handleSubmit} className="space-y-3.5">
         {serverError && (
           <div
             role="alert"
-            className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs sm:text-sm font-medium flex items-start gap-2"
+            className="p-3 rounded-[10px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs md:text-sm font-medium flex items-start gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{serverError}</span>
@@ -435,326 +467,436 @@ function ExpenseFormDialogInner({
         )}
 
         {mode === "edit" && expense && (
-          <div className="p-3 rounded-xl bg-primary/8 border border-primary/20 flex items-center justify-between gap-3">
+          <div className="lg:hidden p-3 rounded-[11px] bg-card-elevated border border-border flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-[10px] bg-accent text-accent-foreground border border-border/80 flex items-center justify-center shrink-0">
                 <Receipt className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-muted-foreground">
-                  Voucher Reference
+                <div className="text-xs font-medium text-muted-foreground">
+                  Voucher reference
                 </div>
                 <div className="text-xs sm:text-sm font-mono font-bold text-foreground truncate">
                   {formatVoucherId(expense.id)}
                 </div>
               </div>
             </div>
-            <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-card border border-border text-xs font-semibold text-primary">
+            <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent border border-border/80 text-[11px] font-semibold text-accent-foreground">
               <Edit2 className="w-3 h-3" />
               Edit Mode
             </span>
           </div>
         )}
 
-        {/* Row 1: Category & Amount */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div className="min-w-0">
-            <label
-              htmlFor={`${formId}-category`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Category <span className="text-destructive">*</span>
-            </label>
-            <div className="relative">
-              <Tag className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                id={`${formId}-category`}
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(240px,0.85fr)] gap-5 items-start">
+          {/* Left Column: Expense Form Fields */}
+          <div className="min-w-0 space-y-3.5">
+            {/* Description / Payee Note */}
+            <div className="min-w-0">
+              <label
+                htmlFor={`${formId}-description`}
+                className="block text-sm font-medium text-foreground mb-1.5"
               >
-                {EXPENSE_CATEGORIES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="min-w-0">
-            <label
-              htmlFor={`${formId}-amount`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Amount (₹) <span className="text-destructive">*</span>
-            </label>
-            <div className="relative flex items-center">
-              <span className="absolute left-3.5 text-sm font-bold text-muted-foreground pointer-events-none">
-                ₹
-              </span>
-              <input
-                id={`${formId}-amount`}
-                type="number"
-                step="0.01"
-                min="0.01"
-                inputMode="decimal"
-                placeholder="0.00"
-                required
-                value={amount}
+                Description{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  (Optional)
+                </span>
+              </label>
+              <textarea
+                id={`${formId}-description`}
+                rows={2}
+                maxLength={500}
+                placeholder="e.g. Monthly gym rent, equipment repair, or vendor note"
+                value={description}
                 onChange={(e) => {
-                  setAmount(e.target.value);
-                  if (fieldErrors.amount) {
-                    setFieldErrors((prev) => ({ ...prev, amount: undefined }));
-                  }
-                }}
-                aria-invalid={Boolean(fieldErrors.amount)}
-                className="w-full h-11 pl-8 pr-3.5 bg-background border border-border rounded-xl text-base font-bold text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary tabular-nums transition-all"
-              />
-            </div>
-            {fieldErrors.amount && (
-              <p className="mt-1 text-xs font-medium text-destructive">
-                {fieldErrors.amount}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Row 2: Payment Method & Expense Date */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div className="min-w-0">
-            <label
-              htmlFor={`${formId}-method`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Payment Method <span className="text-destructive">*</span>
-            </label>
-            <div className="relative">
-              <CreditCard className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                id={`${formId}-method`}
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
-              >
-                {PAYMENT_METHODS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="min-w-0">
-            <label
-              htmlFor={`${formId}-date`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Expense Date <span className="text-destructive">*</span>
-            </label>
-            <div className="relative">
-              <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id={`${formId}-date`}
-                type="date"
-                required
-                value={expenseDate}
-                onChange={(e) => {
-                  setExpenseDate(e.target.value);
-                  if (fieldErrors.expenseDate) {
+                  setDescription(e.target.value);
+                  if (fieldErrors.description) {
                     setFieldErrors((prev) => ({
                       ...prev,
-                      expenseDate: undefined,
+                      description: undefined,
                     }));
                   }
                 }}
-                aria-invalid={Boolean(fieldErrors.expenseDate)}
-                className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
+                aria-invalid={Boolean(fieldErrors.description)}
+                className="w-full min-h-[44px] px-3 py-2.5 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors resize-none"
               />
-            </div>
-            {fieldErrors.expenseDate && (
-              <p className="mt-1 text-xs font-medium text-destructive">
-                {fieldErrors.expenseDate}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Row 3: Branch (shown when multi-branch) */}
-        {branches.length > 1 && (
-          <div className="min-w-0">
-            <label
-              htmlFor={`${formId}-branch`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Branch <span className="text-destructive">*</span>
-            </label>
-            <div className="relative">
-              <Building2 className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              {mode === "edit" ? (
-                <input
-                  id={`${formId}-branch`}
-                  type="text"
-                  readOnly
-                  disabled
-                  value={editBranchName}
-                  className="w-full h-11 pl-10 pr-3.5 bg-muted/50 border border-border rounded-xl text-sm text-muted-foreground font-medium cursor-not-allowed"
-                />
-              ) : (
-                <select
-                  id={`${formId}-branch`}
-                  required
-                  value={branchId}
-                  onChange={(e) => {
-                    setBranchId(e.target.value);
-                    if (fieldErrors.branchId) {
-                      setFieldErrors((prev) => ({
-                        ...prev,
-                        branchId: undefined,
-                      }));
-                    }
-                  }}
-                  aria-invalid={Boolean(fieldErrors.branchId)}
-                  className="w-full h-11 pl-10 pr-3.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium cursor-pointer transition-all"
-                >
-                  <option value="">Select branch...</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-            {fieldErrors.branchId && (
-              <p className="mt-1 text-xs font-medium text-destructive">
-                {fieldErrors.branchId}
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Row 4: Description / Payee Note */}
-        <div className="min-w-0">
-          <div className="flex items-center justify-between mb-1.5">
-            <label
-              htmlFor={`${formId}-description`}
-              className="block text-xs font-semibold text-foreground"
-            >
-              Description / Payee Note
-            </label>
-            <span className="text-[11px] font-medium text-muted-foreground px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
-              Optional
-            </span>
-          </div>
-          <textarea
-            id={`${formId}-description`}
-            rows={3}
-            maxLength={500}
-            placeholder="e.g. Monthly gym rent, equipment repair, or vendor note"
-            value={description}
-            onChange={(e) => {
-              setDescription(e.target.value);
-              if (fieldErrors.description) {
-                setFieldErrors((prev) => ({
-                  ...prev,
-                  description: undefined,
-                }));
-              }
-            }}
-            aria-invalid={Boolean(fieldErrors.description)}
-            className="w-full p-3.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium transition-all resize-none"
-          />
-          <div className="mt-1 flex items-center justify-between text-[11px]">
-            <span className="text-destructive font-medium">
-              {fieldErrors.description || ""}
-            </span>
-            <span className="text-muted-foreground tabular-nums">
-              {description.length} / 500
-            </span>
-          </div>
-        </div>
-
-        {/* Optional Receipt Image */}
-        <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
-          {mode === "edit" && expense?.receipt_url ? (
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
-                <Receipt className="w-3.5 h-3.5 text-primary shrink-0" />
-                Receipt evidence attached
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Preserved for financial audit
-              </span>
-            </div>
-          ) : (
-            <ImageUploadField
-              category="expense_receipt"
-              label="Receipt Image (Optional)"
-              helperText="JPEG, PNG, or WebP (max 1600px WebP). Preserved once attached."
-              gymId={gymId}
-              entityId={mode === "edit" && expense ? expense.id : createdExpenseId}
-              allowRemove={false}
-              captureMode="environment"
-              onStagedFileChange={setStagedReceiptFile}
-              onCommitted={() => {
-                setReceiptUploadError(null);
-                setStagedReceiptFile(null);
-                onSuccess?.();
-                startTransition(() => router.refresh());
-              }}
-            />
-          )}
-
-          {receiptUploadError && createdExpenseId && stagedReceiptFile && (
-            <div
-              role="alert"
-              className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground space-y-2"
-            >
-              <p>
-                Expense recorded, but receipt upload failed:{" "}
-                <span className="font-semibold">{receiptUploadError}</span>
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={retryingReceipt}
-                  onClick={async () => {
-                    setRetryingReceipt(true);
-                    const retryRes = await uploadStorageImage({
-                      file: stagedReceiptFile,
-                      category: "expense_receipt",
-                      gymId,
-                      entityId: createdExpenseId,
-                    });
-                    setRetryingReceipt(false);
-                    if (retryRes.success) {
-                      setReceiptUploadError(null);
-                      setStagedReceiptFile(null);
-                      onClose();
-                      onSuccess?.();
-                      startTransition(() => router.refresh());
-                    } else {
-                      setReceiptUploadError(
-                        retryRes.error || "Receipt upload failed again."
-                      );
-                    }
-                  }}
-                  className="px-3 py-1 rounded-md bg-primary text-primary-foreground font-semibold text-xs hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {retryingReceipt ? "Retrying..." : "Retry Receipt Upload"}
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-3 py-1 rounded-md border border-border bg-card text-foreground font-medium text-xs"
-                >
-                  Close
-                </button>
+              <div className="mt-1 flex items-center justify-between text-xs">
+                <span className="text-destructive-foreground font-medium">
+                  {fieldErrors.description || ""}
+                </span>
+                <span className="text-muted-foreground tabular-nums">
+                  {description.length} / 500
+                </span>
               </div>
             </div>
-          )}
+
+            {/* Amount & Expense Date */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor={`${formId}-amount`}
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Amount (₹)
+                  <span className="ml-0.5 text-destructive-foreground">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <span className="absolute left-3.5 text-sm font-semibold text-muted-foreground pointer-events-none">
+                    ₹
+                  </span>
+                  <input
+                    id={`${formId}-amount`}
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    required
+                    value={amount}
+                    onChange={(e) => {
+                      setAmount(e.target.value);
+                      if (fieldErrors.amount) {
+                        setFieldErrors((prev) => ({ ...prev, amount: undefined }));
+                      }
+                    }}
+                    aria-invalid={Boolean(fieldErrors.amount)}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-8 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring tabular-nums transition-colors"
+                  />
+                </div>
+                {fieldErrors.amount && (
+                  <p className="mt-1 text-xs font-medium text-destructive-foreground">
+                    {fieldErrors.amount}
+                  </p>
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <label
+                  htmlFor={`${formId}-date`}
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Expense date
+                  <span className="ml-0.5 text-destructive-foreground">*</span>
+                </label>
+                <div className="relative">
+                  <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id={`${formId}-date`}
+                    type="date"
+                    required
+                    value={expenseDate}
+                    onChange={(e) => {
+                      setExpenseDate(e.target.value);
+                      if (fieldErrors.expenseDate) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          expenseDate: undefined,
+                        }));
+                      }
+                    }}
+                    aria-invalid={Boolean(fieldErrors.expenseDate)}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                  />
+                </div>
+                {fieldErrors.expenseDate && (
+                  <p className="mt-1 text-xs font-medium text-destructive-foreground">
+                    {fieldErrors.expenseDate}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Category & Branch (when multi-branch) */}
+            <div
+              className={`grid grid-cols-1 ${
+                branches.length > 1 ? "md:grid-cols-2" : ""
+              } gap-3.5`}
+            >
+              <div className="min-w-0">
+                <label
+                  htmlFor={`${formId}-category`}
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Category
+                  <span className="ml-0.5 text-destructive-foreground">*</span>
+                </label>
+                <div className="relative">
+                  <Tag className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    id={`${formId}-category`}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                  >
+                    {EXPENSE_CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value} className="bg-card text-foreground">
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {branches.length > 1 && (
+                <div className="min-w-0">
+                  <label
+                    htmlFor={`${formId}-branch`}
+                    className="block text-sm font-medium text-foreground mb-1.5"
+                  >
+                    Branch
+                    <span className="ml-0.5 text-destructive-foreground">*</span>
+                  </label>
+                  <div className="relative">
+                    <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    {mode === "edit" ? (
+                      <input
+                        id={`${formId}-branch`}
+                        type="text"
+                        readOnly
+                        disabled
+                        value={editBranchName}
+                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-border bg-disabled-bg text-base md:text-sm font-normal text-disabled-text cursor-not-allowed"
+                      />
+                    ) : (
+                      <select
+                        id={`${formId}-branch`}
+                        required
+                        value={branchId}
+                        onChange={(e) => {
+                          setBranchId(e.target.value);
+                          if (fieldErrors.branchId) {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              branchId: undefined,
+                            }));
+                          }
+                        }}
+                        aria-invalid={Boolean(fieldErrors.branchId)}
+                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                      >
+                        <option value="" className="bg-card text-foreground">Select branch</option>
+                        {branches.map((b) => (
+                          <option key={b.id} value={b.id} className="bg-card text-foreground">
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  {fieldErrors.branchId && (
+                    <p className="mt-1 text-xs font-medium text-destructive-foreground">
+                      {fieldErrors.branchId}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Payment Method Tactile Icon + Label Tiles */}
+            <fieldset className="space-y-1.5">
+              <legend className="block text-sm font-medium text-foreground">
+                Payment method
+                <span className="ml-0.5 text-destructive-foreground">*</span>
+              </legend>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {PAYMENT_METHODS.map((m) => {
+                  const Icon = PAYMENT_METHOD_ICONS[m.value];
+                  const isSelected = paymentMethod === m.value;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => setPaymentMethod(m.value)}
+                      className={`min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${
+                        isSelected
+                          ? "border-primary bg-accent text-accent-foreground"
+                          : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate max-w-full">{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            {/* Optional Receipt Image */}
+            <div className="rounded-[11px] border border-border bg-card-elevated p-3 space-y-2">
+              {mode === "edit" && expense?.receipt_url ? (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
+                    <Receipt className="w-3.5 h-3.5 text-primary shrink-0" />
+                    Receipt evidence attached
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    Preserved for financial audit
+                  </span>
+                </div>
+              ) : (
+                <ImageUploadField
+                  category="expense_receipt"
+                  label="Receipt Image (Optional)"
+                  helperText="JPEG, PNG, or WebP (max 1600px WebP). Preserved once attached."
+                  gymId={gymId}
+                  entityId={mode === "edit" && expense ? expense.id : createdExpenseId}
+                  allowRemove={false}
+                  captureMode="environment"
+                  onStagedFileChange={setStagedReceiptFile}
+                  onCommitted={() => {
+                    setReceiptUploadError(null);
+                    setStagedReceiptFile(null);
+                    onSuccess?.();
+                    startTransition(() => router.refresh());
+                  }}
+                />
+              )}
+
+              {receiptUploadError && createdExpenseId && stagedReceiptFile && (
+                <div
+                  role="alert"
+                  className="rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground space-y-2"
+                >
+                  <p>
+                    Expense recorded, but receipt upload failed:{" "}
+                    <span className="font-semibold">{receiptUploadError}</span>
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={retryingReceipt}
+                      onClick={async () => {
+                        setRetryingReceipt(true);
+                        const retryRes = await uploadStorageImage({
+                          file: stagedReceiptFile,
+                          category: "expense_receipt",
+                          gymId,
+                          entityId: createdExpenseId,
+                        });
+                        setRetryingReceipt(false);
+                        if (retryRes.success) {
+                          setReceiptUploadError(null);
+                          setStagedReceiptFile(null);
+                          onClose();
+                          onSuccess?.();
+                          startTransition(() => router.refresh());
+                        } else {
+                          setReceiptUploadError(
+                            retryRes.error || "Receipt upload failed again."
+                          );
+                        }
+                      }}
+                      className="min-h-[44px] md:min-h-[34px] px-3 py-1 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-xs disabled:opacity-50 cursor-pointer"
+                    >
+                      {retryingReceipt ? "Retrying..." : "Retry Receipt Upload"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="min-h-[44px] md:min-h-[34px] px-3 py-1 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-medium text-xs cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: Elevated Live Expense Summary Card */}
+          <aside
+            aria-label="Expense summary"
+            className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 lg:sticky lg:top-0"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-foreground">
+                Expense summary
+              </span>
+              {mode === "edit" && expense && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent border border-border/80 text-[10.5px] font-semibold text-accent-foreground">
+                  <Edit2 className="w-2.5 h-2.5" />
+                  Edit Mode
+                </span>
+              )}
+            </div>
+
+            {mode === "edit" && expense && (
+              <div className="pb-2 border-b border-divider">
+                <div className="text-xs text-muted-foreground">
+                  Voucher reference
+                </div>
+                <div className="text-xs font-mono font-bold text-foreground truncate">
+                  {formatVoucherId(expense.id)}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 text-xs">
+              <div>
+                <div className="text-xs text-muted-foreground mb-0.5">
+                  Description
+                </div>
+                <div
+                  className={`font-semibold break-words line-clamp-2 ${
+                    description.trim()
+                      ? "text-foreground"
+                      : "text-muted-foreground font-normal"
+                  }`}
+                >
+                  {description.trim() || "No description entered yet"}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Category</span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getCategoryBadgeClass(
+                    category
+                  )}`}
+                >
+                  {getCategoryLabel(category)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Date</span>
+                <span className="font-semibold text-foreground text-right tabular-nums">
+                  {formattedSummaryDate}
+                </span>
+              </div>
+
+              {branches.length > 1 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Branch</span>
+                  <span className="font-semibold text-foreground text-right truncate">
+                    {selectedBranchName}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Method</span>
+                <span className="font-semibold text-foreground text-right truncate">
+                  {getPaymentMethodLabel(paymentMethod)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                <span className="font-semibold text-foreground">Total</span>
+                <span className="text-base font-bold text-foreground tabular-nums">
+                  ₹
+                  {(hasValidSummaryAmount ? parsedSummaryAmount : 0).toLocaleString(
+                    "en-IN",
+                    {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    }
+                  )}
+                </span>
+              </div>
+            </div>
+          </aside>
         </div>
       </form>
     </ResponsiveMemberDialog>
@@ -811,7 +953,7 @@ export function RecordExpenseModal({
         <button
           type="button"
           onClick={() => setInternalIsOpen(true)}
-          className="h-10 sm:h-11 flex items-center justify-center gap-2 px-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+          className="h-11 md:h-10 flex items-center justify-center gap-2 px-4 bg-primary hover:bg-primary-hover text-primary-foreground rounded-[10px] text-xs sm:text-sm font-semibold shadow-[var(--shadow-card)] transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="w-4 h-4" />
           <span>Record Expense</span>
@@ -924,13 +1066,13 @@ export function ViewExpenseModal({
       title="Expense Voucher"
       subtitle={voucherId}
       icon={<Receipt className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[480px]"
+      maxWidthClass="md:max-w-[680px]"
       footer={
         <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Close
           </button>
@@ -942,7 +1084,7 @@ export function ViewExpenseModal({
                 onClose();
                 onEdit(target);
               }}
-              className="h-11 w-full sm:w-auto px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold shadow-[var(--shadow-card)] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Edit2 className="w-4 h-4" />
               <span>Edit Voucher</span>
@@ -952,94 +1094,111 @@ export function ViewExpenseModal({
       }
     >
       <div className="space-y-4">
-        {/* Prominent Amount Hero Card */}
-        <div className="rounded-2xl bg-primary/8 border border-primary/20 p-5 text-center space-y-2">
-          <div className="text-3xl font-black tracking-tight text-foreground tabular-nums">
-            ₹
-            {Number(expense.amount).toLocaleString("en-IN", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
+        {/* 2-Column Desktop Summary: Hero Amount + Metadata Card */}
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(200px,0.85fr)_minmax(0,1.25fr)] gap-4 items-stretch">
+          <div className="rounded-[11px] bg-card-elevated border border-border p-4 md:p-5 flex flex-col items-center justify-center text-center space-y-2">
+            <div className="text-xs font-medium text-muted-foreground">
+              Voucher amount
+            </div>
+            <div className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+              ₹
+              {Number(expense.amount).toLocaleString("en-IN", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </div>
+            <div>
+              <span
+                className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${getCategoryBadgeClass(
+                  expense.category
+                )}`}
+              >
+                {getCategoryLabel(expense.category)}
+              </span>
+            </div>
           </div>
-          <div>
-            <span
-              className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${getCategoryBadgeClass(
-                expense.category
-              )}`}
-            >
-              {getCategoryLabel(expense.category)}
-            </span>
+
+          <div className="rounded-[11px] bg-card-elevated border border-border p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 content-center">
+            <div className="min-w-0 space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Hash className="w-3.5 h-3.5 shrink-0" />
+                Voucher ID
+              </div>
+              <div className="text-sm font-mono font-bold text-foreground truncate">
+                {voucherId}
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+                Category
+              </div>
+              <div className="text-sm font-semibold text-foreground truncate">
+                {getCategoryLabel(expense.category)}
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                Expense date
+              </div>
+              <div className="text-sm font-semibold text-foreground truncate">
+                {formatDate(expense.expense_date)}
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                Payment method
+              </div>
+              <div className="text-sm font-semibold text-foreground truncate">
+                {getPaymentMethodLabel(expense.payment_method)}
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                Branch
+              </div>
+              <div className="text-sm font-semibold text-foreground truncate">
+                {branchName}
+              </div>
+            </div>
+
+            {expense.created_by_name && (
+              <div className="min-w-0 space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <User className="w-3.5 h-3.5 shrink-0" />
+                  Recorded by
+                </div>
+                <div className="text-sm font-semibold text-foreground truncate">
+                  {expense.created_by_name}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Structured Detail Rows */}
-        <div className="rounded-2xl border border-border bg-card divide-y divide-border text-xs sm:text-sm">
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
-              <Hash className="w-4 h-4 shrink-0" />
-              Voucher ID
-            </span>
-            <span className="font-mono font-bold text-foreground">
-              {voucherId}
-            </span>
-          </div>
-
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
-              <Tag className="w-4 h-4 shrink-0" />
-              Category
-            </span>
-            <span className="font-semibold text-foreground">
-              {getCategoryLabel(expense.category)}
-            </span>
-          </div>
-
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
-              <Calendar className="w-4 h-4 shrink-0" />
-              Expense Date
-            </span>
-            <span className="font-semibold text-foreground">
-              {formatDate(expense.expense_date)}
-            </span>
-          </div>
-
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
-              <CreditCard className="w-4 h-4 shrink-0" />
-              Payment Method
-            </span>
-            <span className="font-semibold text-foreground">
-              {getPaymentMethodLabel(expense.payment_method)}
-            </span>
-          </div>
-
-          <div className="px-4 py-3 flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
-              <Building2 className="w-4 h-4 shrink-0" />
-              Branch
-            </span>
-            <span className="font-semibold text-foreground text-right truncate">
-              {branchName}
-            </span>
-          </div>
-
-          {expense.created_by_name && (
-            <div className="px-4 py-3 flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
-                <User className="w-4 h-4 shrink-0" />
-                Recorded By
-              </span>
-              <span className="font-semibold text-foreground text-right truncate">
-                {expense.created_by_name}
-              </span>
+        {/* Full-Width Description & Receipt Card */}
+        <div className="p-3.5 rounded-[11px] border border-border bg-card-elevated space-y-3">
+          <div className="space-y-1.5">
+            <div className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span>Description</span>
             </div>
-          )}
+            <p className="text-xs sm:text-sm text-foreground leading-relaxed break-words">
+              {expense.description || "No description provided."}
+            </p>
+          </div>
 
           {expense.receipt_url && (
-            <div className="px-4 py-3 flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
-                <Receipt className="w-4 h-4 shrink-0" />
+            <div className="pt-3 border-t border-divider flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                <Receipt className="w-3.5 h-3.5 shrink-0" />
                 Receipt
               </span>
               {expense.receipt_url.startsWith("https://") ? (
@@ -1047,7 +1206,7 @@ export function ViewExpenseModal({
                   href={expense.receipt_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
                 >
                   <span>View Receipt</span>
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -1058,29 +1217,18 @@ export function ViewExpenseModal({
                     type="button"
                     disabled={openingReceipt}
                     onClick={() => void handleViewReceipt()}
-                    className="inline-flex items-center gap-1 font-semibold text-primary hover:underline disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline disabled:opacity-50 cursor-pointer"
                   >
                     <span>{openingReceipt ? "Loading..." : "View Receipt"}</span>
                     <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                   </button>
                   {receiptError && (
-                    <p className="text-[11px] text-destructive mt-0.5">{receiptError}</p>
+                    <p className="text-xs font-medium text-destructive-foreground mt-0.5">{receiptError}</p>
                   )}
                 </div>
               )}
             </div>
           )}
-        </div>
-
-        {/* Description / Notes */}
-        <div className="p-4 rounded-2xl border border-border bg-muted/30 space-y-1.5">
-          <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
-            <FileText className="w-3.5 h-3.5 text-muted-foreground" />
-            <span>Description / Notes</span>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed break-words">
-            {expense.description || "No description provided."}
-          </p>
         </div>
       </div>
     </ResponsiveMemberDialog>
@@ -1174,28 +1322,34 @@ export function DeleteExpenseModal({
       aria-modal="true"
       aria-labelledby="delete-expense-title"
       aria-describedby="delete-expense-warning"
-      className="fixed inset-0 z-[85] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[85] bg-black/60 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-5 animate-in fade-in duration-150 motion-reduce:animate-none"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) {
           onClose();
         }
       }}
     >
-      <div className="w-full sm:max-w-[440px] bg-card text-card-foreground rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-in zoom-in-95 duration-150">
+      <div className="w-full max-h-[90dvh] md:max-h-[calc(100dvh-40px)] md:max-w-[440px] bg-card text-card-foreground rounded-t-[20px] md:rounded-[14px] border-t border-border md:border md:border-border/90 shadow-[var(--shadow-popover)] overflow-hidden flex flex-col animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-[0.98] duration-150 motion-reduce:animate-none">
+        {/* Mobile bottom-sheet handle indicator */}
+        <div
+          aria-hidden="true"
+          className="md:hidden w-9 h-1 rounded-full bg-border-strong/70 mx-auto mt-2 mb-0.5 shrink-0"
+        />
+
         {/* Header */}
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-destructive/12 text-destructive border border-destructive/20 flex items-center justify-center shrink-0">
-              <Trash2 className="w-5 h-5" />
+        <div className="px-4 py-2.5 md:px-5 md:py-3.5 border-b border-border/80 bg-card flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+            <div className="w-8 h-8 md:w-9 md:h-9 rounded-[10px] bg-destructive-bg text-destructive-foreground border border-destructive-border flex items-center justify-center shrink-0">
+              <Trash2 className="w-4 h-4 md:w-[18px] md:h-[18px]" />
             </div>
             <div className="min-w-0">
               <h3
                 id="delete-expense-title"
-                className="text-base font-bold text-foreground truncate"
+                className="text-base sm:text-lg font-semibold leading-snug tracking-tight text-foreground truncate"
               >
                 Delete Expense
               </h3>
-              <p className="text-xs text-muted-foreground font-mono truncate">
+              <p className="text-sm font-normal leading-snug text-muted-foreground font-mono truncate mt-0.5">
                 Voucher {voucherId}
               </p>
             </div>
@@ -1205,18 +1359,18 @@ export function DeleteExpenseModal({
             disabled={loading}
             onClick={onClose}
             aria-label="Close delete confirmation"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] md:min-h-[34px] md:min-w-[34px] md:h-[34px] md:w-[34px] -mr-1.5 md:-mr-1 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 md:px-5 md:py-4 space-y-3.5">
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs font-medium flex items-start gap-2"
+              className="p-3 rounded-[10px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs md:text-sm font-medium flex items-start gap-2"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
@@ -1228,7 +1382,7 @@ export function DeleteExpenseModal({
             id="delete-expense-warning"
             className="space-y-2"
           >
-            <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs font-bold flex items-center gap-2">
+            <div className="p-3 rounded-[10px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs font-semibold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
                 {canDelete
@@ -1244,14 +1398,14 @@ export function DeleteExpenseModal({
           </div>
 
           {/* Expense Summary Rows */}
-          <div className="rounded-2xl border border-border bg-muted/30 divide-y divide-border text-xs">
+          <div className="rounded-[11px] border border-border bg-card-elevated divide-y divide-divider text-xs">
             <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
               <span className="text-muted-foreground font-medium flex items-center gap-1.5">
                 <Tag className="w-3.5 h-3.5 shrink-0" />
                 Category
               </span>
               <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-bold text-[11px] border ${getCategoryBadgeClass(
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-semibold text-[11px] border ${getCategoryBadgeClass(
                   expense.category
                 )}`}
               >
@@ -1264,7 +1418,7 @@ export function DeleteExpenseModal({
                 <Receipt className="w-3.5 h-3.5 shrink-0" />
                 Amount
               </span>
-              <span className="font-black text-foreground tabular-nums">
+              <span className="font-bold text-foreground tabular-nums">
                 ₹
                 {Number(expense.amount).toLocaleString("en-IN", {
                   minimumFractionDigits: 2,
@@ -1276,7 +1430,7 @@ export function DeleteExpenseModal({
             <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
               <span className="text-muted-foreground font-medium flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                Payment Method
+                Payment method
               </span>
               <span className="font-semibold text-foreground">
                 {getPaymentMethodLabel(expense.payment_method)}
@@ -1286,7 +1440,7 @@ export function DeleteExpenseModal({
             <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
               <span className="text-muted-foreground font-medium flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 shrink-0" />
-                Expense Date
+                Expense date
               </span>
               <span className="font-semibold text-foreground">
                 {formatDate(expense.expense_date)}
@@ -1319,14 +1473,14 @@ export function DeleteExpenseModal({
           </div>
         </div>
 
-        {/* Sticky Safe-Area Footer (Cancel focused by default) */}
-        <div className="px-5 py-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-border bg-card flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+        {/* Sticky Tinted Safe-Area Footer (Cancel focused by default) */}
+        <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:py-3 border-t border-border/80 bg-muted/35 flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
           <button
             type="button"
             autoFocus
             disabled={loading}
             onClick={onClose}
-            className="sm:flex-1 h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            className="sm:flex-1 h-11 md:h-10 px-4 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Cancel
           </button>
@@ -1335,7 +1489,7 @@ export function DeleteExpenseModal({
               type="button"
               disabled={loading}
               onClick={handleDelete}
-              className="sm:flex-1 h-11 px-4 rounded-xl bg-destructive hover:bg-destructive/90 text-white text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              className="sm:flex-1 h-11 md:h-10 px-4 rounded-[10px] bg-destructive hover:bg-destructive/90 text-white border border-destructive-border text-sm font-semibold shadow-[var(--shadow-card)] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {loading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

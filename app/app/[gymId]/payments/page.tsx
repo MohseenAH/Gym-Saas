@@ -306,7 +306,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       {!canViewLedger && (
         <div
           role="status"
-          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-300"
+          className="rounded-[14px] border border-warning-border bg-warning-bg px-4 py-3 text-xs font-medium text-warning-foreground"
         >
           Gym-wide payment ledger history and approval queues require Manager, Partner, or Owner permissions. You can still record walk-in payments here or from an individual member&apos;s profile.
         </div>
@@ -314,7 +314,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       {canViewLedger && hasLedgerError && (
         <div
           role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+          className="rounded-[14px] border border-destructive-border bg-destructive-bg px-4 py-3 text-xs font-semibold text-destructive-foreground"
         >
           Unable to load complete payment ledger data. Refresh to retry.
         </div>

@@ -1,11 +1,20 @@
 "use client";
 
-import { MIN_PASSWORD_LENGTH, newPasswordSchema } from "@/lib/auth/password-policy";
+import {
+  MIN_PASSWORD_LENGTH,
+  newPasswordSchema,
+} from "@/lib/auth/password-policy";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { acceptStaffInvitationAction } from "@/lib/actions/invitations";
 import { useRouter } from "next/navigation";
 import { Lock, Mail, User, Loader2, ArrowRight } from "lucide-react";
+import {
+  AuthBanner,
+  AuthInput,
+  AuthPasswordInput,
+  AuthPasswordStrength,
+} from "@/components/auth/auth-primitives";
 
 interface Props {
   token: string;
@@ -70,7 +79,9 @@ export function StaffAcceptanceClient({
               password,
             });
           if (signInError) {
-            throw new Error("Unable to sign in. Check your email confirmation and credentials.");
+            throw new Error(
+              "Unable to sign in. Check your email confirmation and credentials."
+            );
           }
           activeUser = signInData.user;
         } else {
@@ -91,7 +102,9 @@ export function StaffAcceptanceClient({
 
           if (signUpError || !signUpData.session) {
             setAuthMode("signin");
-            throw new Error("Confirm your email if needed, then sign in here with the invited address.");
+            throw new Error(
+              "Confirm your email if needed, then sign in here with the invited address."
+            );
           }
           activeUser = signUpData.session.user;
         }
@@ -123,21 +136,21 @@ export function StaffAcceptanceClient({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {error && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200/70 text-sm text-red-700 font-medium">
+        <AuthBanner tone="danger" className="mb-0">
           {error}
-        </div>
+        </AuthBanner>
       )}
 
       {isSignedIn ? (
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 flex items-center justify-between gap-2">
+        <div className="p-3 rounded-[10px] bg-card-elevated border border-border text-xs text-muted-foreground flex items-center justify-between gap-2">
           <span className="truncate">
             Signed in as{" "}
-            <strong className="text-slate-900">{activeSessionEmail}</strong>
+            <strong className="text-foreground">{activeSessionEmail}</strong>
           </span>
           <button
             type="button"
             onClick={handleSignOutSwitch}
-            className="text-indigo-600 font-semibold hover:underline shrink-0 cursor-pointer"
+            className="text-foreground font-semibold underline underline-offset-2 hover:opacity-80 shrink-0 cursor-pointer"
           >
             Switch account
           </button>
@@ -145,59 +158,68 @@ export function StaffAcceptanceClient({
       ) : null}
 
       {(isSignedIn || authMode === "signup") && (
-        <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
-            Your Full Name
+        <div className="space-y-1.5">
+          <label
+            htmlFor="invite-full-name"
+            className="block text-sm font-medium text-foreground"
+          >
+            Your full name
           </label>
-          <div className="relative">
-            <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-            <input
-              type="text"
-              required={!isSignedIn}
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="John Doe"
-              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-            />
-          </div>
+          <AuthInput
+            id="invite-full-name"
+            type="text"
+            required={!isSignedIn}
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="John Doe"
+            leftIcon={<User className="w-4 h-4" />}
+          />
         </div>
       )}
 
       {!isSignedIn && (
         <>
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
-              Email Address
+          <div className="space-y-1.5">
+            <label
+              htmlFor="invite-email"
+              className="block text-sm font-medium text-foreground"
+            >
+              Email address
             </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="staff@example.com"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-              />
-            </div>
+            <AuthInput
+              id="invite-email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="staff@example.com"
+              leftIcon={<Mail className="w-4 h-4" />}
+            />
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
-              {authMode === "signup" ? "Create Password" : "Password"}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="invite-password"
+              className="block text-sm font-medium text-foreground"
+            >
+              {authMode === "signup" ? "Create password" : "Password"}
             </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-              <input
-                type="password"
-                required
-                minLength={authMode === "signup" ? MIN_PASSWORD_LENGTH : 1}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 6 characters"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-              />
-            </div>
+            <AuthPasswordInput
+              id="invite-password"
+              required
+              minLength={authMode === "signup" ? MIN_PASSWORD_LENGTH : 1}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={
+                authMode === "signup"
+                  ? `At least ${MIN_PASSWORD_LENGTH} characters`
+                  : "Enter your password"
+              }
+              leftIcon={<Lock className="w-4 h-4" />}
+            />
+            {authMode === "signup" && (
+              <AuthPasswordStrength password={password} />
+            )}
           </div>
         </>
       )}
@@ -205,16 +227,17 @@ export function StaffAcceptanceClient({
       <button
         type="submit"
         disabled={loading}
-        className="w-full mt-2 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+        className="h-[44px] w-full mt-1 px-4 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-sm shadow-[var(--shadow-card)] transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         {loading ? (
           <>
-            <Loader2 className="w-4 h-4 animate-spin" />
-            Accepting & Joining...
+            <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
+            <span>Accepting &amp; Joining...</span>
           </>
         ) : (
           <>
-            Accept & Enter Workspace <ArrowRight className="w-4 h-4" />
+            <span>Accept &amp; Enter Workspace</span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </>
         )}
       </button>
@@ -227,7 +250,7 @@ export function StaffAcceptanceClient({
               setError(null);
               setAuthMode((prev) => (prev === "signup" ? "signin" : "signup"));
             }}
-            className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
+            className="text-xs font-semibold text-muted-foreground hover:text-foreground underline underline-offset-2 cursor-pointer transition-colors"
           >
             {authMode === "signup"
               ? "Already have a GymApra account? Sign in"

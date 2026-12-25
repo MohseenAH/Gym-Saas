@@ -1,7 +1,17 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { TrendingUp, BarChart3, PieChart as PieChartIcon } from "lucide-react";
+import {
+  TrendingUp,
+  BarChart3,
+  Home,
+  Zap,
+  Users,
+  Dumbbell,
+  Wrench,
+  Megaphone,
+  Receipt,
+} from "lucide-react";
 import {
   type ExpenseTrendBucket,
   type ExpenseCategoryBreakdownItem,
@@ -315,12 +325,44 @@ export function ExpenseTrendChart({
   );
 }
 
+const CATEGORY_CHART_COLORS: Record<string, string> = {
+  rent: "var(--chart-1)",
+  salaries: "var(--chart-2)",
+  electricity: "var(--chart-3)",
+  equipment: "var(--chart-4)",
+  maintenance: "var(--chart-5)",
+  marketing: "var(--chart-6)",
+  miscellaneous: "var(--muted-foreground)",
+  other: "var(--info)",
+};
+
+function getDonutCategoryIcon(category: string) {
+  switch (category) {
+    case "rent":
+      return Home;
+    case "electricity":
+      return Zap;
+    case "salaries":
+      return Users;
+    case "equipment":
+      return Dumbbell;
+    case "maintenance":
+      return Wrench;
+    case "marketing":
+      return Megaphone;
+    default:
+      return Receipt;
+  }
+}
+
 interface ExpenseCategoryDonutChartProps {
   total: number;
   items: ExpenseCategoryBreakdownItem[];
   periodLabel: string;
   loading?: boolean;
   error?: string | null;
+  selectedCategory?: string | null;
+  onSelectCategory?: (category: string | null) => void;
 }
 
 export function ExpenseCategoryDonutChart({
@@ -329,157 +371,221 @@ export function ExpenseCategoryDonutChart({
   periodLabel,
   loading = false,
   error = null,
+  selectedCategory = null,
+  onSelectCategory,
 }: ExpenseCategoryDonutChartProps) {
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
 
-  const radius = 56;
+  const effectiveActive = hoveredCategory ?? selectedCategory;
+
+  const radius = 72;
   const circumference = 2 * Math.PI * radius;
 
   const segments = useMemo(() => {
+    const gap = items.length > 1 ? 3.2 : 0;
+    const minArc = items.length > 1 ? 6 : 0;
+    const rawArcs = items.map((it) =>
+      Math.max(minArc, total > 0 ? (it.amount / total) * circumference : 0)
+    );
+    const rawSum = rawArcs.reduce((a, b) => a + b, 0) || 1;
+    const scale = circumference / rawSum;
+
     const result: Array<
-      ExpenseCategoryBreakdownItem & { dasharray: string; dashoffset: number }
+      ExpenseCategoryBreakdownItem & {
+        colorVar: string;
+        dasharray: string;
+        dashoffset: number;
+      }
     > = [];
     let runningOffset = 0;
-    for (const item of items) {
-      const fraction = total > 0 ? item.amount / total : 0;
-      const length = fraction * circumference;
+
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx];
+      const fullLen = rawArcs[idx] * scale;
+      const dashLen = Math.max(2, fullLen - gap);
+      const startOff = runningOffset + gap / 2;
+      runningOffset += fullLen;
       result.push({
         ...item,
-        dasharray: `${length} ${circumference}`,
-        dashoffset: -runningOffset,
+        colorVar: CATEGORY_CHART_COLORS[item.category] || "var(--chart-1)",
+        dasharray: `${dashLen.toFixed(2)} ${(circumference - dashLen).toFixed(2)}`,
+        dashoffset: -startOff,
       });
-      runningOffset += length;
     }
     return result;
   }, [items, total, circumference]);
 
-  const activeItem = items.find((i) => i.category === hoveredCategory) || null;
+  const activeItem =
+    effectiveActive ? items.find((i) => i.category === effectiveActive) || null : null;
+
+  function handleToggle(category: string) {
+    if (!onSelectCategory) {
+      setHoveredCategory((prev) => (prev === category ? null : category));
+      return;
+    }
+    onSelectCategory(selectedCategory === category ? null : category);
+  }
 
   return (
-    <div className="bg-card rounded-2xl sm:rounded-3xl border border-border shadow-2xs p-4 sm:p-5 flex flex-col">
-      <div className="flex items-center gap-2.5 mb-3">
-        <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-          <PieChartIcon className="w-4 h-4" />
-        </div>
+    <section
+      aria-label="Expense breakdown"
+      className="rounded-[14px] border border-border bg-card p-3.5 sm:p-4 lg:p-5 shadow-[var(--shadow-card)] flex flex-col gap-3"
+    >
+      <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-sm sm:text-base font-bold text-foreground truncate">
-            Expenses by Category
+          <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground truncate">
+            Expense breakdown
           </h2>
-          <p className="text-xs text-muted-foreground truncate">
-            {periodLabel} breakdown
+          <p className="text-[12px] text-muted-foreground truncate">
+            {periodLabel}
           </p>
         </div>
+
+        {selectedCategory && onSelectCategory && (
+          <button
+            type="button"
+            onClick={() => onSelectCategory(null)}
+            className="text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            Show all
+          </button>
+        )}
       </div>
 
       {error ? (
-        <div className="flex-1 min-h-[200px] flex items-center justify-center text-center text-xs text-destructive bg-destructive/5 rounded-2xl border border-destructive/20 p-4">
+        <div className="min-h-[160px] flex items-center justify-center text-center text-xs text-destructive-foreground bg-destructive-bg rounded-xl border border-destructive-border p-4">
           {error}
         </div>
       ) : loading ? (
-        <div className="flex-1 min-h-[200px] rounded-2xl bg-muted/30 animate-pulse motion-reduce:animate-none" />
-      ) : items.length === 0 ? (
-        <div className="flex-1 min-h-[200px] flex flex-col items-center justify-center text-center text-xs text-muted-foreground rounded-2xl bg-muted/20 border border-dashed border-border p-6">
-          <p className="font-semibold text-foreground">No category spend recorded</p>
-          <p className="mt-1">No expenses found for {periodLabel.toLowerCase()}.</p>
+        <div className="min-h-[160px] rounded-xl bg-muted/40 animate-pulse motion-reduce:animate-none" />
+      ) : items.length === 0 || total <= 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-6 text-center space-y-1">
+          <p className="text-[13.5px] font-semibold text-foreground">
+            No expenses recorded for this period
+          </p>
+          <p className="text-[12.5px] text-muted-foreground">
+            Category shares will appear once expenses are added in{" "}
+            {periodLabel.toLowerCase()}.
+          </p>
         </div>
       ) : (
-        <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-5 flex-1">
-          {/* Donut SVG */}
-          <div className="relative w-40 h-40 shrink-0">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-4 md:gap-7 max-w-[780px]">
+          {/* Interactive SVG Doughnut (centered on mobile above legend rows) */}
+          <div className="relative w-[154px] h-[154px] sm:w-[172px] sm:h-[172px] mx-auto md:mx-0 shrink-0">
             <svg
-              viewBox="0 0 160 160"
-              className="w-full h-full -rotate-90"
+              viewBox="0 0 180 180"
+              className="w-full h-full -rotate-90 overflow-visible"
               role="img"
-              aria-label={`Expenses by category donut chart totaling ${formatINR(total)}`}
+              aria-label={`Expense breakdown totaling ${formatINR(total)}`}
             >
               <circle
-                cx="80"
-                cy="80"
+                cx="90"
+                cy="90"
                 r={radius}
                 fill="none"
-                stroke="currentColor"
-                className="text-muted/40"
-                strokeWidth="22"
+                stroke="var(--muted)"
+                strokeWidth="20"
               />
               {segments.map((seg) => {
-                const isDimmed = hoveredCategory !== null && hoveredCategory !== seg.category;
+                const isActive = effectiveActive === seg.category;
+                const isDimmed = effectiveActive !== null && !isActive;
                 return (
                   <circle
                     key={seg.category}
-                    cx="80"
-                    cy="80"
+                    cx="90"
+                    cy="90"
                     r={radius}
                     fill="none"
-                    stroke={seg.stroke}
-                    strokeWidth={hoveredCategory === seg.category ? "25" : "22"}
+                    stroke={seg.colorVar}
+                    strokeWidth={isActive ? "22" : "20"}
+                    strokeLinecap={items.length > 1 ? "round" : "butt"}
                     strokeDasharray={seg.dasharray}
                     strokeDashoffset={seg.dashoffset}
-                    opacity={isDimmed ? 0.4 : 1}
-                    className="transition-all duration-200 motion-reduce:transition-none cursor-pointer"
+                    opacity={isDimmed ? 0.28 : 1}
+                    className="transition-all duration-150 motion-reduce:transition-none cursor-pointer"
                     onMouseEnter={() => setHoveredCategory(seg.category)}
                     onMouseLeave={() => setHoveredCategory(null)}
-                    onClick={() =>
-                      setHoveredCategory((prev) =>
-                        prev === seg.category ? null : seg.category
-                      )
-                    }
+                    onClick={() => handleToggle(seg.category)}
                   />
                 );
               })}
             </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3 pointer-events-none">
-              <span className="text-sm sm:text-base font-extrabold text-foreground tabular-nums truncate max-w-[100px]">
-                {activeItem
-                  ? formatINR(activeItem.amount)
-                  : formatINR(total)}
+            <div className="absolute inset-6 flex flex-col items-center justify-center text-center pointer-events-none gap-0.5 px-1">
+              <span className="text-[11.5px] font-semibold text-muted-foreground leading-tight max-w-full truncate">
+                {activeItem ? activeItem.label : "Total"}
               </span>
-              <span className="text-[11px] font-semibold text-muted-foreground leading-tight mt-0.5 truncate max-w-[100px]">
-                {activeItem ? activeItem.label : "Total Expenses"}
+              <span className="text-[16px] sm:text-[18px] font-bold tracking-[-0.025em] text-foreground tabular-nums leading-tight">
+                {activeItem ? formatINR(activeItem.amount) : formatINR(total)}
+              </span>
+              <span className="text-[11.5px] font-semibold text-muted-foreground tabular-nums min-h-[15px]">
+                {activeItem
+                  ? `${activeItem.pct.toFixed(activeItem.pct % 1 === 0 ? 0 : 1)}%`
+                  : ""}
               </span>
             </div>
           </div>
 
-          {/* Legend */}
-          <div className="flex-1 w-full space-y-1.5 min-w-0">
+          {/* Full-width Untruncated Legend Rows */}
+          <div className="flex-1 w-full min-w-0 space-y-1" role="list">
             {items.map((item) => {
-              const isHighlighted = hoveredCategory === item.category;
+              const Icon = getDonutCategoryIcon(item.category);
+              const colorVar =
+                CATEGORY_CHART_COLORS[item.category] || "var(--chart-1)";
+              const isSelected = selectedCategory === item.category;
+              const isActive = effectiveActive === item.category;
+              const isDimmed = effectiveActive !== null && !isActive;
+
               return (
-                <button
-                  key={item.category}
-                  type="button"
-                  onMouseEnter={() => setHoveredCategory(item.category)}
-                  onMouseLeave={() => setHoveredCategory(null)}
-                  onClick={() =>
-                    setHoveredCategory((prev) =>
-                      prev === item.category ? null : item.category
-                    )
-                  }
-                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-xs transition-colors motion-reduce:transition-none text-left cursor-pointer ${
-                    isHighlighted
-                      ? "bg-muted border-primary/40"
-                      : "bg-muted/30 border-border/60 hover:bg-muted/50"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.dot}`} />
-                    <span className="font-semibold text-foreground truncate">
+                <div key={item.category} role="listitem">
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onMouseEnter={() => setHoveredCategory(item.category)}
+                    onMouseLeave={() => setHoveredCategory(null)}
+                    onFocus={() => setHoveredCategory(item.category)}
+                    onBlur={() => setHoveredCategory(null)}
+                    onClick={() => handleToggle(item.category)}
+                    style={{
+                      opacity: isDimmed ? 0.65 : 1,
+                    }}
+                    className={`w-full min-h-[42px] grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2.5 px-2 py-1.5 rounded-[9px] border text-left transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      isSelected
+                        ? "bg-accent border-primary/40"
+                        : isActive
+                          ? "bg-hover border-border"
+                          : "bg-transparent border-transparent hover:bg-hover hover:border-border/70"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-[32px] h-[32px] rounded-[9px] border inline-flex items-center justify-center shrink-0"
+                      style={{
+                        color: colorVar,
+                        backgroundColor: `color-mix(in srgb, ${colorVar} 12%, var(--card))`,
+                        borderColor: `color-mix(in srgb, ${colorVar} 28%, var(--border))`,
+                      }}
+                    >
+                      <Icon className="w-[15px] h-[15px]" />
+                    </span>
+
+                    <span className="text-[13px] font-semibold text-foreground leading-snug break-words">
                       {item.label}
                     </span>
-                  </div>
-                  <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
-                    <span className="font-bold text-foreground">
+
+                    <span className="text-[13px] font-bold text-foreground tabular-nums whitespace-nowrap text-right">
                       {formatINR(item.amount)}
                     </span>
-                    <span className="w-11 text-right text-muted-foreground font-semibold">
+
+                    <span className="text-[11.5px] font-semibold text-muted-foreground tabular-nums whitespace-nowrap text-right min-w-[40px]">
                       {item.pct.toFixed(item.pct % 1 === 0 ? 0 : 1)}%
                     </span>
-                  </div>
-                </button>
+                  </button>
+                </div>
               );
             })}
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -1,29 +1,34 @@
 "use client";
 
-import { useState, useMemo, useCallback, type KeyboardEvent } from "react";
+import {
+  useState,
+  useMemo,
+  useCallback,
+  type KeyboardEvent,
+  type CSSProperties,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
   Wallet,
   Users,
   CalendarCheck,
+  Calendar,
   TrendingUp,
   Receipt,
   UserPlus,
   Layers,
   Clock,
+  ChevronDown,
   ChevronRight,
   Percent,
   Activity,
   AlertTriangle,
   RefreshCw,
   Building2,
-  FileText,
+  Sparkles,
 } from "lucide-react";
-import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import {
-  CHART_COLORS,
   ReportDonutChart,
   ReportEmptyState,
   ReportHorizontalBars,
@@ -48,6 +53,7 @@ import {
 } from "@/lib/analytics/shared-metrics";
 
 export type UnifiedReportTab = "overview" | "financial" | "members" | "attendance";
+type ActiveReportTab = "financial" | "members" | "attendance";
 
 export interface UnifiedReportMember {
   id: string;
@@ -117,6 +123,53 @@ export interface UnifiedReportsProps {
   loadError?: string | null;
 }
 
+type SemanticTone = "green" | "blue" | "amber" | "red" | "purple" | "slate";
+
+const TONE_VARS: Record<SemanticTone, CSSProperties> = {
+  green: {
+    "--tone": "var(--success-foreground)",
+    "--tone-solid": "var(--success)",
+    "--tone-bg": "var(--success-bg)",
+    "--tone-edge": "var(--success-border)",
+    "--tone-soft": "color-mix(in srgb, var(--success) 13%, var(--card))",
+  } as CSSProperties,
+  blue: {
+    "--tone": "var(--info-foreground)",
+    "--tone-solid": "var(--info)",
+    "--tone-bg": "var(--info-bg)",
+    "--tone-edge": "var(--info-border)",
+    "--tone-soft": "color-mix(in srgb, var(--info) 13%, var(--card))",
+  } as CSSProperties,
+  amber: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--warning)",
+    "--tone-bg": "var(--warning-bg)",
+    "--tone-edge": "var(--warning-border)",
+    "--tone-soft": "color-mix(in srgb, var(--warning) 14%, var(--card))",
+  } as CSSProperties,
+  red: {
+    "--tone": "var(--destructive-foreground)",
+    "--tone-solid": "var(--destructive)",
+    "--tone-bg": "var(--destructive-bg)",
+    "--tone-edge": "var(--destructive-border)",
+    "--tone-soft": "color-mix(in srgb, var(--destructive) 13%, var(--card))",
+  } as CSSProperties,
+  purple: {
+    "--tone": "var(--chart-4)",
+    "--tone-solid": "var(--chart-4)",
+    "--tone-bg": "color-mix(in srgb, var(--chart-4) 11%, var(--card))",
+    "--tone-edge": "color-mix(in srgb, var(--chart-4) 30%, var(--border))",
+    "--tone-soft": "color-mix(in srgb, var(--chart-4) 14%, var(--card))",
+  } as CSSProperties,
+  slate: {
+    "--tone": "var(--text-secondary)",
+    "--tone-solid": "var(--border-strong)",
+    "--tone-bg": "var(--muted)",
+    "--tone-edge": "var(--border)",
+    "--tone-soft": "var(--muted)",
+  } as CSSProperties,
+};
+
 const PERIOD_OPTIONS: Array<{ id: UnifiedReportPeriod; label: string }> = [
   { id: "today", label: "Today" },
   { id: "last_7_days", label: "Last 7 days" },
@@ -163,6 +216,139 @@ function addDaysLocal(baseDateStr: string, deltaDays: number): string {
   return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
 }
 
+function computeDelta(
+  current: number | null,
+  previous: number | null,
+  options: { isPercentagePoint?: boolean; invertGood?: boolean } = {}
+): { text: string; toneClass: string } {
+  if (current === null || previous === null) {
+    return { text: "No baseline", toneClass: "text-muted-foreground" };
+  }
+  const { isPercentagePoint = false, invertGood = false } = options;
+  let change: number | null = null;
+  if (isPercentagePoint) {
+    change = current - previous;
+  } else if (previous === 0) {
+    return { text: "No baseline", toneClass: "text-muted-foreground" };
+  } else {
+    change = (100 * (current - previous)) / Math.abs(previous);
+  }
+
+  if (Math.abs(change) < 0.05) {
+    return { text: "No change", toneClass: "text-muted-foreground" };
+  }
+
+  const isUp = change > 0;
+  const isPositiveOutcome = invertGood ? !isUp : isUp;
+  const arrow = isUp ? "↑" : "↓";
+  const unit = isPercentagePoint ? " pp" : "%";
+  return {
+    text: `${arrow} ${Math.abs(change).toFixed(1)}${unit}`,
+    toneClass: isPositiveOutcome
+      ? "text-success-foreground"
+      : "text-destructive-foreground",
+  };
+}
+
+function ReportKpiTile({
+  tone,
+  label,
+  value,
+  badgeText,
+  badgeToneClass,
+  icon: Icon,
+  href,
+}: {
+  tone: SemanticTone;
+  label: string;
+  value: string;
+  badgeText: string;
+  badgeToneClass?: string;
+  icon: typeof Wallet;
+  href?: string;
+}) {
+  const content = (
+    <>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 inset-x-3.5 h-[2px] opacity-85"
+        style={{
+          background: "linear-gradient(90deg, var(--tone-solid), transparent 82%)",
+        }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-7 -bottom-10 w-24 h-24 rounded-full border opacity-[0.2] -z-10"
+        style={{
+          borderColor: "var(--tone-edge)",
+          boxShadow:
+            "0 0 0 12px color-mix(in srgb, var(--tone-edge) 16%, transparent)",
+        }}
+      />
+
+      <div className="flex items-start justify-between gap-1.5 min-w-0">
+        <span className="text-[12px] sm:text-[13px] font-semibold text-text-secondary leading-snug">
+          {label}
+        </span>
+        <span
+          className="hidden min-[360px]:inline-flex w-6 h-6 sm:w-[29px] sm:h-[29px] rounded-[7px] sm:rounded-[8px] border items-center justify-center shrink-0"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="w-3.5 h-3.5" />
+        </span>
+      </div>
+
+      <div className="text-[clamp(17px,4.8vw,22px)] sm:text-[24px] font-bold tracking-tight text-foreground leading-[1.12] tabular-nums [overflow-wrap:anywhere]">
+        {value}
+      </div>
+
+      <span
+        className={`self-start inline-flex items-center max-w-full rounded-full border px-2 py-0.5 text-[11.5px] sm:text-[12px] font-semibold leading-tight truncate tabular-nums ${
+          badgeToneClass || "text-text-secondary"
+        }`}
+        style={{
+          backgroundColor: "var(--tone-soft)",
+          borderColor: "var(--tone-edge)",
+        }}
+      >
+        {badgeText}
+      </span>
+    </>
+  );
+
+  const style: CSSProperties = {
+    ...TONE_VARS[tone],
+    background: "linear-gradient(135deg, var(--tone-bg) 0%, var(--card) 86%)",
+    borderColor: "var(--tone-edge)",
+  };
+
+  const baseClass =
+    "relative isolate overflow-hidden flex flex-col justify-between gap-2 min-w-0 rounded-[14px] border p-2.5 sm:p-3.5 lg:px-4 lg:py-3.5 text-left shadow-[var(--shadow-card)]";
+
+  if (href) {
+    return (
+      <Link
+        href={href}
+        style={style}
+        className={`${baseClass} transition-all duration-150 motion-reduce:transition-none sm:hover:-translate-y-0.5 hover:shadow-[var(--shadow-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <div style={style} className={baseClass}>
+      {content}
+    </div>
+  );
+}
+
 export function UnifiedReportsClient({
   gymId,
   activeBranchName,
@@ -188,10 +374,10 @@ export function UnifiedReportsClient({
   const canViewFinancials = authorized && payments !== null && expenses !== null;
   const availableTabs = useMemo(() => {
     const tabs: Array<{
-      id: UnifiedReportTab;
+      id: ActiveReportTab;
       label: string;
-      icon: typeof LayoutDashboard;
-    }> = [{ id: "overview", label: "Overview", icon: LayoutDashboard }];
+      icon: typeof Wallet;
+    }> = [];
 
     if (authorized) {
       tabs.push({ id: "financial", label: "Financial", icon: Wallet });
@@ -201,14 +387,15 @@ export function UnifiedReportsClient({
     return tabs;
   }, [authorized]);
 
-  const safeInitialTab: UnifiedReportTab = useMemo(() => {
-    if (availableTabs.some((t) => t.id === initialTab)) {
-      return initialTab;
-    }
-    return "overview";
-  }, [availableTabs, initialTab]);
+  const defaultTab: ActiveReportTab = authorized ? "financial" : "members";
 
-  const [activeTab, setActiveTab] = useState<UnifiedReportTab>(safeInitialTab);
+  // Silently normalize ?tab=overview or any invalid/unauthorized tab to defaultTab
+  const safeInitialTab: ActiveReportTab = useMemo(() => {
+    const matched = availableTabs.find((t) => t.id === initialTab);
+    return matched ? matched.id : defaultTab;
+  }, [availableTabs, initialTab, defaultTab]);
+
+  const [activeTab, setActiveTab] = useState<ActiveReportTab>(safeInitialTab);
   const [period, setPeriod] = useState<UnifiedReportPeriod>("this_month");
   const [customDraftStart, setCustomDraftStart] = useState<string>(
     `${todayStr.slice(0, 7)}-01`
@@ -223,11 +410,11 @@ export function UnifiedReportsClient({
   });
   const [customError, setCustomError] = useState<string | null>(null);
 
-  const resolvedActiveTab: UnifiedReportTab = availableTabs.some(
+  const resolvedActiveTab: ActiveReportTab = availableTabs.some(
     (t) => t.id === activeTab
   )
     ? activeTab
-    : "overview";
+    : defaultTab;
 
   const dateRange = useMemo(
     () =>
@@ -239,6 +426,14 @@ export function UnifiedReportsClient({
         APP_TIMEZONE
       ),
     [period, appliedCustomRange, todayStr]
+  );
+
+  const prevRange = useMemo(
+    () => ({
+      startDate: addDaysLocal(dateRange.startDate, -dateRange.dayCount),
+      endDate: addDaysLocal(dateRange.startDate, -1),
+    }),
+    [dateRange.startDate, dateRange.dayCount]
   );
 
   const handlePeriodChange = useCallback(
@@ -286,7 +481,7 @@ export function UnifiedReportsClient({
     setActiveTab(availableTabs[nextIdx].id);
   };
 
-  // Filtered & deduplicated datasets for selected period (reusing shared financial & operational contracts)
+  // Current & preceding equal-length financial summaries
   const financialSummary = useMemo(
     () =>
       canViewFinancials
@@ -300,12 +495,32 @@ export function UnifiedReportsClient({
     [canViewFinancials, payments, expenses, dateRange]
   );
 
-  const periodPayments = useMemo(() => financialSummary?.periodPayments ?? [], [financialSummary]);
-  const periodExpenses = useMemo(() => financialSummary?.countableExpenses ?? [], [financialSummary]);
-
-  const periodNewMembers = useMemo(
+  const prevFinancialSummary = useMemo(
     () =>
-      deduplicateById(members).filter((m) => {
+      canViewFinancials
+        ? summarizePeriodFinancials(
+            payments,
+            expenses,
+            prevRange.startDate,
+            prevRange.endDate
+          )
+        : null,
+    [canViewFinancials, payments, expenses, prevRange]
+  );
+
+  const periodPayments = useMemo(
+    () => financialSummary?.periodPayments ?? [],
+    [financialSummary]
+  );
+  const periodExpenses = useMemo(
+    () => financialSummary?.countableExpenses ?? [],
+    [financialSummary]
+  );
+
+  const uniqueMembers = useMemo(() => deduplicateById(members), [members]);
+  const filterNewMembers = useCallback(
+    (start: string, end: string) =>
+      uniqueMembers.filter((m) => {
         const effectiveJoinDate =
           m.joiningDateIST !== undefined && m.joiningDateIST !== null
             ? m.joiningDateIST
@@ -314,23 +529,44 @@ export function UnifiedReportsClient({
               : m.createdDateIST;
         return (
           Boolean(effectiveJoinDate) &&
-          effectiveJoinDate >= dateRange.startDate &&
-          effectiveJoinDate <= dateRange.endDate
+          effectiveJoinDate >= start &&
+          effectiveJoinDate <= end
         );
       }),
-    [members, dateRange]
+    [uniqueMembers]
   );
 
+  const periodNewMembers = useMemo(
+    () => filterNewMembers(dateRange.startDate, dateRange.endDate),
+    [filterNewMembers, dateRange]
+  );
+  const prevNewMembersCount = useMemo(
+    () => filterNewMembers(prevRange.startDate, prevRange.endDate).length,
+    [filterNewMembers, prevRange]
+  );
+
+  const uniqueAttendance = useMemo(
+    () => deduplicateById(attendance),
+    [attendance]
+  );
   const periodAttendance = useMemo(
     () =>
-      deduplicateById(attendance).filter(
+      uniqueAttendance.filter(
         (a) =>
           a.checkInDate >= dateRange.startDate &&
           a.checkInDate <= dateRange.endDate
       ),
-    [attendance, dateRange]
+    [uniqueAttendance, dateRange]
   );
-
+  const prevAttendance = useMemo(
+    () =>
+      uniqueAttendance.filter(
+        (a) =>
+          a.checkInDate >= prevRange.startDate &&
+          a.checkInDate <= prevRange.endDate
+      ),
+    [uniqueAttendance, prevRange]
+  );
 
   const operationalSnapshot = useMemo(
     () =>
@@ -363,6 +599,15 @@ export function UnifiedReportsClient({
   const avgDailyVisits = totalCheckIns / dateRange.dayCount;
   const avgVisitsPerMember =
     uniqueVisitors > 0 ? totalCheckIns / uniqueVisitors : null;
+
+  const prevTotalCheckIns = prevAttendance.length;
+  const prevUniqueVisitors = useMemo(
+    () => new Set(prevAttendance.map((a) => a.memberId)).size,
+    [prevAttendance]
+  );
+  const prevAvgDailyVisits = prevTotalCheckIns / dateRange.dayCount;
+  const prevAvgVisitsPerMember =
+    prevUniqueVisitors > 0 ? prevTotalCheckIns / prevUniqueVisitors : null;
 
   // Time-series buckets
   const standardBuckets = useMemo(
@@ -511,7 +756,6 @@ export function UnifiedReportsClient({
         key: item.raw,
         label: formatCategoryLabel(item.raw),
         value: item.amount,
-        formattedValue: formatRupees(item.amount),
         sublabel: `${item.count} ${item.count === 1 ? "voucher" : "vouchers"}`,
         href: `/app/${gymId}/expenses/all?category=${encodeURIComponent(item.raw)}`,
       }))
@@ -545,6 +789,25 @@ export function UnifiedReportsClient({
       }))
       .sort((a, b) => b.value - a.value);
   }, [canViewFinancials, memberships, periodPayments]);
+
+  // Branch comparison financial chart (multi-branch only)
+  const branchFinancialPoints = useMemo<ReportChartPoint[]>(() => {
+    if (!canViewFinancials || !isMultiBranchScope || branches.length <= 1) return [];
+    return branches.map((b) => {
+      const bCollected = sumNetConfirmedCollections(
+        periodPayments.filter((p) => p.branchId === b.id)
+      );
+      const bSpent = periodExpenses
+        .filter((e) => e.branchId === b.id)
+        .reduce((s, e) => s + Number(e.amount || 0), 0);
+      return {
+        key: b.id,
+        label: b.name.replace(/\s+Branch$/i, ""),
+        rangeDetail: b.name,
+        values: { collected: bCollected, spent: bSpent },
+      };
+    });
+  }, [canViewFinancials, isMultiBranchScope, branches, periodPayments, periodExpenses]);
 
   // Weekday attendance breakdown (Mon..Sun calendar average over selected range)
   const weekdayBars = useMemo(() => {
@@ -616,14 +879,99 @@ export function UnifiedReportsClient({
       .sort((a, b) => b.value - a.value);
   }, [isMultiBranchScope, branches, periodAttendance]);
 
+  // Membership status donut slices (mutually exclusive snapshot)
+  const memberStatusDonutItems = useMemo(() => {
+    if (memberSnapshot.totalMembers === 0) return [];
+    return [
+      {
+        key: "healthy",
+        label: "Valid active (>7d)",
+        value: memberSnapshot.healthyActive,
+        color: "var(--success)",
+      },
+      {
+        key: "expiring",
+        label: "Expiring soon (0–7d)",
+        value: memberSnapshot.expiringSoon,
+        href: `/app/${gymId}/follow-ups`,
+        color: "var(--warning)",
+      },
+      {
+        key: "other",
+        label: "No active plan",
+        value: memberSnapshot.withoutValidPlan,
+        sublabel: "unassigned or lapsed",
+        href: `/app/${gymId}/memberships`,
+        color: "var(--chart-6)",
+      },
+    ].filter((s) => s.value > 0);
+  }, [memberSnapshot, gymId]);
+
+  // Concise real-data Owner insight per tab
+  const financialInsight = useMemo(() => {
+    if (!financialSummary) return "";
+    if (financialSummary.netCashFlow < 0) {
+      return `Spending exceeded collections by ${formatRupees(
+        Math.abs(financialSummary.netCashFlow)
+      )}. Review the largest expense categories before committing to new purchases.`;
+    }
+    const topCategory = expenseCategoryItems[0];
+    if (topCategory && financialSummary.totalExpenses > 0) {
+      const share = ((topCategory.value * 100) / financialSummary.totalExpenses).toFixed(1);
+      return `${topCategory.label} accounts for ${share}% of recorded spending. Compare this against the previous period when planning costs.`;
+    }
+    return "No expenses recorded in this period. Confirm all vouchers are entered before reviewing your surplus.";
+  }, [financialSummary, expenseCategoryItems]);
+
+  // Deltas
+  const collectionsDelta = computeDelta(
+    financialSummary?.totalCollections ?? null,
+    prevFinancialSummary?.totalCollections ?? null
+  );
+  const expensesDelta = computeDelta(
+    financialSummary?.totalExpenses ?? null,
+    prevFinancialSummary?.totalExpenses ?? null,
+    { invertGood: true }
+  );
+  const netDelta = computeDelta(
+    financialSummary?.netCashFlow ?? null,
+    prevFinancialSummary?.netCashFlow ?? null
+  );
+  const marginDelta = computeDelta(
+    financialSummary?.cashFlowMarginPct ?? null,
+    prevFinancialSummary?.cashFlowMarginPct ?? null,
+    { isPercentagePoint: true }
+  );
+  const newMembersDelta = computeDelta(periodNewMembers.length, prevNewMembersCount);
+  const checkInsDelta = computeDelta(totalCheckIns, prevTotalCheckIns);
+  const avgDailyDelta = computeDelta(avgDailyVisits, prevAvgDailyVisits);
+  const uniqueVisitorsDelta = computeDelta(uniqueVisitors, prevUniqueVisitors);
+  const avgPerVisitorDelta = computeDelta(avgVisitsPerMember, prevAvgVisitsPerMember);
+
+  const periodRangeDisplay =
+    dateRange.startDate === dateRange.endDate
+      ? formatDisplayDate(dateRange.startDate)
+      : `${formatDisplayDate(dateRange.startDate)} – ${formatDisplayDate(dateRange.endDate)}`;
+  const prevRangeDisplay =
+    prevRange.startDate === prevRange.endDate
+      ? formatDisplayDate(prevRange.startDate)
+      : `${formatDisplayDate(prevRange.startDate)} – ${formatDisplayDate(prevRange.endDate)}`;
+
   return (
-    <div className="space-y-4 sm:space-y-5 pb-10">
-      {/* Page Header + Inline Period Selector */}
+    <div className="space-y-3.5 sm:space-y-4 pb-8 min-w-0">
+      {/* Header: Reports heading + branch subtitle | Period selector */}
       <header className="space-y-2.5">
         <div className="flex items-center justify-between gap-2.5">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground min-w-0 truncate">
-            Reports
-          </h1>
+          <div className="min-w-0">
+            <h1 className="text-[20px] sm:text-[23px] font-bold tracking-[-0.025em] text-foreground truncate leading-tight">
+              Reports
+            </h1>
+            <p className="text-[12.5px] font-medium text-muted-foreground truncate mt-0.5">
+              <span className="text-foreground font-semibold">{activeBranchName}</span>
+              {" · "}
+              <span>Cash-basis operational summary</span>
+            </p>
+          </div>
 
           <label className="inline-flex items-center shrink-0">
             <span className="sr-only">Reporting period</span>
@@ -633,7 +981,7 @@ export function UnifiedReportsClient({
               onChange={(e) =>
                 handlePeriodChange(e.target.value as UnifiedReportPeriod)
               }
-              className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-foreground shadow-[var(--shadow-card)] max-w-[175px] sm:max-w-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-[38px] rounded-[10px] border border-border bg-card hover:border-border-strong px-2.5 sm:px-3 py-1.5 text-[12.5px] sm:text-[13px] font-semibold text-foreground shadow-[var(--shadow-card)] max-w-[160px] sm:max-w-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
               {PERIOD_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -644,19 +992,60 @@ export function UnifiedReportsClient({
           </label>
         </div>
 
-        <p className="text-xs font-medium text-muted-foreground tabular-nums">
-          <span className="text-foreground font-semibold">{activeBranchName}</span>
-          {" · "}
-          <span>
-            {formatDisplayDate(dateRange.startDate)}
-            {dateRange.startDate !== dateRange.endDate &&
-              ` – ${formatDisplayDate(dateRange.endDate)}`}
-          </span>
-        </p>
+        {/* Segmented Category Tabs */}
+        <nav
+          role="tablist"
+          aria-label="Report categories"
+          className={`grid gap-[3px] p-[3px] min-h-[40px] rounded-[11px] bg-muted border border-border max-w-[570px] no-print ${
+            availableTabs.length === 3 ? "grid-cols-3" : "grid-cols-2"
+          }`}
+        >
+          {availableTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isSelected = resolvedActiveTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls="reports-tabpanel"
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={handleTabKeyDown}
+                className={`min-h-[34px] flex items-center justify-center gap-1.5 px-1.5 sm:px-2.5 rounded-[8px] text-[12px] sm:text-[13px] font-semibold transition-all duration-150 motion-reduce:transition-none min-w-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  isSelected
+                    ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                    : "text-muted-foreground hover:text-foreground border border-transparent"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
+        {/* Active Date-Range Control + Comparison Period Subtitle */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] sm:text-[12.5px]">
+          <button
+            type="button"
+            onClick={() => handlePeriodChange("custom")}
+            className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline cursor-pointer tabular-nums"
+          >
+            <Calendar className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{periodRangeDisplay}</span>
+          </button>
+          <span className="text-muted-foreground tabular-nums">
+            vs {prevRangeDisplay}
+          </span>
+        </div>
+
+        {/* Preserved Inline Custom Date Range Controls */}
         {period === "custom" && (
-          <div className="flex flex-wrap items-end gap-2 pt-1">
-            <label className="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+          <div className="flex flex-wrap items-end gap-2 pt-0.5 rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
+            <label className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground">
               <span>From</span>
               <input
                 type="date"
@@ -665,10 +1054,10 @@ export function UnifiedReportsClient({
                 max={todayStr}
                 value={customDraftStart}
                 onChange={(e) => setCustomDraftStart(e.target.value)}
-                className="rounded-lg border border-border bg-input-bg px-2.5 py-1.5 text-xs font-semibold text-foreground"
+                className="min-h-[38px] rounded-[9px] border border-border bg-input-bg px-2.5 py-1.5 text-[13px] font-semibold text-foreground"
               />
             </label>
-            <label className="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
+            <label className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground">
               <span>To</span>
               <input
                 type="date"
@@ -677,13 +1066,13 @@ export function UnifiedReportsClient({
                 max={todayStr}
                 value={customDraftEnd}
                 onChange={(e) => setCustomDraftEnd(e.target.value)}
-                className="rounded-lg border border-border bg-input-bg px-2.5 py-1.5 text-xs font-semibold text-foreground"
+                className="min-h-[38px] rounded-[9px] border border-border bg-input-bg px-2.5 py-1.5 text-[13px] font-semibold text-foreground"
               />
             </label>
             <button
               type="button"
               onClick={handleApplyCustomRange}
-              className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary-hover text-xs font-semibold transition-colors cursor-pointer"
+              className="min-h-[38px] px-3.5 rounded-[9px] bg-primary text-primary-foreground hover:bg-primary-hover text-[13px] font-semibold transition-colors cursor-pointer"
             >
               Apply
             </button>
@@ -691,7 +1080,7 @@ export function UnifiedReportsClient({
         )}
 
         {customError && (
-          <p role="alert" className="text-xs font-medium text-destructive-foreground">
+          <p role="alert" className="text-[12.5px] font-medium text-destructive-foreground">
             {customError}
           </p>
         )}
@@ -701,16 +1090,16 @@ export function UnifiedReportsClient({
       {loadError && (
         <div
           role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive-bg px-4 py-3 flex items-center justify-between gap-3 text-destructive-foreground no-print"
+          className="rounded-[12px] border border-destructive-border bg-destructive-bg px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 text-destructive-foreground no-print"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <p className="text-xs sm:text-sm font-medium">{loadError}</p>
+            <p className="text-[13px] font-medium leading-snug">{loadError}</p>
           </div>
           <button
             type="button"
             onClick={() => router.refresh()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card text-foreground border border-border text-xs font-semibold hover:bg-hover transition-colors shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-[9px] bg-card text-foreground border border-border text-[12.5px] font-semibold hover:bg-hover transition-colors shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Retry
@@ -718,11 +1107,11 @@ export function UnifiedReportsClient({
         </div>
       )}
 
-      {/* Attendance truncation notice if 5,000+ rows hit */}
+      {/* Attendance truncation notice */}
       {attendanceTruncated && (
         <div
           role="status"
-          className="rounded-xl border border-info/30 bg-info-bg px-4 py-2.5 text-xs text-info-foreground flex items-center gap-2"
+          className="rounded-[12px] border border-info-border bg-info-bg px-3.5 py-2.5 text-[12.5px] text-info-foreground flex items-center gap-2"
         >
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
@@ -731,335 +1120,84 @@ export function UnifiedReportsClient({
         </div>
       )}
 
-      {/* Report Category Tabs */}
-      <nav
-        role="tablist"
-        aria-label="Report categories"
-        className={`grid gap-1 p-1 rounded-xl bg-surface-inset border border-border max-w-xl no-print ${
-          availableTabs.length === 4 ? "grid-cols-4" : "grid-cols-3"
-        }`}
-      >
-        {availableTabs.map((tab) => {
-          const Icon = tab.icon;
-          const isSelected = resolvedActiveTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              id={`tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              aria-controls="reports-tabpanel"
-              tabIndex={isSelected ? 0 : -1}
-              onClick={() => setActiveTab(tab.id)}
-              onKeyDown={handleTabKeyDown}
-              className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors min-w-0 cursor-pointer ${
-                isSelected
-                  ? "bg-card text-foreground border border-border shadow-[var(--shadow-card)]"
-                  : "text-muted-foreground hover:text-foreground border border-transparent"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
-              <span className="truncate">{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
       {/* Active Report Tab Panel */}
       <div
         id="reports-tabpanel"
         role="tabpanel"
         aria-labelledby={`tab-${resolvedActiveTab}`}
-        className="space-y-4 sm:space-y-5"
+        className="space-y-3.5 sm:space-y-4 min-w-0"
       >
-        {/* ================= OVERVIEW TAB ================= */}
-        {resolvedActiveTab === "overview" && (
-          <>
-            <KpiGrid columns="4" ariaLabel="Overview key metrics">
-              {financialSummary ? (
-                <>
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="green"
-                    label="Collections"
-                    value={formatRupees(financialSummary.totalCollections)}
-                    subtext="Confirmed receipts"
-                    icon={<Wallet className="w-4 h-4" />}
-                  />
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="amber"
-                    label="Expenses"
-                    value={formatRupees(financialSummary.totalExpenses)}
-                    subtext="Recorded expenses"
-                    icon={<Receipt className="w-4 h-4" />}
-                  />
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="blue"
-                    label="Net cash surplus"
-                    value={`${financialSummary.netCashFlow < 0 ? "−" : ""}${formatRupees(Math.abs(financialSummary.netCashFlow))}`}
-                    subtext="Collections minus expenses"
-                    icon={<TrendingUp className="w-4 h-4" />}
-                  />
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="purple"
-                    label="New members"
-                    value={periodNewMembers.length.toLocaleString("en-IN")}
-                    subtext={dateRange.label}
-                    icon={<UserPlus className="w-4 h-4" />}
-                  />
-                </>
-              ) : (
-                <>
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="purple"
-                    label="New members"
-                    value={periodNewMembers.length.toLocaleString("en-IN")}
-                    subtext={dateRange.label}
-                    icon={<UserPlus className="w-4 h-4" />}
-                  />
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="green"
-                    label="Active plans"
-                    value={memberSnapshot.validPlansMembersCount.toLocaleString("en-IN")}
-                    subtext="Valid right now"
-                    icon={<Layers className="w-4 h-4" />}
-                  />
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="blue"
-                    label="Total check-ins"
-                    value={totalCheckIns.toLocaleString("en-IN")}
-                    subtext={dateRange.label}
-                    icon={<CalendarCheck className="w-4 h-4" />}
-                  />
-                  <KpiCard
-                    solid
-                    density="responsive"
-                    variant="slate"
-                    label="Unique visitors"
-                    value={uniqueVisitors.toLocaleString("en-IN")}
-                    subtext="Distinct members"
-                    icon={<Users className="w-4 h-4" />}
-                  />
-                </>
-              )}
-            </KpiGrid>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              {financialSummary && (
-                <>
-                  <article className="lg:col-span-7 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h2 className="text-base font-bold text-foreground">
-                          Collections vs expenses
-                        </h2>
-                        <p className="text-xs text-muted-foreground">
-                          Recorded inflows and expenses across the selected period
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("financial")}
-                        className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
-                      >
-                        <span>Financial</span>
-                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    <ReportXyChart
-                      data={financialChartPoints}
-                      series={[
-                        { key: "collected", label: "Collections", color: CHART_COLORS[0] },
-                        { key: "spent", label: "Expenses", color: CHART_COLORS[1] },
-                      ]}
-                      kind="bar"
-                      isCurrency
-                      formatValue={formatRupees}
-                      ariaLabel="Collections vs expenses bar chart"
-                      emptyMessage="No collections or expenses recorded in this period."
-                    />
-                  </article>
-
-                  <article className="lg:col-span-5 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h2 className="text-base font-bold text-foreground">
-                          Collection methods
-                        </h2>
-                        <p className="text-xs text-muted-foreground">
-                          Share of verified receipts by channel
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("financial")}
-                        className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
-                      >
-                        <span>Details</span>
-                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    <ReportDonutChart
-                      items={paymentMethodItems}
-                      formatValue={formatRupees}
-                      centerValue={formatRupees(financialSummary.totalCollections)}
-                      centerCaption="Collected"
-                      emptyMessage="No verified collections in this period."
-                    />
-                  </article>
-                </>
-              )}
-
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
-                      New member registrations
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      {periodNewMembers.length.toLocaleString("en-IN")} new in period ·{" "}
-                      {memberSnapshot.totalMembers.toLocaleString("en-IN")} total records
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("members")}
-                    className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
-                  >
-                    <span>Members</span>
-                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-
-                <ReportXyChart
-                  data={memberChartPoints}
-                  series={[
-                    { key: "newMembers", label: "New members", color: CHART_COLORS[0] },
-                  ]}
-                  kind="bar"
-                  formatValue={(v) => `${Math.round(v)}`}
-                  ariaLabel="New member registrations chart"
-                  emptyMessage="No new member registrations in this period."
-                />
-              </article>
-
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
-                      Attendance trend
-                    </h2>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {totalCheckIns.toLocaleString("en-IN")} check-ins ·{" "}
-                      {uniqueVisitors.toLocaleString("en-IN")} unique visitors
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("attendance")}
-                    className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
-                  >
-                    <span>Attendance</span>
-                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-
-                <ReportXyChart
-                  data={attendanceChartPoints}
-                  series={[{ key: "visits", label: "Check-ins", color: CHART_COLORS[1] }]}
-                  kind="line"
-                  formatValue={(v) => `${Math.round(v)} check-ins`}
-                  ariaLabel="Attendance check-ins trend chart"
-                  emptyMessage="No check-ins recorded in this period."
-                />
-              </article>
-            </div>
-          </>
-        )}
-
         {/* ================= FINANCIAL TAB ================= */}
+        {resolvedActiveTab === "financial" && !financialSummary && (
+          <ReportEmptyState message="Financial report data is unavailable or incomplete. Please retry." />
+        )}
         {resolvedActiveTab === "financial" && financialSummary && (
           <>
-            <KpiGrid columns="4" ariaLabel="Financial key metrics">
-              <KpiCard
-                solid
-                density="responsive"
-                variant="green"
+            <section
+              aria-label="Financial key metrics"
+              className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3"
+            >
+              <ReportKpiTile
+                tone="green"
                 label="Collections"
                 value={formatRupees(financialSummary.totalCollections)}
-                subtext="Net of refunds"
-                icon={<Wallet className="w-4 h-4" />}
+                badgeText={collectionsDelta.text}
+                badgeToneClass={collectionsDelta.toneClass}
+                icon={Wallet}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="amber"
+              <ReportKpiTile
+                tone="red"
                 label="Total expenses"
                 value={formatRupees(financialSummary.totalExpenses)}
-                subtext={`${periodExpenses.length} vouchers`}
-                icon={<Receipt className="w-4 h-4" />}
+                badgeText={expensesDelta.text}
+                badgeToneClass={expensesDelta.toneClass}
+                icon={Receipt}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="blue"
+              <ReportKpiTile
+                tone={financialSummary.netCashFlow < 0 ? "red" : "blue"}
                 label="Net cash surplus"
-                value={`${financialSummary.netCashFlow < 0 ? "−" : ""}${formatRupees(Math.abs(financialSummary.netCashFlow))}`}
-                subtext="Cash basis"
-                icon={<TrendingUp className="w-4 h-4" />}
+                value={`${financialSummary.netCashFlow < 0 ? "−" : ""}${formatRupees(
+                  Math.abs(financialSummary.netCashFlow)
+                )}`}
+                badgeText={netDelta.text}
+                badgeToneClass={netDelta.toneClass}
+                icon={TrendingUp}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="purple"
+              <ReportKpiTile
+                tone="purple"
                 label="Surplus margin"
                 value={
                   financialSummary.cashFlowMarginPct !== null
                     ? `${financialSummary.cashFlowMarginPct.toFixed(1)}%`
                     : "—"
                 }
-                subtext="Share of collections"
-                icon={<Percent className="w-4 h-4" />}
+                badgeText={marginDelta.text}
+                badgeToneClass={marginDelta.toneClass}
+                icon={Percent}
               />
-            </KpiGrid>
+            </section>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              <article className="lg:col-span-12 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch">
+              <article className="lg:col-span-2 min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                       Financial trend
                     </h2>
-                    <p className="text-xs text-muted-foreground">
-                      Cash collections, recorded expenses, and resulting net cash movement
+                    <p className="text-[12px] text-muted-foreground">
+                      Cash collections, recorded expenses, and net cash movement
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 text-xs font-semibold">
+                  <div className="flex items-center gap-3 text-[12.5px] font-semibold">
                     <Link
                       href={`/app/${gymId}/payments`}
-                      className="text-accent hover:underline"
+                      className="text-primary hover:underline"
                     >
                       Payments ledger
                     </Link>
                     <Link
                       href={`/app/${gymId}/expenses/all`}
-                      className="text-accent hover:underline"
+                      className="text-primary hover:underline"
                     >
                       Expense vouchers
                     </Link>
@@ -1069,56 +1207,59 @@ export function UnifiedReportsClient({
                 <ReportXyChart
                   data={financialChartPoints}
                   series={[
-                    { key: "collected", label: "Collections", color: CHART_COLORS[0] },
-                    { key: "spent", label: "Expenses", color: CHART_COLORS[1] },
-                    { key: "net", label: "Net cash surplus", color: CHART_COLORS[4] },
+                    { key: "collected", label: "Collections", color: "var(--success)" },
+                    { key: "spent", label: "Expenses", color: "var(--destructive)" },
+                    { key: "net", label: "Net cash surplus", color: "var(--info)" },
                   ]}
-                  kind="line"
+                  kind="bar"
                   isCurrency
                   formatValue={formatRupees}
-                  ariaLabel="Financial trend multi-series line chart"
+                  ariaLabel="Financial trend multi-series bar chart"
                   emptyMessage="No financial transactions recorded in this period."
                 />
               </article>
 
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+              <article className="min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                       Expense categories
                     </h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground tabular-nums">
                       {formatRupees(financialSummary.totalExpenses)} recorded spend in period
                     </p>
                   </div>
                   <Link
                     href={`/app/${gymId}/expenses/all`}
-                    className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+                    className="text-[12.5px] font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
                   >
                     <span>All expenses</span>
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </Link>
                 </div>
 
-                <ReportHorizontalBars
+                <ReportDonutChart
                   items={expenseCategoryItems}
+                  formatValue={formatRupees}
+                  centerValue={formatRupees(financialSummary.totalExpenses)}
+                  centerCaption="Expenses"
                   emptyMessage="No expense vouchers recorded in this period."
                 />
               </article>
 
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+              <article className="min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                       Collection methods
                     </h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       Verified receipts breakdown by payment method
                     </p>
                   </div>
                   <Link
                     href={`/app/${gymId}/payments`}
-                    className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+                    className="text-[12.5px] font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
                   >
                     <span>Payments</span>
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1134,16 +1275,14 @@ export function UnifiedReportsClient({
                 />
               </article>
 
-              <article className="lg:col-span-12 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
-                      Collections by plan
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      Confirmed collections attributed to linked membership plans
-                    </p>
-                  </div>
+              <article className="min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
+                <div>
+                  <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
+                    Collections by plan
+                  </h2>
+                  <p className="text-[12px] text-muted-foreground">
+                    Confirmed collections attributed to linked membership plans
+                  </p>
                 </div>
 
                 <ReportHorizontalBars
@@ -1152,89 +1291,56 @@ export function UnifiedReportsClient({
                 />
               </article>
 
-              <article className="lg:col-span-12 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
-                <div>
-                  <h2 className="text-base font-bold text-foreground">
-                    Cash flow summary
+              <article className="min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-2.5">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="w-7 h-7 rounded-[8px] border inline-flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: "color-mix(in srgb, var(--primary) 12%, var(--card))",
+                      borderColor: "color-mix(in srgb, var(--primary) 28%, var(--border))",
+                      color: "var(--primary)",
+                    }}
+                    aria-hidden="true"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </span>
+                  <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
+                    Owner insight
                   </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Cash basis — confirmed collections minus recorded expenses, not accrual accounting profit
-                  </p>
                 </div>
-
-                {financialBucketRows.length === 0 ? (
-                  <ReportEmptyState message="No intervals in this period." />
-                ) : (
-                  <div className="overflow-x-auto max-w-full rounded-lg border border-border">
-                    <table className="w-full text-xs tabular-nums border-collapse whitespace-nowrap">
-                      <thead>
-                        <tr className="bg-muted text-muted-foreground">
-                          <th className="text-left font-semibold px-3 py-2.5 border-b border-border">
-                            Period
-                          </th>
-                          <th className="text-right font-semibold px-3 py-2.5 border-b border-border">
-                            Collections
-                          </th>
-                          <th className="text-right font-semibold px-3 py-2.5 border-b border-border">
-                            Expenses
-                          </th>
-                          <th className="text-right font-semibold px-3 py-2.5 border-b border-border">
-                            Net cash movement
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {financialBucketRows.map((row) => (
-                          <tr key={row.key} className="border-b border-divider last:border-b-0">
-                            <td className="px-3 py-2.5 font-medium text-foreground">
-                              {row.start === row.end
-                                ? formatDisplayDate(row.start)
-                                : `${formatDisplayDate(row.start)} – ${formatDisplayDate(row.end)}`}
-                            </td>
-                            <td className="px-3 py-2.5 text-right text-foreground">
-                              {formatRupees(row.collected)}
-                            </td>
-                            <td className="px-3 py-2.5 text-right text-foreground">
-                              {formatRupees(row.spent)}
-                            </td>
-                            <td
-                              className={`px-3 py-2.5 text-right font-semibold ${
-                                row.net < 0
-                                  ? "text-destructive-foreground"
-                                  : "text-foreground"
-                              }`}
-                            >
-                              {row.net < 0 ? "−" : ""}
-                              {formatRupees(Math.abs(row.net))}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="bg-card-elevated font-bold text-foreground border-t border-border">
-                          <td className="px-3 py-2.5">Total</td>
-                          <td className="px-3 py-2.5 text-right">
-                            {formatRupees(financialSummary.totalCollections)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right">
-                            {formatRupees(financialSummary.totalExpenses)}
-                          </td>
-                          <td
-                            className={`px-3 py-2.5 text-right ${
-                              financialSummary.netCashFlow < 0
-                                ? "text-destructive-foreground"
-                                : "text-foreground"
-                            }`}
-                          >
-                            {financialSummary.netCashFlow < 0 ? "−" : ""}
-                            {formatRupees(Math.abs(financialSummary.netCashFlow))}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                )}
+                <p className="text-[13px] text-text-secondary leading-relaxed">
+                  {financialInsight}
+                </p>
               </article>
+
+              {isMultiBranchScope && branchFinancialPoints.length > 1 && (
+                <article className="lg:col-span-2 min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
+                        Branch comparison
+                      </h2>
+                      <p className="text-[12px] text-muted-foreground">
+                        Active branches · selected period
+                      </p>
+                    </div>
+                  </div>
+
+                  <ReportXyChart
+                    data={branchFinancialPoints}
+                    series={[
+                      { key: "collected", label: "Collections", color: "var(--success)" },
+                      { key: "spent", label: "Expenses", color: "var(--destructive)" },
+                    ]}
+                    kind="bar"
+                    isCurrency
+                    formatValue={formatRupees}
+                    ariaLabel="Branch collections and expenses comparison chart"
+                    emptyMessage="No financial activity across branches in this period."
+                  />
+                </article>
+              )}
             </div>
           </>
         )}
@@ -1242,60 +1348,56 @@ export function UnifiedReportsClient({
         {/* ================= MEMBERS TAB ================= */}
         {resolvedActiveTab === "members" && (
           <>
-            <KpiGrid columns="4" ariaLabel="Member key metrics">
-              <KpiCard
-                solid
-                density="responsive"
-                variant="blue"
+            <section
+              aria-label="Member key metrics"
+              className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3"
+            >
+              <ReportKpiTile
+                tone="blue"
                 label="New members"
                 value={periodNewMembers.length.toLocaleString("en-IN")}
-                subtext={dateRange.label}
-                icon={<UserPlus className="w-4 h-4" />}
+                badgeText={newMembersDelta.text}
+                badgeToneClass={newMembersDelta.toneClass}
+                icon={UserPlus}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="slate"
+              <ReportKpiTile
+                tone="slate"
                 label="Total member records"
                 value={memberSnapshot.totalMembers.toLocaleString("en-IN")}
-                subtext="Branch snapshot"
-                icon={<Users className="w-4 h-4" />}
+                badgeText="Branch snapshot"
+                icon={Users}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="green"
+              <ReportKpiTile
+                tone="green"
                 label="Valid active plans"
                 value={memberSnapshot.validPlansMembersCount.toLocaleString("en-IN")}
-                subtext="End date >= today"
-                icon={<Layers className="w-4 h-4" />}
+                badgeText="Current snapshot"
+                icon={Layers}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="amber"
+              <ReportKpiTile
+                tone="amber"
                 label="Expiring soon (7d)"
                 value={memberSnapshot.expiringSoon.toLocaleString("en-IN")}
-                subtext="Next 7 days"
-                icon={<Clock className="w-4 h-4" />}
+                badgeText="Next 7 days"
+                icon={Clock}
                 href={`/app/${gymId}/follow-ups`}
               />
-            </KpiGrid>
+            </section>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              <article className="lg:col-span-12 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch">
+              <article className="lg:col-span-2 min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                       New member registrations
                     </h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       Members created per interval inside the selected date range
                     </p>
                   </div>
                   <Link
                     href={`/app/${gymId}/members`}
-                    className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+                    className="text-[12.5px] font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
                   >
                     <span>Member directory</span>
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1305,7 +1407,7 @@ export function UnifiedReportsClient({
                 <ReportXyChart
                   data={memberChartPoints}
                   series={[
-                    { key: "newMembers", label: "New members", color: CHART_COLORS[0] },
+                    { key: "newMembers", label: "New members", color: "var(--info)" },
                   ]}
                   kind="bar"
                   formatValue={(v) => `${Math.round(v)} joined`}
@@ -1314,122 +1416,43 @@ export function UnifiedReportsClient({
                 />
               </article>
 
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+              <article className="min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                       Current membership status
                     </h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       Mutually exclusive snapshot across {memberSnapshot.totalMembers} member records
                     </p>
                   </div>
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-muted text-muted-foreground">
+                  <span className="text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground shrink-0">
                     Today
                   </span>
                 </div>
 
-                {memberSnapshot.totalMembers === 0 ? (
-                  <ReportEmptyState message="No members added yet." />
-                ) : (
-                  <div className="space-y-3">
-                    <div className="h-3.5 w-full rounded-full bg-surface-inset overflow-hidden flex gap-0.5 p-0.5 border border-border">
-                      {[
-                        {
-                          key: "healthy",
-                          label: "Valid active (>7d)",
-                          count: memberSnapshot.healthyActive,
-                          color: "var(--success)",
-                        },
-                        {
-                          key: "expiring",
-                          label: "Expiring soon (0–7d)",
-                          count: memberSnapshot.expiringSoon,
-                          color: "var(--warning)",
-                        },
-                        {
-                          key: "other",
-                          label: "No active plan",
-                          count: memberSnapshot.withoutValidPlan,
-                          color: "var(--chart-6)",
-                        },
-                      ]
-                        .filter((s) => s.count > 0)
-                        .map((seg) => (
-                          <div
-                            key={seg.key}
-                            title={`${seg.label}: ${seg.count}`}
-                            className="h-full rounded-full"
-                            style={{
-                              width: `${Math.max(
-                                3,
-                                Math.round(
-                                  (seg.count / memberSnapshot.totalMembers) * 100
-                                )
-                              )}%`,
-                              backgroundColor: seg.color,
-                            }}
-                          />
-                        ))}
-                    </div>
-
-                    <ReportHorizontalBars
-                      items={[
-                        {
-                          key: "healthy",
-                          label: "Valid active (>7 days left)",
-                          value: memberSnapshot.healthyActive,
-                          formattedValue: `${memberSnapshot.healthyActive} (${Math.round(
-                            (memberSnapshot.healthyActive /
-                              memberSnapshot.totalMembers) *
-                              100
-                          )}%)`,
-                          color: "var(--success)",
-                        },
-                        {
-                          key: "expiring",
-                          label: "Expiring soon (0–7 days)",
-                          value: memberSnapshot.expiringSoon,
-                          formattedValue: `${memberSnapshot.expiringSoon} (${Math.round(
-                            (memberSnapshot.expiringSoon /
-                              memberSnapshot.totalMembers) *
-                              100
-                          )}%)`,
-                          href: `/app/${gymId}/follow-ups`,
-                          color: "var(--warning)",
-                        },
-                        {
-                          key: "other",
-                          label: "No active plan",
-                          value: memberSnapshot.withoutValidPlan,
-                          formattedValue: `${memberSnapshot.withoutValidPlan} (${Math.round(
-                            (memberSnapshot.withoutValidPlan /
-                              memberSnapshot.totalMembers) *
-                              100
-                          )}%)`,
-                          sublabel: "unassigned or lapsed",
-                          href: `/app/${gymId}/memberships`,
-                          color: "var(--chart-6)",
-                        },
-                      ]}
-                    />
-                  </div>
-                )}
+                <ReportDonutChart
+                  items={memberStatusDonutItems}
+                  formatValue={(v) => `${Math.round(v)}`}
+                  centerValue={memberSnapshot.totalMembers.toLocaleString("en-IN")}
+                  centerCaption="Members"
+                  emptyMessage="No members added yet."
+                />
               </article>
 
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+              <article className="min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                       Popular active plans
                     </h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       Valid active contracts grouped by plan tier
                     </p>
                   </div>
                   <Link
                     href={`/app/${gymId}/memberships`}
-                    className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+                    className="text-[12.5px] font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
                   >
                     <span>Memberships</span>
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1453,60 +1476,59 @@ export function UnifiedReportsClient({
         {/* ================= ATTENDANCE TAB ================= */}
         {resolvedActiveTab === "attendance" && (
           <>
-            <KpiGrid columns="4" ariaLabel="Attendance key metrics">
-              <KpiCard
-                solid
-                density="responsive"
-                variant="blue"
+            <section
+              aria-label="Attendance key metrics"
+              className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3"
+            >
+              <ReportKpiTile
+                tone="purple"
                 label="Total check-ins"
                 value={totalCheckIns.toLocaleString("en-IN")}
-                subtext="All recorded visits"
-                icon={<CalendarCheck className="w-4 h-4" />}
+                badgeText={checkInsDelta.text}
+                badgeToneClass={checkInsDelta.toneClass}
+                icon={CalendarCheck}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="purple"
+              <ReportKpiTile
+                tone="blue"
                 label="Average daily visits"
                 value={avgDailyVisits.toFixed(1)}
-                subtext={`${dateRange.dayCount}-day average`}
-                icon={<Activity className="w-4 h-4" />}
+                badgeText={avgDailyDelta.text}
+                badgeToneClass={avgDailyDelta.toneClass}
+                icon={Activity}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="green"
+              <ReportKpiTile
+                tone="green"
                 label="Unique visitors"
                 value={uniqueVisitors.toLocaleString("en-IN")}
-                subtext="Distinct members"
-                icon={<Users className="w-4 h-4" />}
+                badgeText={uniqueVisitorsDelta.text}
+                badgeToneClass={uniqueVisitorsDelta.toneClass}
+                icon={Users}
               />
-              <KpiCard
-                solid
-                density="responsive"
-                variant="slate"
+              <ReportKpiTile
+                tone="amber"
                 label="Avg visits / visitor"
                 value={avgVisitsPerMember !== null ? avgVisitsPerMember.toFixed(1) : "—"}
-                subtext="Among visiting members"
-                icon={<Clock className="w-4 h-4" />}
+                badgeText={avgPerVisitorDelta.text}
+                badgeToneClass={avgPerVisitorDelta.toneClass}
+                icon={Clock}
               />
-            </KpiGrid>
+            </section>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              <article className="lg:col-span-12 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch">
+              <article className="lg:col-span-2 min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                       Attendance trend
                     </h2>
-                    <p className="text-xs text-muted-foreground tabular-nums">
+                    <p className="text-[12px] text-muted-foreground tabular-nums">
                       {totalCheckIns.toLocaleString("en-IN")} total check-ins ·{" "}
                       {uniqueVisitors.toLocaleString("en-IN")} unique attending members
                     </p>
                   </div>
                   <Link
                     href={`/app/${gymId}/attendance`}
-                    className="text-xs font-semibold text-accent hover:underline inline-flex items-center gap-0.5"
+                    className="text-[12.5px] font-semibold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
                   >
                     <span>Daily check-ins</span>
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1515,20 +1537,22 @@ export function UnifiedReportsClient({
 
                 <ReportXyChart
                   data={attendanceChartPoints}
-                  series={[{ key: "visits", label: "Check-ins", color: CHART_COLORS[0] }]}
-                  kind="line"
+                  series={[
+                    { key: "visits", label: "Check-ins", color: "var(--chart-4)" },
+                  ]}
+                  kind="bar"
                   formatValue={(v) => `${Math.round(v)} visits`}
                   ariaLabel="Attendance visits trend chart"
                   emptyMessage="No check-ins recorded in this period."
                 />
               </article>
 
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+              <article className="min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-foreground">
+                  <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                     Visits by weekday
                   </h2>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-[12px] text-muted-foreground">
                     Average visits per matching calendar day in selected period
                   </p>
                 </div>
@@ -1539,34 +1563,42 @@ export function UnifiedReportsClient({
                 />
               </article>
 
-              <article className="lg:col-span-6 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
-                <div>
-                  <h2 className="text-base font-bold text-foreground">
-                    Check-in methods
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Breakdown of check-ins by capture method
-                  </p>
-                </div>
+              <details className="group self-start min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)]">
+                <summary className="flex items-center justify-between gap-2 cursor-pointer list-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
+                      Check-in methods
+                    </h2>
+                    <p className="text-[12px] text-muted-foreground">
+                      Breakdown of check-ins by capture method
+                    </p>
+                  </div>
+                  <ChevronDown
+                    className="w-4 h-4 text-muted-foreground shrink-0 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
+                    aria-hidden="true"
+                  />
+                </summary>
 
-                <ReportDonutChart
-                  items={checkInMethodItems}
-                  formatValue={(v) => `${Math.round(v)}`}
-                  centerValue={totalCheckIns.toLocaleString("en-IN")}
-                  centerCaption="Visits"
-                  emptyMessage="No check-ins recorded in this period."
-                />
-              </article>
+                <div className="pt-3.5 mt-3 border-t border-divider">
+                  <ReportDonutChart
+                    items={checkInMethodItems}
+                    formatValue={(v) => `${Math.round(v)}`}
+                    centerValue={totalCheckIns.toLocaleString("en-IN")}
+                    centerCaption="Visits"
+                    emptyMessage="No check-ins recorded in this period."
+                  />
+                </div>
+              </details>
 
               {isMultiBranchScope && branchAttendanceBars.length > 1 && (
-                <article className="lg:col-span-12 rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+                <article className="lg:col-span-2 min-w-0 rounded-[14px] bg-card border border-border p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-3">
                   <div className="flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-accent" aria-hidden="true" />
-                    <div>
-                      <h2 className="text-base font-bold text-foreground">
+                    <Building2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
                         Branch attendance breakdown
                       </h2>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-[12px] text-muted-foreground">
                         Check-ins across authorized branches in selected period
                       </p>
                     </div>
@@ -1580,50 +1612,15 @@ export function UnifiedReportsClient({
         )}
       </div>
 
-      {/* Upcoming Detailed PDF Reports Information Card */}
-      <section
-        aria-label="Detailed business reports"
-        className="rounded-xl bg-card border border-border p-4 sm:p-5 shadow-[var(--shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-      >
-        <div className="space-y-2 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-bold text-foreground">
-              Detailed business reports
-            </h2>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-info-bg text-info-foreground border border-info/25">
-              Coming soon
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl">
-            Get your gym&apos;s complete business performance report, from one month to one year, in a downloadable PDF.
-          </p>
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5" aria-label="Planned reporting periods">
-            {["1 month", "3 months", "6 months", "1 year"].map((horizon) => (
-              <span
-                key={horizon}
-                className="inline-flex items-center px-2.5 py-1 rounded-md bg-card-elevated border border-border text-xs font-medium text-text-secondary"
-              >
-                {horizon}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled
-            aria-disabled="true"
-            className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg border border-border bg-disabled-bg text-disabled-text text-xs sm:text-sm font-semibold cursor-not-allowed opacity-80"
-          >
-            <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Download PDF report</span>
-          </button>
-          <span className="text-[11px] text-muted-foreground">
-            PDF export is not available yet
-          </span>
-        </div>
-      </section>
+      {/* Concise Metric Footnote */}
+      <p className="text-[12px] text-muted-foreground leading-relaxed pb-2">
+        {resolvedActiveTab === "financial"
+          ? "Net cash surplus is confirmed collections less recorded expenses (cash basis, not accrual accounting profit). Margin changes are in percentage points."
+          : resolvedActiveTab === "members"
+            ? "New members reflect joining dates recorded within the selected period. Membership status and popular plans show the current branch snapshot."
+            : "Daily averages include days with zero check-ins. Weekday bars show averages across matching calendar days in the selected period."}{" "}
+        Comparisons use the preceding {dateRange.dayCount} day{dateRange.dayCount === 1 ? "" : "s"}.
+      </p>
     </div>
   );
 }

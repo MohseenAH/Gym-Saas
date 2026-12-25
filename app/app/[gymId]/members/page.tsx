@@ -405,7 +405,7 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
       {hasMemberReadError && (
         <div
           role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+          className="rounded-xl border border-destructive-border bg-destructive-bg px-4 py-3 text-xs font-semibold text-destructive-foreground"
         >
           Unable to load complete member or financial records right now. Try refreshing before relying on counts or balances.
         </div>

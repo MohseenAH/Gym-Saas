@@ -99,54 +99,58 @@ export function RevokeInvitationDialog({
       aria-modal="true"
       aria-labelledby="revoke-invitation-title"
       aria-describedby="revoke-invitation-desc"
-      className="fixed inset-0 z-[85] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[85] bg-black/60 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-5 animate-in fade-in duration-150 motion-reduce:animate-none"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) {
           onClose();
         }
       }}
     >
-      <div className="w-full sm:max-w-[440px] bg-card text-card-foreground rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-in zoom-in-95 duration-150">
-        {/* Top Mobile Sheet Handle + Desktop Close */}
-        <div className="px-5 pt-3 sm:pt-4 pb-2 flex items-center justify-between">
-          <div className="w-9" aria-hidden="true" />
-          <div className="w-10 h-1 rounded-full bg-border sm:hidden" />
+      <div className="relative w-full md:max-w-[440px] max-h-[90dvh] md:max-h-[calc(100dvh-40px)] bg-card text-foreground border-t border-border md:border md:border-border/90 rounded-t-[20px] md:rounded-[14px] shadow-[var(--shadow-popover)] overflow-hidden flex flex-col animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-[0.98] duration-150 motion-reduce:animate-none">
+        {/* Mobile bottom-sheet handle indicator */}
+        <div
+          aria-hidden="true"
+          className="md:hidden w-9 h-1 rounded-full bg-border-strong/70 mx-auto mt-2 mb-0.5 shrink-0"
+        />
+
+        {/* Shared compact header */}
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:px-5 md:py-3.5 border-b border-border/80 bg-card shrink-0">
+          <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+            <div className="w-8 h-8 md:w-9 md:h-9 rounded-[10px] bg-destructive-bg text-destructive-foreground border border-destructive-border flex items-center justify-center shrink-0">
+              <Link2Off className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h3
+                id="revoke-invitation-title"
+                className="text-base sm:text-lg font-semibold tracking-tight text-foreground truncate"
+              >
+                Revoke Invitation?
+              </h3>
+              <p
+                id="revoke-invitation-desc"
+                className="text-sm font-normal text-muted-foreground truncate mt-0.5"
+              >
+                This invitation link will no longer work.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             disabled={loading}
             onClick={onClose}
             aria-label="Close revoke dialog"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] md:min-h-[34px] md:min-w-[34px] md:h-[34px] md:w-[34px] -mr-1.5 md:-mr-1 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="px-5 pb-4 overflow-y-auto space-y-4">
-          {/* Icon + Heading */}
-          <div className="text-center space-y-2">
-            <div className="mx-auto w-12 h-12 rounded-2xl bg-destructive/12 text-destructive border border-destructive/20 flex items-center justify-center">
-              <Link2Off className="w-5 h-5" />
-            </div>
-            <h3
-              id="revoke-invitation-title"
-              className="text-lg font-bold text-foreground"
-            >
-              Revoke Invitation?
-            </h3>
-            <p
-              id="revoke-invitation-desc"
-              className="text-xs sm:text-sm text-muted-foreground"
-            >
-              This invitation link will no longer work.
-            </p>
-          </div>
-
+        {/* Scrollable body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 md:px-5 md:py-4 space-y-3.5 [scrollbar-width:thin] [scrollbar-color:var(--border-strong)_transparent]">
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs font-medium flex items-start gap-2"
+              className="p-3 rounded-[11px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs font-medium flex items-start gap-2"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
@@ -154,67 +158,74 @@ export function RevokeInvitationDialog({
           )}
 
           {/* Invitation Summary Card */}
-          <div className="rounded-2xl border border-border bg-muted/30 divide-y divide-border text-xs">
-            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="rounded-[11px] border border-border bg-card-elevated divide-y divide-border/70 text-sm">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
               <span className="text-muted-foreground font-medium inline-flex items-center gap-1.5 shrink-0">
                 <Phone className="w-3.5 h-3.5 shrink-0" />
                 Recipient
               </span>
-              <span className="font-semibold text-foreground truncate text-right">
+              <span className="font-semibold text-foreground truncate text-right min-w-0">
                 {invitation.recipientLabel}
               </span>
             </div>
 
-            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
               <span className="text-muted-foreground font-medium inline-flex items-center gap-1.5 shrink-0">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 Assigned Role
               </span>
-              <span className="font-semibold text-foreground">
+              <span className="font-semibold text-foreground text-right">
                 {ROLE_LABELS[invitation.role] || invitation.role}
               </span>
             </div>
 
-            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
               <span className="text-muted-foreground font-medium inline-flex items-center gap-1.5 shrink-0">
                 <Building2 className="w-3.5 h-3.5 shrink-0" />
                 Branch Access
               </span>
-              <span className="font-semibold text-foreground truncate text-right">
+              <span className="font-semibold text-foreground truncate text-right min-w-0">
                 {invitation.branchSummary}
               </span>
             </div>
 
-            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
               <span className="text-muted-foreground font-medium inline-flex items-center gap-1.5 shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 Status
               </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/12 text-amber-700 dark:text-amber-400 border border-amber-500/25">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border">
                 {invitation.statusLabel}
               </span>
             </div>
 
-            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
               <span className="text-muted-foreground font-medium inline-flex items-center gap-1.5 shrink-0">
                 <Calendar className="w-3.5 h-3.5 shrink-0" />
                 Expiry
               </span>
-              <span className="font-semibold text-foreground">
+              <span className="font-semibold text-foreground tabular-nums text-right">
                 {formatDate(invitation.expiresAt)}
               </span>
             </div>
           </div>
+
+          <div className="rounded-[11px] border border-warning-border bg-warning-bg p-3 flex items-start gap-2.5 text-xs text-warning-foreground">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="leading-relaxed">
+              The invited team member will not be able to accept this link after revocation. You can send a new invite anytime.
+            </p>
+          </div>
         </div>
 
         {/* Sticky Safe-Area Footer */}
-        <div className="px-5 py-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-border bg-card flex items-center gap-3 shrink-0">
+        <div className="shrink-0 border-t border-border/80 bg-muted/35 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:py-3 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
           <button
             type="button"
             autoFocus
             disabled={loading}
             onClick={onClose}
-            className="flex-1 h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            className="h-11 md:h-10 px-4 rounded-[10px] border border-border bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -222,7 +233,7 @@ export function RevokeInvitationDialog({
             type="button"
             disabled={loading}
             onClick={handleConfirmRevoke}
-            className="flex-[1.3] h-11 px-4 rounded-xl bg-destructive hover:bg-destructive/90 text-white text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            className="h-11 md:h-10 px-4 rounded-[10px] bg-destructive hover:bg-destructive/90 text-white text-sm font-semibold shadow-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />

@@ -191,41 +191,46 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
       return {
         label: hasVerifierMetadata ? "Paid & Verified" : "Paid",
         className:
-          "bg-emerald-50 text-emerald-700 border-emerald-200",
+          "bg-success-bg text-success-foreground border-success-border print:bg-emerald-50 print:text-emerald-700 print:border-emerald-200",
         icon: CheckCircle2,
       };
     }
     if (status === "partial") {
       return {
         label: "Partial Payment",
-        className: "bg-amber-50 text-amber-700 border-amber-200",
+        className:
+          "bg-warning-bg text-warning-foreground border-warning-border print:bg-amber-50 print:text-amber-700 print:border-amber-200",
         icon: Clock,
       };
     }
     if (status === "pending") {
       return {
         label: "Pending Verification",
-        className: "bg-amber-50 text-amber-700 border-amber-200",
+        className:
+          "bg-warning-bg text-warning-foreground border-warning-border print:bg-amber-50 print:text-amber-700 print:border-amber-200",
         icon: Clock,
       };
     }
     if (status === "rejected") {
       return {
         label: "Rejected",
-        className: "bg-rose-50 text-rose-700 border-rose-200",
+        className:
+          "bg-destructive-bg text-destructive-foreground border-destructive-border print:bg-rose-50 print:text-rose-700 print:border-rose-200",
         icon: XCircle,
       };
     }
     if (status === "refunded") {
       return {
         label: "Refunded",
-        className: "bg-slate-100 text-slate-700 border-slate-200",
+        className:
+          "bg-muted text-text-secondary border-border print:bg-slate-100 print:text-slate-700 print:border-slate-200",
         icon: RotateCcw,
       };
     }
     return {
       label: receipt.paymentStatus,
-      className: "bg-slate-100 text-slate-700 border-slate-200",
+      className:
+        "bg-muted text-text-secondary border-border print:bg-slate-100 print:text-slate-700 print:border-slate-200",
       icon: Clock,
     };
   })();
@@ -399,14 +404,14 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
         </div>
 
         {/* Scrollable Document Viewport */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 bg-muted print:bg-white print:p-0 print:overflow-visible">
-          {/* Professional White Business Document Surface */}
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 bg-muted/70 print:bg-white print:p-0 print:overflow-visible">
+          {/* V2 Theme-Native Receipt Preview on Screen, Crisp White Paper on Print */}
           <div
             id="printable-receipt"
-            className="bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4 sm:space-y-5 print:border-0 print:shadow-none print:rounded-none print:p-2"
+            className="bg-card text-foreground rounded-2xl border border-border shadow-[var(--shadow-card)] p-4 sm:p-6 space-y-4 sm:space-y-5 print:bg-white print:text-black print:border-0 print:shadow-none print:rounded-none print:p-2"
           >
             {/* A & B: Gym Branding + Receipt Identification */}
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-slate-200">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-border print:border-slate-200">
               {/* Gym Branding */}
               <div className="flex flex-col items-center sm:items-start text-center sm:text-left min-w-0 flex-1">
                 <div className="flex items-center gap-3 max-w-full">
@@ -418,7 +423,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                       className="h-11 w-auto max-w-[140px] object-contain shrink-0"
                     />
                   ) : (
-                    <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black text-sm shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-black text-sm shrink-0 print:bg-slate-900 print:text-white">
                       {receipt.gymName ? (
                         getInitials(receipt.gymName)
                       ) : (
@@ -427,15 +432,15 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight break-words">
+                    <h3 className="text-base sm:text-lg font-black text-foreground tracking-tight break-words print:text-black">
                       {receipt.gymName}
                     </h3>
                     {receipt.gymSlogan && (
-                      <p className="text-[11px] italic text-slate-500 mt-0.5 break-words">
+                      <p className="text-[11px] italic text-muted-foreground mt-0.5 break-words print:text-slate-500">
                         {receipt.gymSlogan}
                       </p>
                     )}
-                    <p className="text-xs font-semibold text-slate-600">
+                    <p className="text-xs font-semibold text-text-secondary print:text-slate-600">
                       {receipt.branchName}
                     </p>
                   </div>
@@ -443,22 +448,22 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
 
                 {/* Business Contact Details (only if available) */}
                 {(receipt.gymAddress || receipt.gymPhone || receipt.gymEmail) && (
-                  <div className="mt-2.5 flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                  <div className="mt-2.5 flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1 text-[11px] text-text-secondary print:text-slate-600">
                     {receipt.gymAddress && (
                       <span className="inline-flex items-center gap-1 break-words">
-                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                        <MapPin className="w-3 h-3 text-muted-foreground shrink-0 print:text-slate-400" />
                         <span>{receipt.gymAddress}</span>
                       </span>
                     )}
                     {receipt.gymPhone && (
                       <span className="inline-flex items-center gap-1">
-                        <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                        <Phone className="w-3 h-3 text-muted-foreground shrink-0 print:text-slate-400" />
                         <span>{receipt.gymPhone}</span>
                       </span>
                     )}
                     {receipt.gymEmail && (
                       <span className="inline-flex items-center gap-1 break-all">
-                        <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                        <Mail className="w-3 h-3 text-muted-foreground shrink-0 print:text-slate-400" />
                         <span>{receipt.gymEmail}</span>
                       </span>
                     )}
@@ -468,12 +473,12 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
 
               {/* Receipt Identification */}
               <div className="flex flex-col items-center sm:items-end text-center sm:text-right shrink-0">
-                <span className="inline-block px-3 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-black tracking-wider text-slate-800 uppercase">
+                <span className="inline-block px-3 py-1 rounded-lg bg-muted border border-border text-[11px] font-black tracking-wider text-foreground uppercase print:bg-slate-100 print:border-slate-200 print:text-slate-800">
                   PAYMENT RECEIPT
                 </span>
-                <div className="mt-1.5 text-xs text-slate-600 font-medium">
+                <div className="mt-1.5 text-xs text-text-secondary font-medium print:text-slate-600">
                   Receipt No.{" "}
-                  <span className="font-mono font-bold text-slate-900">
+                  <span className="font-mono font-bold text-foreground print:text-black">
                     {receiptNo}
                   </span>
                 </div>
@@ -489,16 +494,16 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
             {/* C & E: Member Info + Transaction Metadata */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* C. Received From */}
-              <div className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 min-w-0">
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-card-elevated border border-border min-w-0 print:bg-slate-50 print:border-slate-200">
                 {receipt.memberAvatarUrl ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
                     src={receipt.memberAvatarUrl}
                     alt={receipt.memberName}
-                    className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+                    className="w-10 h-10 rounded-full object-cover border border-border shrink-0 print:border-slate-200"
                   />
                 ) : (
-                  <div className="w-10 h-10 rounded-full bg-slate-200/80 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-muted text-foreground flex items-center justify-center font-bold text-xs shrink-0 border border-border print:bg-slate-200 print:text-slate-700 print:border-0">
                     {receipt.memberName ? (
                       getInitials(receipt.memberName)
                     ) : (
@@ -507,18 +512,18 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                   </div>
                 )}
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground print:text-slate-500">
                     Received From
                   </div>
-                  <div className="text-sm font-bold text-slate-900 break-words">
+                  <div className="text-sm font-bold text-foreground break-words print:text-black">
                     {receipt.memberName}
                   </div>
-                  <div className="text-xs text-slate-600 flex items-center gap-1">
-                    <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                  <div className="text-xs text-text-secondary flex items-center gap-1 print:text-slate-600">
+                    <Phone className="w-3 h-3 text-muted-foreground shrink-0 print:text-slate-400" />
                     <span>{receipt.memberPhone}</span>
                   </div>
                   {receipt.memberEmail && (
-                    <div className="text-[11px] text-slate-500 break-all">
+                    <div className="text-[11px] text-muted-foreground break-all print:text-slate-500">
                       {receipt.memberEmail}
                     </div>
                   )}
@@ -528,33 +533,33 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
               {/* E. Transaction Metadata */}
               <div className="space-y-2 text-xs justify-center flex flex-col">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium shrink-0">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0 print:text-slate-500">
+                    <Calendar className="w-3.5 h-3.5 text-muted-foreground shrink-0 print:text-slate-400" />
                     {paymentTimeStr ? "Payment Date & Time" : "Payment Date"}
                   </span>
-                  <span className="font-semibold text-slate-900 text-right">
+                  <span className="font-semibold text-foreground text-right print:text-black">
                     {formattedDate}
                     {paymentTimeStr ? `, ${paymentTimeStr}` : ""}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium shrink-0">
-                    <CreditCard className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0 print:text-slate-500">
+                    <CreditCard className="w-3.5 h-3.5 text-muted-foreground shrink-0 print:text-slate-400" />
                     Payment Method
                   </span>
-                  <span className="font-semibold text-slate-900 text-right">
+                  <span className="font-semibold text-foreground text-right print:text-black">
                     {methodLabel}
                   </span>
                 </div>
 
                 {receipt.utr && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium shrink-0">
-                      <Hash className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0 print:text-slate-500">
+                      <Hash className="w-3.5 h-3.5 text-muted-foreground shrink-0 print:text-slate-400" />
                       Transaction Ref (UTR)
                     </span>
-                    <span className="font-mono font-bold text-slate-900 text-right break-all">
+                    <span className="font-mono font-bold text-foreground text-right break-all print:text-black">
                       {receipt.utr}
                     </span>
                   </div>
@@ -563,29 +568,29 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
             </div>
 
             {/* D. Membership Details */}
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
-              <div className="px-3.5 py-2 bg-slate-100/90 border-b border-slate-200 flex items-center gap-2 text-xs font-bold text-slate-800">
-                <Crown className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+            <div className="rounded-xl border border-border overflow-hidden print:border-slate-200">
+              <div className="px-3.5 py-2 bg-muted border-b border-border flex items-center gap-2 text-xs font-bold text-foreground print:bg-slate-100 print:border-slate-200 print:text-slate-800">
+                <Crown className="w-3.5 h-3.5 text-text-secondary shrink-0 print:text-slate-600" />
                 <span>Membership Details</span>
               </div>
 
-              <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-card print:bg-white">
                 <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground print:text-slate-500">
                     Plan / Membership
                   </div>
-                  <div className="font-bold text-slate-900 mt-0.5 break-words">
+                  <div className="font-bold text-foreground mt-0.5 break-words print:text-black">
                     {receipt.planName || "Gym Membership Subscription"}
                   </div>
                 </div>
 
                 {membershipPeriodText && (
                   <div className="min-w-0 sm:text-right">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground print:text-slate-500">
                       Membership Period
                     </div>
-                    <div className="font-semibold text-slate-800 mt-0.5 inline-flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                    <div className="font-semibold text-text-secondary mt-0.5 inline-flex items-center gap-1 print:text-slate-800">
+                      <Calendar className="w-3 h-3 text-muted-foreground shrink-0 print:text-slate-400" />
                       <span>{membershipPeriodText}</span>
                     </div>
                   </div>
@@ -594,20 +599,20 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
             </div>
 
             {/* E. Total & Remaining Balance */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+            <div className="rounded-xl bg-card-elevated border border-border p-3.5 space-y-2 print:bg-slate-50 print:border-slate-200">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm sm:text-base font-black text-slate-900">
+                <span className="text-sm sm:text-base font-black text-foreground print:text-black">
                   {amountHeading}
                 </span>
                 <span
                   className={`text-lg sm:text-xl font-black tabular-nums ${
                     isConfirmed
-                      ? "text-emerald-700"
+                      ? "text-success-foreground print:text-emerald-700"
                       : status === "rejected"
-                      ? "text-rose-700"
+                      ? "text-destructive-foreground print:text-rose-700"
                       : status === "pending"
-                      ? "text-amber-700"
-                      : "text-slate-900"
+                      ? "text-warning-foreground print:text-amber-700"
+                      : "text-foreground print:text-black"
                   }`}
                 >
                   ₹
@@ -619,13 +624,15 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
 
               {receipt.outstandingDues !== undefined &&
                 receipt.outstandingDues !== null && (
-                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold">
-                    <span className="text-slate-600">Remaining Balance</span>
+                  <div className="pt-2 border-t border-border flex items-center justify-between text-xs font-bold print:border-slate-200">
+                    <span className="text-text-secondary print:text-slate-600">
+                      Remaining Balance
+                    </span>
                     <span
                       className={
                         receipt.outstandingDues > 0
-                          ? "text-amber-700 tabular-nums"
-                          : "text-emerald-700 tabular-nums"
+                          ? "text-warning-foreground tabular-nums print:text-amber-700"
+                          : "text-success-foreground tabular-nums print:text-emerald-700"
                       }
                     >
                       ₹
@@ -639,13 +646,13 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
 
             {/* Remarks (Sanitized) */}
             {sanitizedRemarks && (
-              <div className="p-3 rounded-xl border border-slate-200 bg-white flex items-start gap-2.5 text-xs">
-                <FileText className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+              <div className="p-3 rounded-xl border border-border bg-card-elevated flex items-start gap-2.5 text-xs print:border-slate-200 print:bg-white">
+                <FileText className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0 print:text-slate-400" />
                 <div className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground print:text-slate-500">
                     Remarks
                   </div>
-                  <p className="text-slate-700 mt-0.5 break-words">
+                  <p className="text-text-secondary mt-0.5 break-words print:text-slate-700">
                     {sanitizedRemarks}
                   </p>
                 </div>
@@ -654,53 +661,53 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
 
             {/* F. Payment Recording / Verification Attribution (only when real metadata exists) */}
             {hasVerifierMetadata ? (
-              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="p-3 rounded-xl bg-success-bg border border-success-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs print:bg-emerald-50 print:border-emerald-200">
                 <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="font-semibold text-slate-700">
+                  <CheckCircle2 className="w-4 h-4 text-success-foreground shrink-0 print:text-emerald-600" />
+                  <span className="font-semibold text-text-secondary print:text-slate-700">
                     Verified by
                   </span>
-                  <span className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-[10px] shrink-0">
+                  <span className="w-6 h-6 rounded-full bg-card text-success-foreground border border-success-border flex items-center justify-center font-bold text-[10px] shrink-0 print:bg-emerald-100 print:text-emerald-800 print:border-0">
                     {getInitials(receipt.verifiedByName!)}
                   </span>
-                  <span className="font-bold text-slate-900 truncate">
+                  <span className="font-bold text-foreground truncate print:text-black">
                     {receipt.verifiedByName}
                   </span>
                   {receipt.verifiedByRole && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-700 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-card border border-border text-[10px] font-bold text-text-secondary shrink-0 print:bg-white print:border-slate-200 print:text-slate-700">
                       {formatRoleLabel(receipt.verifiedByRole)}
                     </span>
                   )}
                 </div>
                 {verifiedAtText && (
-                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 shrink-0">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-text-secondary shrink-0 print:text-slate-600">
+                    <Calendar className="w-3.5 h-3.5 text-muted-foreground shrink-0 print:text-slate-400" />
                     <span>Verified on {verifiedAtText}</span>
                   </div>
                 )}
               </div>
             ) : hasRecorderMetadata ? (
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="p-3 rounded-xl bg-card-elevated border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs print:bg-slate-50 print:border-slate-200">
                 <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="w-4 h-4 text-slate-600 shrink-0" />
-                  <span className="font-semibold text-slate-700">
+                  <CheckCircle2 className="w-4 h-4 text-text-secondary shrink-0 print:text-slate-600" />
+                  <span className="font-semibold text-text-secondary print:text-slate-700">
                     Recorded by
                   </span>
-                  <span className="w-6 h-6 rounded-full bg-slate-200 text-slate-800 flex items-center justify-center font-bold text-[10px] shrink-0">
+                  <span className="w-6 h-6 rounded-full bg-muted text-foreground flex items-center justify-center font-bold text-[10px] shrink-0 print:bg-slate-200 print:text-slate-800">
                     {getInitials(receipt.recordedByName!)}
                   </span>
-                  <span className="font-bold text-slate-900 truncate">
+                  <span className="font-bold text-foreground truncate print:text-black">
                     {receipt.recordedByName}
                   </span>
                   {receipt.recordedByRole && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-700 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-card border border-border text-[10px] font-bold text-text-secondary shrink-0 print:bg-white print:border-slate-200 print:text-slate-700">
                       {formatRoleLabel(receipt.recordedByRole)}
                     </span>
                   )}
                 </div>
                 {recordedAtText && (
-                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 shrink-0">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-text-secondary shrink-0 print:text-slate-600">
+                    <Calendar className="w-3.5 h-3.5 text-muted-foreground shrink-0 print:text-slate-400" />
                     <span>Recorded on {recordedAtText}</span>
                   </div>
                 )}
@@ -708,21 +715,28 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
             ) : null}
 
             {/* G. Thank-You & Permanent Official GymApra Co-Branding */}
-            <div className="pt-3 border-t border-dashed border-slate-300 text-center space-y-2.5">
+            <div className="pt-3 border-t border-dashed border-border-strong text-center space-y-2.5 print:border-slate-300">
               <div>
-                <p className="text-xs font-bold italic text-slate-800">
+                <p className="text-xs font-bold italic text-foreground print:text-slate-800">
                   Thank you for being a part of our fitness community.
                 </p>
-                <p className="text-[10px] text-slate-500 mt-0.5">
+                <p className="text-[10px] text-muted-foreground mt-0.5 print:text-slate-500">
                   {footerNoticeText}
                 </p>
               </div>
 
-              <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-500">
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-[11px] text-muted-foreground print:text-slate-500">
                 <span>Powered by</span>
-                <GymApraLogo variant="dark" size="xs" />
-                <span className="hidden sm:inline text-slate-300">|</span>
-                <span className="text-[10px] sm:text-[11px] font-medium text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <GymApraLogo variant="symbol" size="xs" />
+                  <span className="font-extrabold tracking-tight text-foreground print:text-black">
+                    GymApra
+                  </span>
+                </span>
+                <span className="hidden sm:inline text-border-strong print:text-slate-300">
+                  |
+                </span>
+                <span className="text-[10px] sm:text-[11px] font-medium text-muted-foreground print:text-slate-500">
                   Gym Management Platform
                 </span>
               </div>
@@ -735,7 +749,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
           <button
             type="button"
             onClick={handlePrint}
-            className="h-11 px-2.5 sm:px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 px-2.5 sm:px-4 rounded-xl border border-border bg-card-elevated hover:bg-hover text-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Printer className="w-4 h-4 shrink-0" />
             <span className="truncate">Print</span>
@@ -744,10 +758,10 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
           <button
             type="button"
             onClick={handleCopyDetails}
-            className="h-11 px-2.5 sm:px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 px-2.5 sm:px-4 rounded-xl border border-border bg-card-elevated hover:bg-hover text-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             {copied ? (
-              <Check className="w-4 h-4 text-emerald-500 shrink-0" />
+              <Check className="w-4 h-4 text-success-foreground shrink-0" />
             ) : (
               <Copy className="w-4 h-4 shrink-0" />
             )}
@@ -761,7 +775,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
             href={waShareUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="h-11 px-2.5 sm:px-4 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="h-11 px-2.5 sm:px-4 rounded-xl bg-success-bg hover:opacity-90 border border-success-border text-success-foreground text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-opacity cursor-pointer"
           >
             <WhatsAppIcon className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline truncate">Share via WhatsApp</span>

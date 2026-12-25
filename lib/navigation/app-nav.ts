@@ -59,6 +59,13 @@ export interface MobileBottomNavItem {
 }
 
 /**
+ * Single reversible flag to temporarily hide & disable the Notices feature
+ * across navigation, topbar/settings links, and `/app/[gymId]/notices`.
+ * Set to `true` to re-enable everywhere in one step.
+ */
+export const NOTICES_ENABLED = false;
+
+/**
  * Single flat navigation source of truth shared across Desktop Sidebar,
  * Mobile Bottom Navigation, Mobile Full-Screen More Menu, and Global Quick Search.
  */
@@ -143,14 +150,18 @@ export function getAppNavItems(gymId: string): AppNavItem[] {
       capability: "branches:manage",
       section: "main",
     },
-    {
-      id: "notices",
-      label: "Notices",
-      href: `/app/${gymId}/notices`,
-      icon: Bell,
-      capability: "notices:view",
-      section: "main",
-    },
+    ...(NOTICES_ENABLED
+      ? [
+          {
+            id: "notices" as const,
+            label: "Notices",
+            href: `/app/${gymId}/notices`,
+            icon: Bell,
+            capability: "notices:view" as const,
+            section: "main" as const,
+          },
+        ]
+      : []),
     {
       id: "settings",
       label: "Settings",
@@ -177,8 +188,8 @@ export function getPermittedNavItems(gymId: string, role: StaffRole): AppNavItem
 }
 
 /**
- * Returns 5 persistent mobile bottom navigation items with Attendance centered.
- * Respects role capabilities by substituting unpermitted Payments slot with Notices when needed.
+ * Returns persistent mobile bottom navigation items with Attendance centered.
+ * Respects role capabilities and hides Notices while NOTICES_ENABLED is false.
  */
 export function getMobileBottomNavItems(
   gymId: string,
@@ -196,7 +207,7 @@ export function getMobileBottomNavItems(
     matchHrefs: [`/app/${gymId}/dashboard`],
   };
 
-  const slot2Item: MobileBottomNavItem = slot2CanMembers
+  const slot2Item: MobileBottomNavItem | null = slot2CanMembers
     ? {
         id: "members",
         label: "Members",
@@ -204,13 +215,15 @@ export function getMobileBottomNavItems(
         icon: Users,
         matchHrefs: [`/app/${gymId}/members`],
       }
-    : {
-        id: "notices",
-        label: "Notices",
-        href: `/app/${gymId}/notices`,
-        icon: Bell,
-        matchHrefs: [`/app/${gymId}/notices`],
-      };
+    : NOTICES_ENABLED
+      ? {
+          id: "notices",
+          label: "Notices",
+          href: `/app/${gymId}/notices`,
+          icon: Bell,
+          matchHrefs: [`/app/${gymId}/notices`],
+        }
+      : null;
 
   const centerAttendanceItem: MobileBottomNavItem = slot3CanAttendance
     ? {
@@ -228,7 +241,7 @@ export function getMobileBottomNavItems(
         matchHrefs: [`/app/${gymId}/memberships`],
       };
 
-  const slot4Item: MobileBottomNavItem = slot4CanPayments
+  const slot4Item: MobileBottomNavItem | null = slot4CanPayments
     ? {
         id: "payments",
         label: "Payments",
@@ -236,19 +249,21 @@ export function getMobileBottomNavItems(
         icon: Receipt,
         matchHrefs: [`/app/${gymId}/payments`],
       }
-    : {
-        id: "notices",
-        label: "Notices",
-        href: `/app/${gymId}/notices`,
-        icon: Bell,
-        matchHrefs: [`/app/${gymId}/notices`],
-      };
+    : NOTICES_ENABLED
+      ? {
+          id: "notices",
+          label: "Notices",
+          href: `/app/${gymId}/notices`,
+          icon: Bell,
+          matchHrefs: [`/app/${gymId}/notices`],
+        }
+      : null;
 
   return [
     homeItem,
-    slot2Item,
+    ...(slot2Item ? [slot2Item] : []),
     centerAttendanceItem,
-    slot4Item,
+    ...(slot4Item ? [slot4Item] : []),
     {
       id: "more",
       label: "More",

@@ -13,6 +13,7 @@ import {
   buildBranchHref,
   getPermittedNavItems,
   AppNavItem,
+  NOTICES_ENABLED,
 } from "@/lib/navigation/app-nav";
 import {
   Building2,
@@ -620,8 +621,8 @@ export function MyProfileModal({
       <div className="relative z-10 w-full max-w-sm bg-modal text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden p-3.5 max-h-[90dvh] overflow-y-auto pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5">
         <div className="flex items-center justify-between px-1 pb-2.5">
           <div>
-            <h2 className="text-sm font-bold text-foreground">My Profile</h2>
-            <p className="text-[11px] text-muted-foreground">
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">My Profile</h2>
+            <p className="text-sm font-normal text-muted-foreground">
               Account &amp; Preferences
             </p>
           </div>
@@ -691,7 +692,7 @@ export function NotificationButton({
     };
   }, [open]);
 
-  const canViewNotices = hasCapability(role, "notices:view");
+  const canViewNotices = NOTICES_ENABLED && hasCapability(role, "notices:view");
   const canViewMembers = hasCapability(role, "members:view");
 
   return (
@@ -699,7 +700,7 @@ export function NotificationButton({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Notifications and notices"
+        aria-label={NOTICES_ENABLED ? "Notifications and notices" : "Notifications and alerts"}
         aria-expanded={open}
         aria-haspopup="menu"
         className="w-11 h-11 md:w-8 md:h-8 rounded-xl md:rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/80 flex items-center justify-center transition-colors cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30"
@@ -714,10 +715,12 @@ export function NotificationButton({
         >
           <div className="px-2.5 py-1.5 border-b border-border mb-1.5">
             <div className="text-xs font-bold text-foreground">
-              Notices &amp; Alerts
+              {NOTICES_ENABLED ? "Notices & Alerts" : "Alerts & Follow-Ups"}
             </div>
             <div className="text-[11px] text-muted-foreground mt-0.5">
-              Real-time unread feed is not provisioned; jump directly to gym notices or due follow-ups.
+              {NOTICES_ENABLED
+                ? "Real-time unread feed is not provisioned; jump directly to gym notices or due follow-ups."
+                : "Real-time unread feed is not provisioned; jump directly to due follow-ups."}
             </div>
           </div>
 

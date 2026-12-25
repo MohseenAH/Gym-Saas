@@ -254,7 +254,7 @@ function ManageMembershipBody({
       title="Manage Membership"
       subtitle="Update, adjust validity or switch an existing membership."
       icon={<Layers className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[660px]"
+      maxWidthClass="md:max-w-[720px]"
       footer={
         <div className="flex items-center justify-between gap-2.5">
           {activeTab === "validity" ? (
@@ -262,7 +262,7 @@ function ManageMembershipBody({
               type="button"
               onClick={() => setIsCancelling((prev) => !prev)}
               disabled={loading}
-              className="h-10 sm:h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+              className="min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] text-xs sm:text-sm font-semibold text-destructive-foreground hover:bg-destructive-bg transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50 shrink-0"
             >
               <Ban className="w-4 h-4" />
               <span>Cancel Plan</span>
@@ -276,7 +276,7 @@ function ManageMembershipBody({
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="h-10 sm:h-11 px-4 rounded-xl border border-border bg-card hover:bg-muted text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] md:min-h-0 md:h-10 px-4 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
             >
               Close
             </button>
@@ -284,7 +284,7 @@ function ManageMembershipBody({
               type="submit"
               form={activeFormId}
               disabled={isSubmitDisabled}
-              className="h-10 sm:h-11 px-5 rounded-xl bg-primary hover:opacity-95 text-primary-foreground text-sm font-bold shadow-md shadow-primary/20 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-2"
+              className="min-h-[44px] md:min-h-0 md:h-10 px-5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-2"
             >
               {loading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -299,25 +299,25 @@ function ManageMembershipBody({
         </div>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         {error && (
           <div
             role="alert"
-            className="p-3 bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-semibold flex items-center gap-2"
+            className="p-3 bg-destructive-bg border border-destructive-border text-destructive-foreground rounded-[10px] text-xs font-medium flex items-center gap-2"
           >
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Member Summary Card */}
-        <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-muted/35 border border-border">
+        {/* Member Summary Bar */}
+        <div className="flex items-center justify-between gap-3 p-3 rounded-[11px] bg-card-elevated border border-border">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-primary/15 text-primary border border-primary/25 flex items-center justify-center text-xs font-bold shrink-0">
+            <div className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center text-xs font-bold shrink-0">
               {getInitials(membership.memberName)}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-foreground truncate">
+              <div className="text-sm font-semibold text-foreground truncate">
                 {membership.memberName}
               </div>
               <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
@@ -332,12 +332,12 @@ function ManageMembershipBody({
             </div>
           </div>
           <span
-            className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+            className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
               membership.status === "expired" || membership.status === "cancelled"
-                ? "bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/25"
+                ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
                 : membership.isExpiringSoon
-                ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/25"
-                : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
+                ? "bg-warning-bg text-warning-foreground border-warning-border"
+                : "bg-success-bg text-success-foreground border-success-border"
             }`}
           >
             {membership.status === "expired"
@@ -348,35 +348,14 @@ function ManageMembershipBody({
           </span>
         </div>
 
-        {/* Current Membership Box */}
-        <div className="p-3.5 rounded-xl bg-muted/25 border border-border flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-primary/12 text-primary flex items-center justify-center shrink-0">
-              <Layers className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-foreground truncate">
-                {membership.planName}
-              </div>
-              <div className="text-xs text-muted-foreground tabular-nums">
-                {formatDate(membership.startDate)} – {formatDate(membership.endDate)} (
-                {membership.durationDays} days)
-              </div>
-            </div>
-          </div>
-          <div className="text-xs font-bold text-foreground tabular-nums">
-            ₹{membership.planPrice.toLocaleString("en-IN")}
-          </div>
-        </div>
-
         {/* Tab Controls (Preserved 2-tab structure) */}
-        <div className="grid grid-cols-2 gap-1 p-1 bg-muted/60 border border-border/60 rounded-xl">
+        <div className="grid grid-cols-2 gap-1 p-1 bg-muted/60 border border-border/80 rounded-[11px]">
           <button
             type="button"
             onClick={() => setActiveTab("validity")}
-            className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] md:min-h-0 md:h-9 text-xs font-semibold rounded-[8px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
               activeTab === "validity"
-                ? "bg-card text-foreground shadow-xs border border-border/50"
+                ? "bg-card text-foreground shadow-[var(--shadow-card)] border border-border/70"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -386,9 +365,9 @@ function ManageMembershipBody({
           <button
             type="button"
             onClick={() => setActiveTab("plan")}
-            className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] md:min-h-0 md:h-9 text-xs font-semibold rounded-[8px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
               activeTab === "plan"
-                ? "bg-card text-foreground shadow-xs border border-border/50"
+                ? "bg-card text-foreground shadow-[var(--shadow-card)] border border-border/70"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -399,188 +378,266 @@ function ManageMembershipBody({
 
         {/* Tab 1: Validity & Freeze */}
         {activeTab === "validity" && (
-          <form id="manage-validity-form" onSubmit={handleSaveValidity} className="space-y-4">
-            <div>
-              <span className="block text-xs font-semibold text-foreground mb-1.5">
-                Quick Freeze &amp; Validity Extension
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { label: "+7 Days", days: 7 },
-                  { label: "+15 Days", days: 15 },
-                  { label: "+30 Days", days: 30 },
-                ].map((item) => (
-                  <button
-                    key={item.days}
-                    type="button"
-                    onClick={() => handleSelectFreeze(item.days)}
-                    className={`h-10 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center ${
-                      freezeDays === item.days
-                        ? "bg-primary/12 border-primary text-primary shadow-2xs"
-                        : "bg-muted/35 border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+          <form
+            id="manage-validity-form"
+            onSubmit={handleSaveValidity}
+            className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start"
+          >
+            <div className="space-y-3.5 min-w-0">
+              <div>
+                <span className="block text-sm font-medium text-foreground mb-1.5">
+                  Quick freeze &amp; validity extension
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: "+7 Days", days: 7 },
+                    { label: "+15 Days", days: 15 },
+                    { label: "+30 Days", days: 30 },
+                  ].map((item) => (
+                    <button
+                      key={item.days}
+                      type="button"
+                      onClick={() => handleSelectFreeze(item.days)}
+                      className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
+                        freezeDays === item.days
+                          ? "bg-accent border-primary text-accent-foreground"
+                          : "bg-card-elevated border-border text-muted-foreground hover:bg-hover hover:text-foreground"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div>
-              <label
-                htmlFor="manage-expiry-date"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Adjust Expiry Date <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3.5 top-3.5 pointer-events-none" />
+              <div>
+                <label
+                  htmlFor="manage-expiry-date"
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Adjust expiry date<span className="ml-0.5 text-destructive-foreground">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                  <input
+                    id="manage-expiry-date"
+                    type="date"
+                    value={customEndDate}
+                    min={membership.startDate}
+                    onChange={(e) => {
+                      setCustomEndDate(e.target.value);
+                      setFreezeDays(null);
+                    }}
+                    required
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer tabular-nums transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="manage-validity-reason"
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Reason / internal note{" "}
+                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                </label>
                 <input
-                  id="manage-expiry-date"
-                  type="date"
-                  value={customEndDate}
-                  min={membership.startDate}
-                  onChange={(e) => {
-                    setCustomEndDate(e.target.value);
-                    setFreezeDays(null);
-                  }}
-                  required
-                  className="w-full h-11 pl-10 pr-4 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer tabular-nums"
+                  id="manage-validity-reason"
+                  type="text"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="e.g., Travel freeze, medical leave, goodwill extension"
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                 />
               </div>
-            </div>
 
-            <div>
-              <label
-                htmlFor="manage-validity-reason"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Reason / Internal Note{" "}
-                <span className="text-muted-foreground font-normal">(optional)</span>
-              </label>
-              <input
-                id="manage-validity-reason"
-                type="text"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g., Travel freeze, medical leave, goodwill extension"
-                className="w-full h-10 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-              />
-            </div>
-
-            {isCancelling && (
-              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 space-y-2.5">
-                <div className="text-xs font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Confirm Plan Cancellation</span>
+              {isCancelling && (
+                <div className="p-3.5 rounded-[11px] bg-destructive-bg border border-destructive-border space-y-2.5">
+                  <div className="text-xs font-semibold text-destructive-foreground flex items-center gap-1.5">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>Confirm Plan Cancellation</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    This terminates this membership contract immediately. Check-ins will be gated.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCancelMembership}
+                    disabled={loading}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 bg-destructive hover:opacity-90 border border-destructive-border text-destructive-foreground font-semibold text-xs rounded-[10px] transition-opacity cursor-pointer disabled:opacity-50"
+                  >
+                    {loading ? "Cancelling..." : "Confirm Cancellation"}
+                  </button>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  This terminates this membership contract immediately. Check-ins will be gated.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleCancelMembership}
-                  disabled={loading}
-                  className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {loading ? "Cancelling..." : "Confirm Cancellation"}
-                </button>
+              )}
+            </div>
+
+            {/* Right Column: Current Plan & Validity Preview Card */}
+            <aside className="space-y-3 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
+              <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2 text-xs sm:text-sm">
+                <div className="flex items-center gap-2 pb-1.5 border-b border-divider text-sm font-semibold text-foreground">
+                  <Layers className="w-3.5 h-3.5 text-primary" />
+                  <span>Current membership</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Plan</span>
+                  <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
+                    {membership.planName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Duration</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {membership.durationDays} days
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Plan Price</span>
+                  <span className="font-bold text-foreground tabular-nums">
+                    ₹{membership.planPrice.toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                  <span className="text-muted-foreground">Current Expiry</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {formatDate(membership.endDate)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">New Expiry</span>
+                  <span
+                    className={`text-base font-bold tabular-nums ${
+                      customEndDate !== membership.endDate
+                        ? "text-primary"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {customEndDate ? formatDate(customEndDate) : "—"}
+                  </span>
+                </div>
               </div>
-            )}
+              {freezeDays && (
+                <div className="p-2.5 rounded-[10px] bg-accent border border-primary/25 text-xs font-semibold text-accent-foreground">
+                  Extending expiry by +{freezeDays} days from current end date.
+                </div>
+              )}
+            </aside>
           </form>
         )}
 
         {/* Tab 2: Upgrade / Change Plan */}
         {activeTab === "plan" && (
-          <form id="manage-plan-form" onSubmit={handleSaveChangePlan} className="space-y-4">
-            <div>
-              <label
-                htmlFor="manage-new-plan"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Select New Membership Plan <span className="text-rose-500">*</span>
-              </label>
-              <select
-                id="manage-new-plan"
-                value={selectedNewPlanId}
-                onChange={(e) => setSelectedNewPlanId(e.target.value)}
-                required
-                className="w-full h-11 px-3.5 bg-muted/40 border border-input rounded-xl text-sm font-semibold text-foreground focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer"
-              >
-                {plans.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-popover text-popover-foreground">
-                    {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
-                  </option>
-                ))}
-              </select>
+          <form
+            id="manage-plan-form"
+            onSubmit={handleSaveChangePlan}
+            className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start"
+          >
+            <div className="space-y-3.5 min-w-0">
+              <div>
+                <label
+                  htmlFor="manage-new-plan"
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Select new membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
+                </label>
+                <select
+                  id="manage-new-plan"
+                  value={selectedNewPlanId}
+                  onChange={(e) => setSelectedNewPlanId(e.target.value)}
+                  required
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                >
+                  {plans.map((p) => (
+                    <option key={p.id} value={p.id} className="bg-card text-foreground">
+                      {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="manage-plan-reason"
+                  className="block text-sm font-medium text-foreground mb-1.5"
+                >
+                  Reason for plan change{" "}
+                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <input
+                  id="manage-plan-reason"
+                  type="text"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="e.g., Member requested upgrade to Annual Pro"
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                />
+              </div>
             </div>
 
-            {selectedNewPlan && (
-              <div className="p-3.5 rounded-xl bg-muted/25 border border-border space-y-2.5 text-xs">
-                <div className="font-bold text-foreground flex items-center justify-between gap-2">
-                  <span>Plan Switch Preview</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-bold border ${
-                      priceDifference > 0
-                        ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
-                        : "bg-muted text-muted-foreground border-border"
-                    }`}
-                  >
-                    {priceDifference > 0
-                      ? `+₹${priceDifference.toLocaleString("en-IN")} Upgrade`
-                      : priceDifference < 0
-                      ? `₹${Math.abs(priceDifference).toLocaleString("en-IN")} Difference`
-                      : "Same Price"}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <span className="text-muted-foreground block">New Plan Price</span>
-                    <span className="font-bold text-foreground tabular-nums">
-                      ₹{selectedNewPlan.price.toLocaleString("en-IN")}
+            {/* Right Column: Current Plan & Switch Preview Card */}
+            <aside className="space-y-3 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
+              {selectedNewPlan && (
+                <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2.5 text-xs sm:text-sm">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-divider">
+                    <span className="text-sm font-semibold text-foreground">
+                      Plan switch preview
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
+                        priceDifference > 0
+                          ? "bg-success-bg text-success-foreground border-success-border"
+                          : "bg-muted text-muted-foreground border-border"
+                      }`}
+                    >
+                      {priceDifference > 0
+                        ? `+₹${priceDifference.toLocaleString("en-IN")} Upgrade`
+                        : priceDifference < 0
+                        ? `₹${Math.abs(priceDifference).toLocaleString("en-IN")} Diff`
+                        : "Same Price"}
                     </span>
                   </div>
-                  <div>
-                    <span className="text-muted-foreground block">Calculated Expiry</span>
-                    <span className="font-bold text-foreground tabular-nums">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Current</span>
+                    <span className="font-medium text-foreground text-right truncate max-w-[160px]">
+                      {membership.planName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">New Plan</span>
+                    <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
+                      {selectedNewPlan.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                    <span className="text-muted-foreground">Calculated Expiry</span>
+                    <span className="font-semibold text-foreground tabular-nums">
                       {formatDate(projectedNewPlanEndDate)}
                     </span>
                   </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                    <span className="font-semibold text-foreground">New Plan Price</span>
+                    <span className="text-base font-bold text-foreground tabular-nums">
+                      ₹{selectedNewPlan.price.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                  <div className="pt-2 border-t border-divider text-xs text-muted-foreground leading-relaxed">
+                    <strong>Financial Guardrail:</strong> Switching plans updates contract validity.
+                    Any unpaid plan balance remains on the member&apos;s ledger for the financial
+                    desk.
+                  </div>
                 </div>
-                <div className="pt-2 border-t border-border/70 text-xs text-muted-foreground">
-                  <strong>Financial Guardrail:</strong> Switching plans updates contract validity.
-                  Any unpaid plan balance remains on the member&apos;s ledger for the financial
-                  desk.
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="manage-plan-reason"
-                className="block text-xs font-semibold text-foreground mb-1.5"
-              >
-                Reason for Plan Change{" "}
-                <span className="text-muted-foreground font-normal">(optional)</span>
-              </label>
-              <input
-                id="manage-plan-reason"
-                type="text"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g., Member requested upgrade to Annual Pro"
-                className="w-full h-10 px-3.5 bg-muted/40 border border-input rounded-xl text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-              />
-            </div>
+              )}
+            </aside>
           </form>
         )}
 
         {/* Persistent Guardrails: Pending Dues & Renewal Operations */}
-        <div className="pt-3 border-t border-border space-y-3">
+        <div className="pt-3 border-t border-divider space-y-3">
           {typeof membership.totalDue === "number" && membership.totalDue > 0 && (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="p-3.5 rounded-[11px] bg-warning-bg border border-warning-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-warning-foreground">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>Pending Balance: ₹{membership.totalDue.toLocaleString("en-IN")}</span>
                 </div>
@@ -591,7 +648,7 @@ function ManageMembershipBody({
               </div>
               <Link
                 href={`/app/${gymId}/follow-ups?search=${encodeURIComponent(membership.memberName)}`}
-                className="shrink-0 flex items-center gap-1 px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                className="shrink-0 min-h-[44px] md:min-h-0 md:h-9 flex items-center gap-1.5 px-3 bg-card hover:bg-hover border border-warning-border text-warning-foreground text-xs font-semibold rounded-[10px] transition-colors cursor-pointer"
               >
                 <span>Go to Follow-Ups &amp; Dues</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -599,11 +656,11 @@ function ManageMembershipBody({
             </div>
           )}
 
-          <div className="p-3.5 rounded-xl bg-muted/20 border border-border space-y-2.5">
+          <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-foreground">Renewal Operations</span>
+              <span className="text-xs font-semibold text-foreground">Renewal Operations</span>
               {membership.status === "active" && daysLeft > 7 && (
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
                   Locked ({daysLeft}d left)
                 </span>
               )}
@@ -618,7 +675,7 @@ function ManageMembershipBody({
                     left).
                   </span>
                 </div>
-                <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer pt-1">
+                <label className="min-h-[44px] md:min-h-0 flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer pt-1">
                   <input
                     type="checkbox"
                     checked={allowEarlyRenew}
@@ -645,7 +702,7 @@ function ManageMembershipBody({
                       onOpenAssignModal?.(membership.memberId);
                     }
                   }}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-primary hover:opacity-95 text-primary-foreground text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
+                  className="min-h-[44px] md:min-h-0 md:h-9 flex items-center gap-1.5 px-3.5 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold rounded-[10px] transition-colors cursor-pointer shrink-0"
                 >
                   <ArrowUpRight className="w-4 h-4" />
                   <span>Proceed to Renew Plan</span>

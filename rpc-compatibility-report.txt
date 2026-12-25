@@ -1,0 +1,487 @@
+﻿
+  lib\actions\attendance.ts:109:    // Fast path (1 DB round-trip): dedicated atomic quick_manual_checkin_v1 RPC
+  lib\actions\attendance.ts:110:    if (
+  lib\actions\attendance.ts:111:      typeof (supabase as { rpc?: unknown }).rpc === "function" &&
+  lib\actions\attendance.ts:112:      Date.now() >= serverManualCheckInRpcUnavailableUntil
+  lib\actions\attendance.ts:113:    ) {
+> lib\actions\attendance.ts:114:      const { data: rpcData, error: rpcError } = await supabase.rpc(
+  lib\actions\attendance.ts:115:        "quick_manual_checkin_v1",
+  lib\actions\attendance.ts:116:        {
+  lib\actions\attendance.ts:117:          p_gym_id: params.gymId,
+  lib\actions\attendance.ts:118:          p_branch_id: params.branchId,
+  lib\actions\attendance.ts:119:          p_member_id: params.memberId,
+  lib\actions\attendance.ts:120:          p_is_override: Boolean(params.isOverride),
+  lib\actions\attendance.ts:121:        }
+  lib\actions\attendance.ts:122:      );
+  lib\actions\attendance.ts:123:
+  lib\actions\attendance.ts:124:      if (rpcError) {
+  lib\actions\attendance.ts:125:        if (!isMissingRpcFunctionError(rpcError)) {
+  lib\actions\attendance.ts:126:          return { success: false, error: rpcError.message };
+  lib\actions\attendance.ts:127:        }
+  lib\actions\attendance.ts:128:        serverManualCheckInRpcUnavailableUntil = Date.now() + RPC_COOLDOWN_MS;
+  lib\actions\attendance.ts:129:      } else if (rpcData && typeof rpcData === "object") {
+  lib\actions\attendance.ts:130:        const payload = rpcData as QuickManualRpcPayload;
+  lib\actions\attendance.ts:367:
+  lib\actions\attendance.ts:368:    if (context.branchIds.length === 0) {
+  lib\actions\attendance.ts:369:      return { success: false, error: "Permission denied: No access to this branch" };
+  lib\actions\attendance.ts:370:    }
+  lib\actions\attendance.ts:371:
+> lib\actions\attendance.ts:372:    const { data: rpcResult, error: rpcError } = await supabase.rpc(
+  lib\actions\attendance.ts:373:      "undo_attendance_checkin_v1",
+  lib\actions\attendance.ts:374:      {
+  lib\actions\attendance.ts:375:        p_gym_id: params.gymId,
+  lib\actions\attendance.ts:376:        p_attendance_id: params.attendanceId,
+  lib\actions\attendance.ts:377:      }
+  lib\actions\attendance.ts:378:    );
+  lib\actions\attendance.ts:379:
+  lib\actions\attendance.ts:380:    if (rpcError) {
+  lib\actions\attendance.ts:381:      return { success: false, error: rpcError.message };
+  lib\actions\attendance.ts:382:    }
+  lib\actions\attendance.ts:383:
+  lib\actions\attendance.ts:384:    const result = (rpcResult || {}) as { success?: boolean; error?: string };
+  lib\actions\attendance.ts:385:    if (!result.success) {
+  lib\actions\attendance.ts:386:      return {
+  lib\actions\attendance.ts:387:        success: false,
+  lib\actions\attendance.ts:388:        error: result.error || "Attendance record not found or unauthorized",
+  lib\actions\attendance.ts:417:
+  lib\actions\attendance.ts:418:    if (userError || !user) {
+  lib\actions\attendance.ts:419:      return { success: false, error: "Authentication required to check in" };
+  lib\actions\attendance.ts:420:    }
+  lib\actions\attendance.ts:421:
+> lib\actions\attendance.ts:422:    const { data: rpcResult, error: rpcError } = await supabase.rpc(
+  lib\actions\attendance.ts:423:      "member_self_checkin_v1",
+  lib\actions\attendance.ts:424:      {
+  lib\actions\attendance.ts:425:        p_gym_id: params.gymId,
+  lib\actions\attendance.ts:426:        p_member_id: params.memberId ?? null,
+  lib\actions\attendance.ts:427:      }
+  lib\actions\attendance.ts:428:    );
+  lib\actions\attendance.ts:429:
+  lib\actions\attendance.ts:430:    if (rpcError) {
+  lib\actions\attendance.ts:431:      return { success: false, error: rpcError.message };
+  lib\actions\attendance.ts:432:    }
+  lib\actions\attendance.ts:433:
+  lib\actions\attendance.ts:434:    const result = (rpcResult || {}) as {
+  lib\actions\attendance.ts:435:      success?: boolean;
+  lib\actions\attendance.ts:436:      already_checked_in?: boolean;
+  lib\actions\attendance.ts:437:      check_in_id?: string;
+  lib\actions\attendance.ts:438:      check_in_time?: string;
+  lib\actions\auth.ts:99:  if (!user) {
+  lib\actions\auth.ts:100:    return { success: false, error: "Authentication required to initialize workspace" };
+  lib\actions\auth.ts:101:  }
+  lib\actions\auth.ts:102:
+  lib\actions\auth.ts:103:  // 3. Call Single-Step Provisioning RPC
+> lib\actions\auth.ts:104:  const { data: provisionData, error: provisionError } = await supabase.rpc(
+  lib\actions\auth.ts:105:    "create_owner_account",
+  lib\actions\auth.ts:106:    {
+  lib\actions\auth.ts:107:      p_name: fullName,
+  lib\actions\auth.ts:108:      p_phone: phone,
+  lib\actions\auth.ts:109:      p_gym_name: gymName,
+  lib\actions\auth.ts:110:    }
+  lib\actions\auth.ts:111:  );
+  lib\actions\auth.ts:112:
+  lib\actions\auth.ts:113:  if (provisionError) {
+  lib\actions\auth.ts:114:    if (provisionError.message.includes("Owner account already exists")) {
+  lib\actions\auth.ts:115:      const destination = await resolvePostLoginRedirect(supabase, {
+  lib\actions\auth.ts:116:        id: user.id,
+  lib\actions\auth.ts:117:        email: user.email,
+  lib\actions\auth.ts:118:        user_metadata: user.user_metadata,
+  lib\actions\auth.ts:119:      });
+  lib\actions\auth.ts:120:      redirect(destination.path);
+  lib\actions\expenses.ts:171:      return { success: false, error: "Cannot record expenses against an inactive branch." 
+};
+  lib\actions\expenses.ts:172:    }
+  lib\actions\expenses.ts:173:
+  lib\actions\expenses.ts:174:    const { data: rpcExp, error: rpcExpErr } =
+  lib\actions\expenses.ts:175:      typeof supabase.rpc === "function"
+> lib\actions\expenses.ts:176:        ? await supabase.rpc("create_expense_v1", {
+  lib\actions\expenses.ts:177:            p_gym_id: context.gymId,
+  lib\actions\expenses.ts:178:            p_branch_id: validated.branchId,
+  lib\actions\expenses.ts:179:            p_category: validated.category,
+  lib\actions\expenses.ts:180:            p_amount: roundedAmount,
+  lib\actions\expenses.ts:181:            p_expense_date: validated.expenseDate,
+  lib\actions\expenses.ts:182:            p_payment_method: validated.paymentMethod,
+  lib\actions\expenses.ts:183:            p_description: cleanDescription,
+  lib\actions\expenses.ts:184:            p_receipt_url: validated.receiptUrl || null,
+  lib\actions\expenses.ts:185:            p_idempotency_key: validated.idempotencyKey?.trim() || null,
+  lib\actions\expenses.ts:186:          })
+  lib\actions\expenses.ts:187:        : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\expenses.ts:188:
+  lib\actions\expenses.ts:189:    const expRpcMissing =
+  lib\actions\expenses.ts:190:      rpcExpErr?.code === "42883" ||
+  lib\actions\expenses.ts:191:      rpcExpErr?.code === "PGRST202" ||
+  lib\actions\expenses.ts:192:      rpcExpErr?.message?.toLowerCase().includes("could not find the function");
+  lib\actions\expenses.ts:297:      };
+  lib\actions\expenses.ts:298:    }
+  lib\actions\expenses.ts:299:
+  lib\actions\expenses.ts:300:    const { data: rpcUpd, error: rpcUpdErr } =
+  lib\actions\expenses.ts:301:      typeof supabase.rpc === "function"
+> lib\actions\expenses.ts:302:        ? await supabase.rpc("update_expense_v1", {
+  lib\actions\expenses.ts:303:            p_gym_id: context.gymId,
+  lib\actions\expenses.ts:304:            p_expense_id: validated.expenseId,
+  lib\actions\expenses.ts:305:            p_branch_id: existing.branch_id,
+  lib\actions\expenses.ts:306:            p_category: validated.category,
+  lib\actions\expenses.ts:307:            p_amount: roundedAmount,
+  lib\actions\expenses.ts:308:            p_expense_date: validated.expenseDate,
+  lib\actions\expenses.ts:309:            p_payment_method: validated.paymentMethod,
+  lib\actions\expenses.ts:310:            p_description: validated.description?.trim() || null,
+  lib\actions\expenses.ts:311:            p_receipt_url: validated.receiptUrl || null,
+  lib\actions\expenses.ts:312:          })
+  lib\actions\expenses.ts:313:        : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\expenses.ts:314:
+  lib\actions\expenses.ts:315:    const updRpcMissing =
+  lib\actions\expenses.ts:316:      rpcUpdErr?.code === "42883" ||
+  lib\actions\expenses.ts:317:      rpcUpdErr?.code === "PGRST202" ||
+  lib\actions\expenses.ts:318:      rpcUpdErr?.message?.toLowerCase().includes("could not find the function");
+  lib\actions\expenses.ts:414:      };
+  lib\actions\expenses.ts:415:    }
+  lib\actions\expenses.ts:416:
+  lib\actions\expenses.ts:417:    const { data: rpcVoid, error: rpcVoidErr } =
+  lib\actions\expenses.ts:418:      typeof supabase.rpc === "function"
+> lib\actions\expenses.ts:419:        ? await supabase.rpc("void_expense_v1", {
+  lib\actions\expenses.ts:420:            p_gym_id: context.gymId,
+  lib\actions\expenses.ts:421:            p_expense_id: validated.expenseId,
+  lib\actions\expenses.ts:422:            p_reason: "Voided by administrator",
+  lib\actions\expenses.ts:423:          })
+  lib\actions\expenses.ts:424:        : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\expenses.ts:425:
+  lib\actions\expenses.ts:426:    const voidRpcMissing =
+  lib\actions\expenses.ts:427:      rpcVoidErr?.code === "42883" ||
+  lib\actions\expenses.ts:428:      rpcVoidErr?.code === "PGRST202" ||
+  lib\actions\expenses.ts:429:      rpcVoidErr?.message?.toLowerCase().includes("could not find the function");
+  lib\actions\expenses.ts:430:
+  lib\actions\expenses.ts:431:    if (!rpcVoidErr && rpcVoid) {
+  lib\actions\expenses.ts:432:      revalidatePath(`/app/${context.gymId}/expenses`);
+  lib\actions\expenses.ts:433:      revalidatePath(`/app/${context.gymId}/expenses/all`);
+  lib\actions\expenses.ts:434:      revalidatePath(`/app/${context.gymId}/reports`);
+  lib\actions\expenses.ts:435:      revalidatePath(`/app/${context.gymId}`);
+  lib\actions\follow-ups.ts:183:        };
+  lib\actions\follow-ups.ts:184:      }
+  lib\actions\follow-ups.ts:185:    }
+  lib\actions\follow-ups.ts:186:
+  lib\actions\follow-ups.ts:187:    // Execute atomic DB persistence RPC (enforces auth.uid(), role, active branch, and 
+idempotency hash)
+> lib\actions\follow-ups.ts:188:    const { data: rpcResult, error: rpcErr } = await supabase.rpc(
+  lib\actions\follow-ups.ts:189:      "record_follow_up_activity_v1",
+  lib\actions\follow-ups.ts:190:      {
+  lib\actions\follow-ups.ts:191:        p_gym_id: context.gymId,
+  lib\actions\follow-ups.ts:192:        p_branch_id: validated.branchId,
+  lib\actions\follow-ups.ts:193:        p_member_id: validated.memberId,
+  lib\actions\follow-ups.ts:194:        p_event_type: validated.eventType,
+  lib\actions\follow-ups.ts:195:        p_channel: validated.channel,
+  lib\actions\follow-ups.ts:196:        p_outcome: safeOutcome,
+  lib\actions\follow-ups.ts:197:        p_membership_id: validated.membershipId || null,
+  lib\actions\follow-ups.ts:198:        p_note: validated.note?.trim() || null,
+  lib\actions\follow-ups.ts:199:        p_next_follow_up_date: nextDate,
+  lib\actions\follow-ups.ts:200:        p_promise_date: promiseDate,
+  lib\actions\follow-ups.ts:201:        p_promise_amount: promiseAmount,
+  lib\actions\follow-ups.ts:202:        p_idempotency_key: validated.idempotencyKey || null,
+  lib\actions\follow-ups.ts:203:      }
+  lib\actions\follow-ups.ts:204:    );
+  lib\actions\follow-ups.ts:520:        log.channel === "Promise"
+  lib\actions\follow-ups.ts:521:          ? `[Migrated promise note (${log.date})]`
+  lib\actions\follow-ups.ts:522:          : `[Migrated browser log (${log.date})]`;
+  lib\actions\follow-ups.ts:523:      const cleanNote = log.note ? `${migratedNotePrefix} ${log.note}` : 
+migratedNotePrefix;
+  lib\actions\follow-ups.ts:524:
+> lib\actions\follow-ups.ts:525:      const { error: rpcErr } = await supabase.rpc("record_follow_up_activity_v1", {
+  lib\actions\follow-ups.ts:526:        p_gym_id: context.gymId,
+  lib\actions\follow-ups.ts:527:        p_branch_id: branchId,
+  lib\actions\follow-ups.ts:528:        p_member_id: log.memberId,
+  lib\actions\follow-ups.ts:529:        p_event_type: "outcome_logged",
+  lib\actions\follow-ups.ts:530:        p_channel: normalizedChannel,
+  lib\actions\follow-ups.ts:531:        p_outcome: log.outcome.slice(0, 160),
+  lib\actions\follow-ups.ts:532:        p_membership_id: null,
+  lib\actions\follow-ups.ts:533:        p_note: cleanNote.slice(0, 500),
+  lib\actions\follow-ups.ts:534:        p_next_follow_up_date: null,
+  lib\actions\follow-ups.ts:535:        p_promise_date: null,
+  lib\actions\follow-ups.ts:536:        p_promise_amount: null,
+  lib\actions\follow-ups.ts:537:        p_idempotency_key: `local-mig:${log.memberId}:${log.clientId.slice(0, 96)}`,
+  lib\actions\follow-ups.ts:538:      });
+  lib\actions\follow-ups.ts:539:
+  lib\actions\follow-ups.ts:540:      if (rpcErr) {
+  lib\actions\follow-ups.ts:541:        if (isMissingFollowUpTableError(rpcErr)) {
+  lib\actions\follow-ups.ts:570:        : "desk";
+  lib\actions\follow-ups.ts:571:      const outcomeText = st.statusText.includes("·")
+  lib\actions\follow-ups.ts:572:        ? st.statusText.split("·").slice(1).join("·").trim() || st.statusText
+  lib\actions\follow-ups.ts:573:        : st.statusText;
+  lib\actions\follow-ups.ts:574:
+> lib\actions\follow-ups.ts:575:      const { error: statusRpcErr } = await supabase.rpc("record_follow_up_activity_v1", 
+{
+  lib\actions\follow-ups.ts:576:        p_gym_id: context.gymId,
+  lib\actions\follow-ups.ts:577:        p_branch_id: branchId,
+  lib\actions\follow-ups.ts:578:        p_member_id: st.memberId,
+  lib\actions\follow-ups.ts:579:        p_event_type: "outcome_logged",
+  lib\actions\follow-ups.ts:580:        p_channel: channel,
+  lib\actions\follow-ups.ts:581:        p_outcome: outcomeText.slice(0, 160),
+  lib\actions\follow-ups.ts:582:        p_membership_id: null,
+  lib\actions\follow-ups.ts:583:        p_note: `[Migrated browser status] ${st.statusText}`.slice(0, 500),
+  lib\actions\follow-ups.ts:584:        p_next_follow_up_date: null,
+  lib\actions\follow-ups.ts:585:        p_promise_date: null,
+  lib\actions\follow-ups.ts:586:        p_promise_amount: null,
+  lib\actions\follow-ups.ts:587:        p_idempotency_key: `local-mig-status:${st.memberId}`,
+  lib\actions\follow-ups.ts:588:      });
+  lib\actions\follow-ups.ts:589:
+  lib\actions\follow-ups.ts:590:      if (statusRpcErr) {
+  lib\actions\follow-ups.ts:591:        if (isMissingFollowUpTableError(statusRpcErr)) {
+  lib\actions\invitations.ts:537:
+  lib\actions\invitations.ts:538:export async function verifyInvitationTokenAction(rawToken: string) {
+  lib\actions\invitations.ts:539:  const tokenHash = hashToken(rawToken);
+  lib\actions\invitations.ts:540:  const supabase = await createClient();
+  lib\actions\invitations.ts:541:
+> lib\actions\invitations.ts:542:  const { data, error } = await supabase.rpc("verify_invitation_token", {
+  lib\actions\invitations.ts:543:    p_token_hash: tokenHash,
+  lib\actions\invitations.ts:544:  });
+  lib\actions\invitations.ts:545:
+  lib\actions\invitations.ts:546:  if (error || !data) {
+  lib\actions\invitations.ts:547:    return { valid: false, error: error?.message || "Verification failed" };
+  lib\actions\invitations.ts:548:  }
+  lib\actions\invitations.ts:549:
+  lib\actions\invitations.ts:550:  return data;
+  lib\actions\invitations.ts:551:}
+  lib\actions\invitations.ts:552:
+  lib\actions\invitations.ts:553:export async function acceptStaffInvitationAction(rawToken: string) {
+  lib\actions\invitations.ts:554:  const tokenHash = hashToken(rawToken);
+  lib\actions\invitations.ts:555:  const supabase = await createClient();
+  lib\actions\invitations.ts:556:
+  lib\actions\invitations.ts:557:  const {
+  lib\actions\invitations.ts:558:    data: { user },
+  lib\actions\invitations.ts:591:    full_name: fullName,
+  lib\actions\invitations.ts:592:    phone: resolvedPhone,
+  lib\actions\invitations.ts:593:    updated_at: new Date().toISOString(),
+  lib\actions\invitations.ts:594:  });
+  lib\actions\invitations.ts:595:
+> lib\actions\invitations.ts:596:  const { data, error } = await supabase.rpc("accept_invitation", {
+  lib\actions\invitations.ts:597:    p_token_hash: tokenHash,
+  lib\actions\invitations.ts:598:  });
+  lib\actions\invitations.ts:599:
+  lib\actions\invitations.ts:600:  if (error) {
+  lib\actions\invitations.ts:601:    return { success: false, error: error.message };
+  lib\actions\invitations.ts:602:  }
+  lib\actions\invitations.ts:603:
+  lib\actions\invitations.ts:604:  const acceptedGymId = (data as { gym_id?: string } | null)?.gym_id;
+  lib\actions\invitations.ts:605:  if (acceptedGymId) {
+  lib\actions\invitations.ts:606:    revalidatePath(`/app/${acceptedGymId}/staff`);
+  lib\actions\invitations.ts:607:    revalidatePath(`/app/${acceptedGymId}/branches`);
+  lib\actions\invitations.ts:608:  }
+  lib\actions\invitations.ts:609:
+  lib\actions\invitations.ts:610:  return { success: true, data };
+  lib\actions\invitations.ts:611:}
+  lib\actions\invitations.ts:612:
+  lib\actions\invitations.ts:636:    full_name: fullName,
+  lib\actions\invitations.ts:637:    phone: user.user_metadata?.phone || null,
+  lib\actions\invitations.ts:638:    updated_at: new Date().toISOString(),
+  lib\actions\invitations.ts:639:  });
+  lib\actions\invitations.ts:640:
+> lib\actions\invitations.ts:641:  const { data, error } = await supabase.rpc("accept_invitation", {
+  lib\actions\invitations.ts:642:    p_token_hash: tokenHash,
+  lib\actions\invitations.ts:643:  });
+  lib\actions\invitations.ts:644:
+  lib\actions\invitations.ts:645:  if (error) {
+  lib\actions\invitations.ts:646:    return { success: false, error: error.message };
+  lib\actions\invitations.ts:647:  }
+  lib\actions\invitations.ts:648:
+  lib\actions\invitations.ts:649:  return { success: true, data };
+  lib\actions\invitations.ts:650:}
+  lib\actions\members.ts:153:      return { success: false, error: "Permission denied: Missing 'payments:record' 
+capability" };
+  lib\actions\members.ts:154:    }
+  lib\actions\members.ts:155:    const { rawToken, tokenHash } = generateInvitationToken();
+  lib\actions\members.ts:156:
+  lib\actions\members.ts:157:    // Atomic transactional enrollment RPC sharing pg_advisory_xact_lock with 
+quick_import_members_v1
+> lib\actions\members.ts:158:    const { data: rpcRaw, error: rpcErr } = await supabase.rpc("quick_enroll_member_v1", {
+  lib\actions\members.ts:159:      p_gym_id: context.gymId,
+  lib\actions\members.ts:160:      p_branch_id: validated.branchId,
+  lib\actions\members.ts:161:      p_full_name: validated.fullName,
+  lib\actions\members.ts:162:      p_phone: normalizedPhone,
+  lib\actions\members.ts:163:      p_email: validated.email || null,
+  lib\actions\members.ts:164:      p_notes: validated.notes || null,
+  lib\actions\members.ts:165:      p_joining_date: resolvedJoiningDate,
+  lib\actions\members.ts:166:      p_plan_id: validated.planId || null,
+  lib\actions\members.ts:167:      p_start_date: validated.startDate || null,
+  lib\actions\members.ts:168:      p_discount: discount,
+  lib\actions\members.ts:169:      p_amount_paid: amountPaid,
+  lib\actions\members.ts:170:      p_payment_method: validated.paymentMethod,
+  lib\actions\members.ts:171:      p_token_hash: tokenHash,
+  lib\actions\members.ts:172:      p_allow_duplicate_phone: Boolean(validated.allowSharedPhone),
+  lib\actions\members.ts:173:      p_payment_idempotency_key: validated.paymentIdempotencyKey?.trim() || null,
+  lib\actions\members.ts:174:    });
+  lib\actions\members.ts:1549:        failedRows: [],
+  lib\actions\members.ts:1550:        error: "Serialized import payload exceeds the 950 KB safety limit. Split the file 
+into smaller batches.",
+  lib\actions\members.ts:1551:      };
+  lib\actions\members.ts:1552:    }
+  lib\actions\members.ts:1553:
+> lib\actions\members.ts:1554:    const { data: rpcData, error: rpcError } = await supabase.rpc(
+  lib\actions\members.ts:1555:      "quick_import_members_v1",
+  lib\actions\members.ts:1556:      {
+  lib\actions\members.ts:1557:        p_gym_id: context.gymId,
+  lib\actions\members.ts:1558:        p_branch_id: branchId,
+  lib\actions\members.ts:1559:        p_rows: rpcRows,
+  lib\actions\members.ts:1560:      }
+  lib\actions\members.ts:1561:    );
+  lib\actions\members.ts:1562:
+  lib\actions\members.ts:1563:    if (rpcError) {
+  lib\actions\members.ts:1564:      return {
+  lib\actions\members.ts:1565:        success: false,
+  lib\actions\members.ts:1566:        importedCount: 0,
+  lib\actions\members.ts:1567:        alreadyImportedCount: 0,
+  lib\actions\members.ts:1568:        skippedCount: 0,
+  lib\actions\members.ts:1569:        failedCount: rowsToImport.length,
+  lib\actions\members.ts:1570:        durationMs: Date.now() - startedAt,
+  lib\actions\memberships.ts:165:      }
+  lib\actions\memberships.ts:166:    }
+  lib\actions\memberships.ts:167:
+  lib\actions\memberships.ts:168:    const { data: rpcAssign, error: rpcAssignErr } =
+  lib\actions\memberships.ts:169:      typeof supabase.rpc === "function"
+> lib\actions\memberships.ts:170:        ? await supabase.rpc("assign_membership_v1", {
+  lib\actions\memberships.ts:171:            p_gym_id: context.gymId,
+  lib\actions\memberships.ts:172:            p_branch_id: validated.branchId,
+  lib\actions\memberships.ts:173:            p_member_id: validated.memberId,
+  lib\actions\memberships.ts:174:            p_plan_id: plan.id,
+  lib\actions\memberships.ts:175:            p_start_date: startDateStr,
+  lib\actions\memberships.ts:176:            p_amount_paid: validated.amountPaid,
+  lib\actions\memberships.ts:177:            p_payment_method: validated.paymentMethod,
+  lib\actions\memberships.ts:178:            p_payment_date: actualPaymentDate,
+  lib\actions\memberships.ts:179:            p_notes: validated.notes || null,
+  lib\actions\memberships.ts:180:            p_idempotency_key: normalizedIdemKey,
+  lib\actions\memberships.ts:181:          })
+  lib\actions\memberships.ts:182:        : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\memberships.ts:183:
+  lib\actions\memberships.ts:184:    const assignRpcMissing =
+  lib\actions\memberships.ts:185:      rpcAssignErr?.code === "42883" ||
+  lib\actions\memberships.ts:186:      rpcAssignErr?.code === "PGRST202" ||
+  lib\actions\memberships.ts:642:        };
+  lib\actions\memberships.ts:643:      }
+  lib\actions\memberships.ts:644:
+  lib\actions\memberships.ts:645:      const { data: rpcLifecycle, error: rpcLifecycleErr } =
+  lib\actions\memberships.ts:646:        typeof supabase.rpc === "function"
+> lib\actions\memberships.ts:647:          ? await supabase.rpc("manage_membership_v1", {
+  lib\actions\memberships.ts:648:              p_gym_id: context.gymId,
+  lib\actions\memberships.ts:649:              p_membership_id: validated.membershipId,
+  lib\actions\memberships.ts:650:              p_action: "cancel",
+  lib\actions\memberships.ts:651:            })
+  lib\actions\memberships.ts:652:          : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\memberships.ts:653:
+  lib\actions\memberships.ts:654:      const lifecycleMissing =
+  lib\actions\memberships.ts:655:        rpcLifecycleErr?.code === "42883" ||
+  lib\actions\memberships.ts:656:        rpcLifecycleErr?.code === "PGRST202" ||
+  lib\actions\memberships.ts:657:        rpcLifecycleErr?.message?.toLowerCase().includes("could not find the function");
+  lib\actions\memberships.ts:658:
+  lib\actions\memberships.ts:659:      if (!rpcLifecycleErr && rpcLifecycle) {
+  lib\actions\memberships.ts:660:        revalidatePath(`/app/${context.gymId}/members/${validated.memberId}`);
+  lib\actions\memberships.ts:661:        revalidatePath(`/app/${context.gymId}/members`);
+  lib\actions\memberships.ts:662:        revalidatePath(`/app/${context.gymId}/memberships`);
+  lib\actions\memberships.ts:663:        revalidatePath(`/app/${context.gymId}/dashboard`);
+  lib\actions\memberships.ts:724:        ? `${membership.notes}\n• ${noteAppend}`
+  lib\actions\memberships.ts:725:        : noteAppend;
+  lib\actions\memberships.ts:726:
+  lib\actions\memberships.ts:727:      const { data: rpcUpdMs, error: rpcUpdMsErr } =
+  lib\actions\memberships.ts:728:        typeof supabase.rpc === "function"
+> lib\actions\memberships.ts:729:          ? await supabase.rpc("update_membership_v1", {
+  lib\actions\memberships.ts:730:              p_gym_id: context.gymId,
+  lib\actions\memberships.ts:731:              p_membership_id: validated.membershipId,
+  lib\actions\memberships.ts:732:              p_operation: "adjust_dates",
+  lib\actions\memberships.ts:733:              p_start_date: newStartDate,
+  lib\actions\memberships.ts:734:              p_end_date: newEndDate,
+  lib\actions\memberships.ts:735:              p_new_plan_id: null,
+  lib\actions\memberships.ts:736:              p_notes: updatedNotes,
+  lib\actions\memberships.ts:737:            })
+  lib\actions\memberships.ts:738:          : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\memberships.ts:739:
+  lib\actions\memberships.ts:740:      const updMsMissing =
+  lib\actions\memberships.ts:741:        rpcUpdMsErr?.code === "42883" ||
+  lib\actions\memberships.ts:742:        rpcUpdMsErr?.code === "PGRST202" ||
+  lib\actions\memberships.ts:743:        rpcUpdMsErr?.message?.toLowerCase().includes("could not find the function");
+  lib\actions\memberships.ts:744:
+  lib\actions\memberships.ts:745:      if (!rpcUpdMsErr && rpcUpdMs) {
+  lib\actions\memberships.ts:855:        ? `${membership.notes}\n• ${noteAppend}`
+  lib\actions\memberships.ts:856:        : noteAppend;
+  lib\actions\memberships.ts:857:
+  lib\actions\memberships.ts:858:      const { data: rpcPlanMs, error: rpcPlanMsErr } =
+  lib\actions\memberships.ts:859:        typeof supabase.rpc === "function"
+> lib\actions\memberships.ts:860:          ? await supabase.rpc("update_membership_v1", {
+  lib\actions\memberships.ts:861:              p_gym_id: context.gymId,
+  lib\actions\memberships.ts:862:              p_membership_id: validated.membershipId,
+  lib\actions\memberships.ts:863:              p_operation: "change_plan",
+  lib\actions\memberships.ts:864:              p_start_date: null,
+  lib\actions\memberships.ts:865:              p_end_date: null,
+  lib\actions\memberships.ts:866:              p_new_plan_id: newPlan.id,
+  lib\actions\memberships.ts:867:              p_notes: updatedNotes,
+  lib\actions\memberships.ts:868:            })
+  lib\actions\memberships.ts:869:          : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\memberships.ts:870:
+  lib\actions\memberships.ts:871:      const planMsMissing =
+  lib\actions\memberships.ts:872:        rpcPlanMsErr?.code === "42883" ||
+  lib\actions\memberships.ts:873:        rpcPlanMsErr?.code === "PGRST202" ||
+  lib\actions\memberships.ts:874:        rpcPlanMsErr?.message?.toLowerCase().includes("could not find the function");
+  lib\actions\memberships.ts:875:
+  lib\actions\memberships.ts:876:      if (!rpcPlanMsErr && rpcPlanMs) {
+  lib\actions\onboarding.ts:45:
+  lib\actions\onboarding.ts:46:  let gymId: string | null = null;
+  lib\actions\onboarding.ts:47:
+  lib\actions\onboarding.ts:48:  // Provision workspace atomically via authorized SECURITY DEFINER onboarding RPC
+  lib\actions\onboarding.ts:49:  try {
+> lib\actions\onboarding.ts:50:    const { data: rpcData, error: rpcError } = await supabase.rpc(
+  lib\actions\onboarding.ts:51:      "create_owner_account_v2",
+  lib\actions\onboarding.ts:52:      {
+  lib\actions\onboarding.ts:53:        p_full_name: fullName,
+  lib\actions\onboarding.ts:54:        p_gym_name: gymName,
+  lib\actions\onboarding.ts:55:        p_phone: phone,
+  lib\actions\onboarding.ts:56:      }
+  lib\actions\onboarding.ts:57:    );
+  lib\actions\onboarding.ts:58:
+  lib\actions\onboarding.ts:59:    if (rpcError || !rpcData) {
+  lib\actions\onboarding.ts:60:      const msg = rpcError?.message || "Unable to set up gym workspace";
+  lib\actions\onboarding.ts:61:      return { success: false, error: msg };
+  lib\actions\onboarding.ts:62:    }
+  lib\actions\onboarding.ts:63:
+  lib\actions\onboarding.ts:64:    const data = rpcData as { gym_id?: string; branch_id?: string };
+  lib\actions\onboarding.ts:65:    gymId = data.gym_id || null;
+  lib\actions\onboarding.ts:66:
+  lib\actions\payments.ts:193:      paymentDate: validated.paymentDate,
+  lib\actions\payments.ts:194:    };
+  lib\actions\payments.ts:195:
+  lib\actions\payments.ts:196:    const { data: rpcRes, error: rpcErr } =
+  lib\actions\payments.ts:197:      typeof supabase.rpc === "function"
+> lib\actions\payments.ts:198:        ? await supabase.rpc("record_payment_v1", {
+  lib\actions\payments.ts:199:            p_gym_id: context.gymId,
+  lib\actions\payments.ts:200:            p_branch_id: validated.branchId,
+  lib\actions\payments.ts:201:            p_member_id: validated.memberId,
+  lib\actions\payments.ts:202:            p_membership_id: validated.membershipId || null,
+  lib\actions\payments.ts:203:            p_amount: validated.amount,
+  lib\actions\payments.ts:204:            p_payment_method: validated.paymentMethod,
+  lib\actions\payments.ts:205:            p_payment_status: validated.paymentStatus,
+  lib\actions\payments.ts:206:            p_payment_date: validated.paymentDate,
+  lib\actions\payments.ts:207:            p_notes: validated.notes || null,
+  lib\actions\payments.ts:208:            p_idempotency_key: normalizedIdempotencyKey,
+  lib\actions\payments.ts:209:          })
+  lib\actions\payments.ts:210:        : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\payments.ts:211:
+  lib\actions\payments.ts:212:    const rpcMissing =
+  lib\actions\payments.ts:213:      rpcErr?.code === "42883" ||
+  lib\actions\payments.ts:214:      rpcErr?.code === "PGRST202" ||
+  lib\actions\payments.ts:629:
+  lib\actions\payments.ts:630:    const supabase = await createClient();
+  lib\actions\payments.ts:631:
+  lib\actions\payments.ts:632:    const { data: rpcVerify, error: rpcVerifyErr } =
+  lib\actions\payments.ts:633:      typeof supabase.rpc === "function"
+> lib\actions\payments.ts:634:        ? await supabase.rpc("verify_or_reject_payment_v1", {
+  lib\actions\payments.ts:635:            p_gym_id: context.gymId,
+  lib\actions\payments.ts:636:            p_payment_id: validated.paymentId,
+  lib\actions\payments.ts:637:            p_action: validated.action,
+  lib\actions\payments.ts:638:            p_rejection_reason: validated.rejectionReason || null,
+  lib\actions\payments.ts:639:          })
+  lib\actions\payments.ts:640:        : { data: null, error: { code: "PGRST202", message: "rpc unavailable" } };
+  lib\actions\payments.ts:641:
+  lib\actions\payments.ts:642:    const verifyRpcMissing =
+  lib\actions\payments.ts:643:      rpcVerifyErr?.code === "42883" ||
+  lib\actions\payments.ts:644:      rpcVerifyErr?.code === "PGRST202" ||
+  lib\actions\payments.ts:645:      rpcVerifyErr?.message?.toLowerCase().includes("could not find the function");
+  lib\actions\payments.ts:646:
+  lib\actions\payments.ts:647:    if (!rpcVerifyErr && rpcVerify) {
+  lib\actions\payments.ts:648:      const verifyObj = rpcVerify as {
+  lib\actions\payments.ts:649:        success?: boolean;
+  lib\actions\payments.ts:650:        already_paid?: boolean;
+
+

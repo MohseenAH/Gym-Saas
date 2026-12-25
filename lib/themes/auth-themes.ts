@@ -50,13 +50,51 @@ export function resolvePublicTheme(
 
 export const resolveAuthTheme = resolvePublicTheme;
 
+let switchRafOuter = 0;
+let switchRafInner = 0;
+
+function disableTransitionsForPaint(fn: () => void) {
+  if (typeof document === "undefined" || typeof window === "undefined") {
+    fn();
+    return;
+  }
+  const root = document.documentElement;
+  if (switchRafOuter) {
+    cancelAnimationFrame(switchRafOuter);
+    switchRafOuter = 0;
+  }
+  if (switchRafInner) {
+    cancelAnimationFrame(switchRafInner);
+    switchRafInner = 0;
+  }
+  root.classList.add("ga-theme-switching");
+  fn();
+  switchRafOuter = requestAnimationFrame(() => {
+    switchRafOuter = 0;
+    switchRafInner = requestAnimationFrame(() => {
+      switchRafInner = 0;
+      root.classList.remove("ga-theme-switching");
+    });
+  });
+}
+
 export function applyPublicThemeToDocument(themeId: PublicThemeId) {
   if (typeof document === "undefined") return;
+  const root = document.documentElement;
   const dark = themeId === PUBLIC_DARK_THEME_ID;
-  document.documentElement.setAttribute("data-theme", themeId);
-  document.documentElement.dataset.theme = themeId;
-  document.documentElement.classList.toggle("dark", dark);
-  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  const nextScheme = dark ? "dark" : "light";
+  if (root.getAttribute("data-theme") !== themeId) {
+    root.setAttribute("data-theme", themeId);
+  }
+  if (root.dataset.theme !== themeId) {
+    root.dataset.theme = themeId;
+  }
+  if (root.classList.contains("dark") !== dark) {
+    root.classList.toggle("dark", dark);
+  }
+  if (root.style.colorScheme !== nextScheme) {
+    root.style.colorScheme = nextScheme;
+  }
 }
 
 export function getStoredPublicTheme(): PublicThemeId {
@@ -83,7 +121,9 @@ export function setPublicTheme(theme: PublicThemeId | string) {
   try {
     const valid = resolvePublicTheme(theme);
     localStorage.setItem(PUBLIC_THEME_STORAGE_KEY, valid);
-    applyPublicThemeToDocument(valid);
+    disableTransitionsForPaint(() => {
+      applyPublicThemeToDocument(valid);
+    });
     window.dispatchEvent(
       new CustomEvent("gymapra-public-theme-change", { detail: valid })
     );
@@ -95,15 +135,16 @@ export function setPublicTheme(theme: PublicThemeId | string) {
 function subscribePublicTheme(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
   const handleChange = (e: Event) => {
-    if (
-      e instanceof StorageEvent &&
-      e.key !== null &&
-      e.key !== PUBLIC_THEME_STORAGE_KEY
-    ) {
-      return;
+    if (e instanceof StorageEvent) {
+      if (e.key !== null && e.key !== PUBLIC_THEME_STORAGE_KEY) {
+        return;
+      }
+      // Only sync DOM here for cross-tab storage events; same-tab toggles already applied it once
+      const next = getStoredPublicTheme();
+      disableTransitionsForPaint(() => {
+        applyPublicThemeToDocument(next);
+      });
     }
-    const next = getStoredPublicTheme();
-    applyPublicThemeToDocument(next);
     onStoreChange();
   };
   window.addEventListener("gymapra-public-theme-change", handleChange);

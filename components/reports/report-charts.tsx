@@ -30,6 +30,9 @@ function formatShortAxisValue(value: number, isCurrency: boolean): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? "−" : "";
   const prefix = isCurrency ? "₹" : "";
+  if (abs >= 10000000) {
+    return `${sign}${prefix}${(abs / 10000000).toFixed(abs % 10000000 ? 1 : 0)}Cr`;
+  }
   if (abs >= 100000) {
     return `${sign}${prefix}${(abs / 100000).toFixed(abs % 100000 ? 1 : 0)}L`;
   }
@@ -41,16 +44,16 @@ function formatShortAxisValue(value: number, isCurrency: boolean): string {
 
 export function ReportEmptyState({ message }: { message: string }) {
   return (
-    <div className="min-h-[140px] rounded-lg border border-dashed border-border bg-card-elevated px-4 py-6 flex flex-col items-center justify-center text-center gap-1.5 text-muted-foreground">
+    <div className="min-h-[144px] rounded-[12px] border border-dashed border-border bg-card-elevated/70 px-4 py-6 flex flex-col items-center justify-center text-center gap-1.5 text-muted-foreground">
       <Info className="w-5 h-5 opacity-70" aria-hidden="true" />
-      <p className="text-xs sm:text-sm font-medium">{message}</p>
+      <p className="text-[13px] font-medium leading-snug">{message}</p>
     </div>
   );
 }
 
 /**
- * Multi-series SVG bar or line chart using GymApra CSS chart tokens.
- * Supports keyboard focus, hover, and touch selection with live tooltip bar.
+ * Multi-series SVG bar or line chart using GymApra 4-theme CSS chart tokens.
+ * Supports keyboard focus, hover, and touch selection with live readout bar.
  */
 export function ReportXyChart({
   data,
@@ -109,8 +112,8 @@ export function ReportXyChart({
   const activePoint = safeIdx !== null ? data[safeIdx] : null;
 
   const width = 560;
-  const height = 200;
-  const padLeft = isCurrency ? 50 : 38;
+  const height = 204;
+  const padLeft = isCurrency ? 52 : 38;
   const padRight = 12;
   const padTop = 14;
   const padBottom = 26;
@@ -125,7 +128,21 @@ export function ReportXyChart({
   const labelEvery = Math.max(1, Math.ceil(data.length / 8));
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5 min-w-0">
+      {/* Legend */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-[var(--chart-legend-text)]">
+        {series.map((s) => (
+          <span key={s.key} className="inline-flex items-center gap-1.5 font-medium">
+            <span
+              className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+              style={{ backgroundColor: s.color }}
+              aria-hidden="true"
+            />
+            <span>{s.label}</span>
+          </span>
+        ))}
+      </div>
+
       <div className="w-full overflow-hidden">
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -169,7 +186,7 @@ export function ReportXyChart({
               x2={width - padRight}
               y2={zeroY}
               stroke="var(--chart-axis)"
-              strokeOpacity={0.6}
+              strokeOpacity={0.65}
               strokeWidth={1}
             />
           )}
@@ -181,7 +198,7 @@ export function ReportXyChart({
                 key={s.key}
                 fill="none"
                 stroke={s.color}
-                strokeWidth={2.5}
+                strokeWidth={2.4}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 points={data
@@ -226,9 +243,10 @@ export function ReportXyChart({
                   y={padTop}
                   width={Math.max(2, slotW - 2)}
                   height={plotH}
-                  fill="transparent"
-                  stroke={isSelected ? "var(--ring)" : "none"}
-                  strokeDasharray="3 3"
+                  rx={5}
+                  fill={isSelected ? "var(--muted)" : "transparent"}
+                  fillOpacity={isSelected ? 0.55 : 0}
+                  stroke={isSelected ? "var(--border-strong)" : "none"}
                   strokeWidth={1}
                 />
 
@@ -241,15 +259,15 @@ export function ReportXyChart({
                         key={s.key}
                         cx={centerX}
                         cy={y}
-                        r={data.length > 14 ? 3 : 4}
+                        r={isSelected ? 5 : data.length > 14 ? 3 : 4}
                         fill={s.color}
                         stroke="var(--card)"
-                        strokeWidth={1.5}
+                        strokeWidth={1.6}
                       />
                     );
                   }
 
-                  const barW = Math.min(24, (slotW * 0.68) / series.length);
+                  const barW = Math.min(26, (slotW * 0.68) / series.length);
                   const gap = Math.min(4, slotW * 0.08);
                   const groupW = series.length * (barW + gap) - gap;
                   const x = centerX - groupW / 2 + sIdx * (barW + gap);
@@ -260,9 +278,9 @@ export function ReportXyChart({
                       y={Math.min(zeroY, y)}
                       width={Math.max(2, barW)}
                       height={Math.max(1, Math.abs(zeroY - y))}
-                      rx={2}
+                      rx={3.5}
                       fill={s.color}
-                      opacity={isSelected ? 1 : 0.88}
+                      opacity={isSelected ? 1 : 0.86}
                       className="transition-opacity duration-150 motion-reduce:transition-none"
                     />
                   );
@@ -273,8 +291,9 @@ export function ReportXyChart({
                     x={centerX}
                     y={height - 6}
                     textAnchor="middle"
-                    fill="var(--chart-axis)"
-                    fontSize="10"
+                    fill={isSelected ? "var(--primary)" : "var(--chart-axis)"}
+                    fontSize="10.5"
+                    fontWeight={isSelected ? "600" : "400"}
                   >
                     {row.label}
                   </text>
@@ -285,28 +304,14 @@ export function ReportXyChart({
         </svg>
       </div>
 
-      {/* Legend */}
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-[var(--chart-legend-text)]">
-        {series.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1.5">
-            <span
-              className="w-2.5 h-2.5 rounded-xs shrink-0"
-              style={{ backgroundColor: s.color }}
-              aria-hidden="true"
-            />
-            <span>{s.label}</span>
-          </span>
-        ))}
-      </div>
-
-      {/* Live Inspection Tooltip Banner */}
+      {/* Live Inspection Readout Bar */}
       <div
         aria-live="polite"
-        className="min-h-[30px] rounded-md border px-2.5 py-1.5 text-xs leading-relaxed"
+        className="min-h-[34px] rounded-[9px] border px-3 py-2 text-[12px] font-medium leading-snug tabular-nums"
         style={{
-          backgroundColor: "var(--chart-tooltip-bg)",
-          borderColor: "var(--chart-tooltip-border)",
-          color: "var(--chart-tooltip-text)",
+          backgroundColor: "var(--card-elevated)",
+          borderColor: "var(--border)",
+          color: "var(--foreground)",
         }}
       >
         {activePoint ? (
@@ -320,8 +325,8 @@ export function ReportXyChart({
               .join(" · ")}
           </span>
         ) : (
-          <span className="text-muted-foreground">
-            Select or hover a data point to inspect exact values.
+          <span className="text-muted-foreground font-normal">
+            Select or hover a data point for exact values.
           </span>
         )}
       </div>
@@ -334,6 +339,8 @@ export interface DonutSliceItem {
   label: string;
   value: number;
   sublabel?: string;
+  href?: string;
+  color?: string;
   icon?: ReactNode;
 }
 
@@ -350,6 +357,8 @@ export function ReportDonutChart({
   centerCaption: string;
   emptyMessage?: string;
 }) {
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+
   const total = useMemo(
     () => items.reduce((sum, item) => sum + item.value, 0),
     [items]
@@ -363,12 +372,12 @@ export function ReportDonutChart({
       const portion = (item.value / total) * 100;
       const offset = accOffset;
       accOffset += portion;
-      const dash = Math.max(0, portion - 0.6);
+      const dash = Math.max(0, portion - (items.length > 1 ? 0.7 : 0));
       return {
         key: item.key,
         label: item.label,
         value: item.value,
-        color: CHART_COLORS[idx % CHART_COLORS.length],
+        color: item.color || CHART_COLORS[idx % CHART_COLORS.length],
         dash,
         offset,
       };
@@ -379,20 +388,31 @@ export function ReportDonutChart({
     return <ReportEmptyState message={emptyMessage} />;
   }
 
+  const activeItem = activeKey ? items.find((i) => i.key === activeKey) || null : null;
+  const displayCenterValue = activeItem ? formatValue(activeItem.value) : centerValue;
+  const displayCenterCaption = activeItem ? activeItem.label : centerCaption;
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
-      <div className="w-36 h-36 mx-auto">
-        <svg viewBox="0 0 160 160" className="w-full h-full block" role="img" aria-label={`${centerCaption}: ${centerValue}`}>
+    <div className="grid grid-cols-1 sm:grid-cols-[150px_minmax(0,1fr)] items-center gap-4">
+      <div className="w-[144px] h-[144px] mx-auto shrink-0">
+        <svg
+          viewBox="0 0 160 160"
+          className="w-full h-full block"
+          role="img"
+          aria-label={`${centerCaption}: ${centerValue}`}
+        >
           <circle
             cx="80"
             cy="80"
             r="56"
             fill="none"
             stroke="var(--muted)"
-            strokeWidth="18"
+            strokeWidth="19"
           />
           {slices.map((slice) => {
             if (!slice) return null;
+            const isDimmed = activeKey !== null && activeKey !== slice.key;
+            const isHighlighted = activeKey === slice.key;
             return (
               <circle
                 key={slice.key}
@@ -401,12 +421,18 @@ export function ReportDonutChart({
                 r="56"
                 fill="none"
                 stroke={slice.color}
-                strokeWidth="18"
+                strokeWidth={isHighlighted ? "22" : "19"}
                 pathLength={100}
                 strokeDasharray={`${slice.dash} ${100 - slice.dash}`}
                 strokeDashoffset={-slice.offset}
                 transform="rotate(-90 80 80)"
-                className="transition-opacity duration-150 motion-reduce:transition-none"
+                opacity={isDimmed ? 0.35 : 1}
+                onMouseEnter={() => setActiveKey(slice.key)}
+                onMouseLeave={() => setActiveKey(null)}
+                onClick={() =>
+                  setActiveKey((prev) => (prev === slice.key ? null : slice.key))
+                }
+                className="cursor-pointer transition-all duration-150 motion-reduce:transition-none"
               >
                 <title>{`${slice.label}: ${formatValue(slice.value)}`}</title>
               </circle>
@@ -415,41 +441,41 @@ export function ReportDonutChart({
 
           <text
             x="80"
-            y="78"
+            y="77"
             textAnchor="middle"
             fill="var(--foreground)"
-            fontSize={centerValue.length > 8 ? "14" : "18"}
+            fontSize={displayCenterValue.length > 9 ? "13" : "16"}
             fontWeight="750"
             className="tabular-nums"
           >
-            {centerValue}
+            {displayCenterValue}
           </text>
           <text
             x="80"
-            y="94"
+            y="95"
             textAnchor="middle"
             fill="var(--muted-foreground)"
-            fontSize="10"
+            fontSize="10.5"
           >
-            {centerCaption}
+            {displayCenterCaption.length > 14
+              ? `${displayCenterCaption.slice(0, 13)}…`
+              : displayCenterCaption}
           </text>
         </svg>
       </div>
 
-      <div className="space-y-2.5 min-w-0">
+      <div className="space-y-1.5 min-w-0">
         {items.map((item, idx) => {
           const pct = Math.round((item.value / total) * 100);
-          return (
-            <div
-              key={item.key}
-              className="flex items-center justify-between gap-2 text-xs min-w-0"
-            >
+          const color = item.color || CHART_COLORS[idx % CHART_COLORS.length];
+          const isHighlighted = activeKey === item.key;
+
+          const inner = (
+            <>
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className="w-2.5 h-2.5 rounded-xs shrink-0"
-                  style={{
-                    backgroundColor: CHART_COLORS[idx % CHART_COLORS.length],
-                  }}
+                  className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                  style={{ backgroundColor: color }}
                   aria-hidden="true"
                 />
                 {item.icon && (
@@ -458,24 +484,61 @@ export function ReportDonutChart({
                   </span>
                 )}
                 <div className="min-w-0">
-                  <p className="font-semibold text-foreground truncate">
+                  <p className="text-[13px] font-semibold text-foreground truncate leading-snug">
                     {item.label}
                   </p>
                   {item.sublabel && (
-                    <p className="text-[11px] text-muted-foreground truncate">
+                    <p className="text-[11.5px] text-muted-foreground truncate leading-snug">
                       {item.sublabel}
                     </p>
                   )}
                 </div>
               </div>
 
-              <div className="text-right shrink-0 tabular-nums">
+              <div className="text-right shrink-0 tabular-nums text-[12.5px]">
                 <span className="font-bold text-foreground">
                   {formatValue(item.value)}
                 </span>
                 <span className="text-muted-foreground ml-1.5">({pct}%)</span>
               </div>
-            </div>
+            </>
+          );
+
+          const sharedClass = `w-full flex items-center justify-between gap-2 px-2 py-1.5 -mx-2 rounded-lg text-left transition-colors min-w-0 ${
+            isHighlighted ? "bg-hover" : "hover:bg-hover/70"
+          }`;
+
+          if (item.href) {
+            return (
+              <Link
+                key={item.key}
+                href={item.href}
+                onMouseEnter={() => setActiveKey(item.key)}
+                onMouseLeave={() => setActiveKey(null)}
+                onFocus={() => setActiveKey(item.key)}
+                onBlur={() => setActiveKey(null)}
+                className={sharedClass}
+              >
+                {inner}
+              </Link>
+            );
+          }
+
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onMouseEnter={() => setActiveKey(item.key)}
+              onMouseLeave={() => setActiveKey(null)}
+              onFocus={() => setActiveKey(item.key)}
+              onBlur={() => setActiveKey(null)}
+              onClick={() =>
+                setActiveKey((prev) => (prev === item.key ? null : item.key))
+              }
+              className={`${sharedClass} cursor-pointer`}
+            >
+              {inner}
+            </button>
           );
         })}
       </div>
@@ -512,16 +575,17 @@ export function ReportHorizontalBars({
   return (
     <div className="space-y-3">
       {items.map((item, idx) => {
-        const pct = item.value > 0 ? Math.max(3, Math.round((item.value / maxVal) * 100)) : 0;
+        const pct =
+          item.value > 0 ? Math.max(3, Math.round((item.value / maxVal) * 100)) : 0;
         const barColor = item.color || CHART_COLORS[idx % CHART_COLORS.length];
 
         const content = (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-foreground truncate">
+            <div className="flex items-center justify-between gap-2 text-[13px]">
+              <span className="font-medium text-foreground truncate min-w-0">
                 {item.label}
                 {item.sublabel && (
-                  <span className="text-muted-foreground font-normal ml-1.5">
+                  <span className="text-muted-foreground font-normal ml-1.5 text-[12px]">
                     ({item.sublabel})
                   </span>
                 )}
@@ -531,7 +595,7 @@ export function ReportHorizontalBars({
               </span>
             </div>
 
-            <div className="h-2.5 w-full rounded-full bg-surface-inset overflow-hidden">
+            <div className="h-[7px] w-full rounded-full bg-muted overflow-hidden">
               <div
                 className="h-full rounded-full transition-all duration-200 motion-reduce:transition-none"
                 style={{

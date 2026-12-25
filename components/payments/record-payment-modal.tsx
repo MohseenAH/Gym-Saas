@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   Plus,
   X,
-  ArrowLeft,
   Wallet,
   Search,
   ChevronDown,
@@ -22,7 +21,7 @@ import {
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { recordPaymentAction } from "@/lib/actions/payments";
-import { getTodayIST } from "@/lib/utils";
+import { formatDate, getTodayIST } from "@/lib/utils";
 
 export interface RecordPaymentMemberOption {
   id: string;
@@ -296,11 +295,31 @@ function RecordPaymentModalInner({
     }
   }
 
-  const modalContent =
-    isOpen && typeof document !== "undefined"
-      ? createPortal(
+  const modalContent = (() => {
+    if (!isOpen || typeof document === "undefined") return null;
+    const parsedPreviewAmount = parseFloat(amount);
+    const hasValidPreviewAmount =
+      Number.isFinite(parsedPreviewAmount) && parsedPreviewAmount > 0;
+    const selectedMethodLabel =
+      PAYMENT_METHODS.find((m) => m.value === paymentMethod)?.label ||
+      paymentMethod;
+    const formattedPreviewDate =
+      paymentDate && !Number.isNaN(new Date(paymentDate).getTime())
+        ? formatDate(paymentDate)
+        : "Not set";
+    const isReadyToRecord =
+      Boolean(selectedMember) && hasValidPreviewAmount && Boolean(paymentDate);
+    const readinessHint = !selectedMember
+      ? "Select a gym member to continue."
+      : !hasValidPreviewAmount
+      ? "Enter an amount greater than ₹0 to record."
+      : !paymentDate
+      ? "Select a valid payment date."
+      : "Ready to record payment and generate receipt.";
+
+    return createPortal(
           <div
-            className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4 animate-in fade-in duration-150"
+            className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-5 animate-in fade-in duration-150 motion-reduce:animate-none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="record-payment-title"
@@ -310,44 +329,27 @@ function RecordPaymentModalInner({
               }
             }}
           >
-            <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-[540px] bg-background sm:bg-card text-foreground sm:border sm:border-border sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden">
-              {/* Mobile Sticky Header */}
-              <div className="flex sm:hidden items-center gap-3 px-4 py-3 border-b border-border bg-card shrink-0">
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  aria-label="Back to Payments"
-                  className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
-                >
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
-                <div className="w-9 h-9 rounded-xl bg-primary/12 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-                  <Wallet className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-base font-bold text-foreground truncate">
-                    Record Payment
-                  </h2>
-                  <p className="text-xs text-muted-foreground truncate">
-                    Record a payment received from a gym member.
-                  </p>
-                </div>
-              </div>
+            <div className="relative w-full max-h-[90dvh] md:max-h-[calc(100dvh-40px)] md:max-w-[92vw] lg:max-w-[740px] bg-card text-foreground border-t border-border md:border md:border-border/90 rounded-t-[20px] md:rounded-[14px] shadow-[var(--shadow-popover)] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-[0.98] duration-150 motion-reduce:animate-none">
+              {/* Mobile bottom-sheet handle indicator */}
+              <div
+                aria-hidden="true"
+                className="md:hidden w-9 h-1 rounded-full bg-border-strong/70 mx-auto mt-2 mb-0.5 shrink-0"
+              />
 
-              {/* Desktop Header */}
-              <div className="hidden sm:flex items-center justify-between px-6 py-4 border-b border-border bg-card shrink-0">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-primary/12 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-                    <Wallet className="w-5 h-5" />
+              {/* Shared Compact Header (mobile + tablet/desktop) */}
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:px-5 md:py-3.5 lg:px-6 lg:py-4 border-b border-border/80 bg-card shrink-0">
+                <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+                  <div className="w-8 h-8 md:w-9 md:h-9 rounded-[10px] bg-accent text-accent-foreground border border-border/80 flex items-center justify-center shrink-0">
+                    <Wallet className="w-4 h-4 md:w-[18px] md:h-[18px]" />
                   </div>
                   <div className="min-w-0">
                     <h2
                       id="record-payment-title"
-                      className="text-lg font-bold text-foreground truncate"
+                      className="text-base sm:text-lg font-semibold leading-snug tracking-tight text-foreground truncate"
                     >
                       Record Payment
                     </h2>
-                    <p className="text-xs text-muted-foreground truncate">
+                    <p className="text-sm font-normal leading-snug text-muted-foreground truncate mt-0.5">
                       Record a payment received from a gym member.
                     </p>
                   </div>
@@ -356,19 +358,19 @@ function RecordPaymentModalInner({
                   type="button"
                   onClick={handleClose}
                   aria-label="Close Record Payment"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
+                  className="min-h-[44px] min-w-[44px] md:min-h-[34px] md:min-w-[34px] md:h-[34px] md:w-[34px] -mr-1.5 md:-mr-1 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {waReceiptUrl ? (
-                <div className="flex-1 overflow-y-auto px-5 py-8 text-center space-y-5 flex flex-col justify-center">
-                  <div className="mx-auto w-14 h-14 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded-full flex items-center justify-center">
-                    <CheckCircle2 className="w-8 h-8" />
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-7 lg:px-6 lg:py-8 text-center space-y-5 flex flex-col justify-center">
+                  <div className="mx-auto w-14 h-14 bg-success-bg text-success-foreground border border-success-border rounded-full flex items-center justify-center">
+                    <CheckCircle2 className="w-7 h-7" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-lg font-bold text-foreground">
+                    <h3 className="text-base md:text-lg font-bold text-foreground">
                       Payment Recorded Successfully!
                     </h3>
                     <p className="text-sm text-muted-foreground max-w-sm mx-auto">
@@ -379,12 +381,12 @@ function RecordPaymentModalInner({
                       &apos;s WhatsApp
                     </p>
                   </div>
-                  <div className="pt-2 flex flex-col gap-2.5 max-w-sm w-full mx-auto">
+                  <div className="pt-1 flex flex-col gap-2.5 max-w-sm w-full mx-auto">
                     <a
                       href={waReceiptUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="h-11 flex items-center justify-center gap-2 w-full px-4 bg-[#15803D] hover:bg-[#166534] text-white rounded-xl text-sm font-bold transition-all shadow-xs cursor-pointer"
+                      className="min-h-[44px] md:min-h-0 md:h-10 py-2 flex items-center justify-center gap-2 w-full px-4 bg-[#15803D] hover:bg-[#166534] text-white rounded-[10px] text-sm font-semibold transition-colors shadow-[var(--shadow-card)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <WhatsAppIcon className="w-4 h-4 shrink-0" />
                       Send Receipt via WhatsApp
@@ -392,7 +394,7 @@ function RecordPaymentModalInner({
                     <button
                       type="button"
                       onClick={handleClose}
-                      className="h-11 w-full rounded-xl border border-border bg-card hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer"
+                      className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 w-full rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       Done &amp; Close
                     </button>
@@ -404,305 +406,391 @@ function RecordPaymentModalInner({
                   className="flex-1 flex flex-col min-h-0"
                 >
                   {/* Scrollable Form Body */}
-                  <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5 space-y-4">
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 md:px-5 md:py-4 lg:px-6 lg:py-5 space-y-3.5 [scrollbar-width:thin] [scrollbar-color:var(--border-strong)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-strong/80 hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/50">
                     {error && (
                       <div
                         role="alert"
-                        className="p-3 bg-destructive/10 border border-destructive/25 text-destructive rounded-xl text-xs sm:text-sm font-medium"
+                        className="p-3 bg-destructive-bg border border-destructive-border text-destructive-foreground rounded-[10px] text-xs md:text-sm font-medium"
                       >
                         {error}
                       </div>
                     )}
 
-                    {/* Searchable Member Selection */}
-                    <div ref={memberPickerRef} className="relative">
-                      <label
-                        htmlFor="record-payment-member-search"
-                        className="block text-xs sm:text-sm font-semibold text-foreground mb-1.5"
-                      >
-                        Member <span className="text-destructive">*</span>
-                      </label>
+                    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(240px,0.85fr)] gap-5 items-start">
+                      {/* Left Column: Core Payment Fields */}
+                      <div className="min-w-0 space-y-3.5">
+                        {/* Searchable Member Selection */}
+                        <div ref={memberPickerRef} className="relative">
+                          <label
+                            htmlFor="record-payment-member-search"
+                            className="block text-sm font-medium text-foreground mb-1.5"
+                          >
+                            Member
+                            <span className="ml-0.5 text-destructive-foreground">*</span>
+                          </label>
 
-                      {members.length === 0 ? (
-                        <div className="text-xs sm:text-sm text-amber-600 dark:text-amber-400 bg-amber-500/10 p-3 rounded-xl border border-amber-500/20 font-medium">
-                          No active members enrolled yet. Please add a member
-                          first.
+                          {members.length === 0 ? (
+                            <div className="text-xs md:text-sm text-warning-foreground bg-warning-bg p-3 rounded-[10px] border border-warning-border font-medium">
+                              No active members enrolled yet. Please add a member
+                              first.
+                            </div>
+                          ) : (
+                            <>
+                              <div className="relative">
+                                <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  id="record-payment-member-search"
+                                  type="text"
+                                  value={
+                                    memberDropdownOpen
+                                      ? memberQuery
+                                      : selectedMember
+                                      ? `${selectedMember.fullName} (${selectedMember.phone})`
+                                      : ""
+                                  }
+                                  onFocus={() => {
+                                    setMemberDropdownOpen(true);
+                                    setMemberQuery("");
+                                  }}
+                                  onChange={(e) => {
+                                    setMemberQuery(e.target.value);
+                                    if (!memberDropdownOpen) {
+                                      setMemberDropdownOpen(true);
+                                    }
+                                  }}
+                                  placeholder="Search by member name or phone"
+                                  role="combobox"
+                                  aria-expanded={memberDropdownOpen}
+                                  aria-controls="record-payment-member-listbox"
+                                  aria-haspopup="listbox"
+                                  autoComplete="off"
+                                  className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-10 pr-11 md:pr-10 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label="Toggle member list"
+                                  onClick={() =>
+                                    setMemberDropdownOpen((prev) => !prev)
+                                  }
+                                  className="absolute right-0.5 md:right-1 top-1/2 -translate-y-1/2 w-10 h-10 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer"
+                                >
+                                  <ChevronDown
+                                    className={`w-4 h-4 transition-transform motion-reduce:transition-none ${
+                                      memberDropdownOpen ? "rotate-180" : ""
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+
+                              {/* Selected Member Summary Card (mobile/tablet only; desktop shows in right sticky summary card) */}
+                              {selectedMember && !memberDropdownOpen && (
+                                <div className="mt-2 lg:hidden flex items-center gap-2.5 px-3 py-2.5 rounded-[11px] bg-card-elevated border border-border">
+                                  {selectedMember.avatarUrl ? (
+                                    /* eslint-disable-next-line @next/next/no-img-element */
+                                    <img
+                                      src={selectedMember.avatarUrl}
+                                      alt={selectedMember.fullName}
+                                      className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-8 h-8 rounded-full bg-accent text-accent-foreground border border-border/80 flex items-center justify-center text-xs font-semibold shrink-0">
+                                      {getInitials(selectedMember.fullName)}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-foreground truncate">
+                                      {selectedMember.fullName}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground truncate">
+                                      {selectedMember.phone}
+                                    </div>
+                                  </div>
+                                  <span className="text-[11px] font-semibold text-accent-foreground bg-accent border border-border/80 px-2 py-0.5 rounded-full shrink-0">
+                                    Selected
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Searchable Dropdown Listbox */}
+                              {memberDropdownOpen && (
+                                <div
+                                  id="record-payment-member-listbox"
+                                  role="listbox"
+                                  aria-label="Members"
+                                  className="absolute left-0 right-0 mt-1.5 max-h-56 overflow-y-auto overscroll-contain bg-popover text-popover-foreground border border-border rounded-[12px] shadow-[var(--shadow-popover)] z-30 p-1.5 space-y-0.5"
+                                >
+                                  {filteredMembers.length === 0 ? (
+                                    <div className="px-3 py-5 text-center text-xs text-muted-foreground">
+                                      No members match &ldquo;{memberQuery}&rdquo;
+                                    </div>
+                                  ) : (
+                                    filteredMembers.map((m) => {
+                                      const isSelected = m.id === memberId;
+                                      return (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          role="option"
+                                          aria-selected={isSelected}
+                                          onClick={() => {
+                                            setMemberId(m.id);
+                                            setMemberDropdownOpen(false);
+                                            setMemberQuery("");
+                                          }}
+                                          className={`w-full min-h-[44px] md:min-h-0 flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-left transition-colors cursor-pointer ${
+                                            isSelected
+                                              ? "bg-selected text-foreground"
+                                              : "hover:bg-hover text-foreground"
+                                          }`}
+                                        >
+                                          {m.avatarUrl ? (
+                                            /* eslint-disable-next-line @next/next/no-img-element */
+                                            <img
+                                              src={m.avatarUrl}
+                                              alt={m.fullName}
+                                              className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
+                                            />
+                                          ) : (
+                                            <div className="w-8 h-8 rounded-full bg-accent text-accent-foreground border border-border/80 flex items-center justify-center text-xs font-bold shrink-0">
+                                              {getInitials(m.fullName)}
+                                            </div>
+                                          )}
+                                          <div className="min-w-0 flex-1">
+                                            <div className="text-xs font-semibold truncate">
+                                              {m.fullName}
+                                            </div>
+                                            <div className="text-xs text-muted-foreground truncate">
+                                              {m.phone}
+                                            </div>
+                                          </div>
+                                          {isSelected && (
+                                            <Check className="w-4 h-4 text-primary shrink-0" />
+                                          )}
+                                        </button>
+                                      );
+                                    })
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
                         </div>
-                      ) : (
-                        <>
-                          <div className="relative">
-                            <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              id="record-payment-member-search"
-                              type="text"
-                              value={
-                                memberDropdownOpen
-                                  ? memberQuery
-                                  : selectedMember
-                                  ? `${selectedMember.fullName} (${selectedMember.phone})`
-                                  : ""
-                              }
-                              onFocus={() => {
-                                setMemberDropdownOpen(true);
-                                setMemberQuery("");
-                              }}
-                              onChange={(e) => {
-                                setMemberQuery(e.target.value);
-                                if (!memberDropdownOpen) {
-                                  setMemberDropdownOpen(true);
-                                }
-                              }}
-                              placeholder="Search by member name or phone number..."
-                              role="combobox"
-                              aria-expanded={memberDropdownOpen}
-                              aria-controls="record-payment-member-listbox"
-                              aria-haspopup="listbox"
-                              autoComplete="off"
-                              className="w-full h-11 pl-10 pr-10 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all font-medium"
-                            />
-                            <button
-                              type="button"
-                              aria-label="Toggle member list"
-                              onClick={() =>
-                                setMemberDropdownOpen((prev) => !prev)
-                              }
-                              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+
+                        {/* Amount Collected & Payment Date */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          <div className="min-w-0">
+                            <label
+                              htmlFor="record-payment-amount"
+                              className="block text-sm font-medium text-foreground mb-1.5"
                             >
-                              <ChevronDown
-                                className={`w-4 h-4 transition-transform ${
-                                  memberDropdownOpen ? "rotate-180" : ""
-                                }`}
+                              Amount collected
+                              <span className="ml-0.5 text-destructive-foreground">*</span>
+                            </label>
+                            <div className="relative flex items-center">
+                              <span className="absolute left-3.5 text-sm font-semibold text-muted-foreground pointer-events-none">
+                                ₹
+                              </span>
+                              <input
+                                id="record-payment-amount"
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                inputMode="decimal"
+                                placeholder="0.00"
+                                required
+                                value={amount}
+                                onChange={(e) => setAmount(e.target.value)}
+                                className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-8 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors tabular-nums"
                               />
-                            </button>
+                            </div>
                           </div>
 
-                          {/* Selected Member Preview Chip (when closed) */}
-                          {selectedMember && !memberDropdownOpen && (
-                            <div className="mt-2 flex items-center gap-2.5 px-3 py-2 rounded-xl bg-muted/40 border border-border/80">
-                              {selectedMember.avatarUrl ? (
-                                /* eslint-disable-next-line @next/next/no-img-element */
-                                <img
-                                  src={selectedMember.avatarUrl}
-                                  alt={selectedMember.fullName}
-                                  className="w-7 h-7 rounded-full object-cover border border-border shrink-0"
-                                />
-                              ) : (
-                                <div className="w-7 h-7 rounded-full bg-primary/12 text-primary border border-primary/20 flex items-center justify-center text-[11px] font-bold shrink-0">
-                                  {getInitials(selectedMember.fullName)}
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-bold text-foreground truncate">
-                                  {selectedMember.fullName}
-                                </div>
-                                <div className="text-[11px] text-muted-foreground truncate">
-                                  {selectedMember.phone}
-                                </div>
-                              </div>
-                              <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
-                                Selected
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Searchable Dropdown Listbox */}
-                          {memberDropdownOpen && (
-                            <div
-                              id="record-payment-member-listbox"
-                              role="listbox"
-                              aria-label="Members"
-                              className="absolute left-0 right-0 mt-1.5 max-h-56 overflow-y-auto bg-popover text-popover-foreground border border-border rounded-2xl shadow-xl z-30 p-1.5 space-y-0.5"
+                          <div className="min-w-0">
+                            <label
+                              htmlFor="record-payment-date"
+                              className="block text-sm font-medium text-foreground mb-1.5"
                             >
-                              {filteredMembers.length === 0 ? (
-                                <div className="px-3 py-5 text-center text-xs text-muted-foreground">
-                                  No members match &ldquo;{memberQuery}&rdquo;
-                                </div>
-                              ) : (
-                                filteredMembers.map((m) => {
-                                  const isSelected = m.id === memberId;
-                                  return (
-                                    <button
-                                      key={m.id}
-                                      type="button"
-                                      role="option"
-                                      aria-selected={isSelected}
-                                      onClick={() => {
-                                        setMemberId(m.id);
-                                        setMemberDropdownOpen(false);
-                                        setMemberQuery("");
-                                      }}
-                                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer ${
-                                        isSelected
-                                          ? "bg-primary/10 text-foreground"
-                                          : "hover:bg-muted/70 text-foreground"
-                                      }`}
-                                    >
-                                      {m.avatarUrl ? (
-                                        /* eslint-disable-next-line @next/next/no-img-element */
-                                        <img
-                                          src={m.avatarUrl}
-                                          alt={m.fullName}
-                                          className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
-                                        />
-                                      ) : (
-                                        <div className="w-8 h-8 rounded-full bg-primary/12 text-primary border border-primary/20 flex items-center justify-center text-xs font-bold shrink-0">
-                                          {getInitials(m.fullName)}
-                                        </div>
-                                      )}
-                                      <div className="min-w-0 flex-1">
-                                        <div className="text-xs font-bold truncate">
-                                          {m.fullName}
-                                        </div>
-                                        <div className="text-[11px] text-muted-foreground truncate">
-                                          {m.phone}
-                                        </div>
-                                      </div>
-                                      {isSelected && (
-                                        <Check className="w-4 h-4 text-primary shrink-0" />
-                                      )}
-                                    </button>
-                                  );
-                                })
-                              )}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
+                              Payment date
+                              <span className="ml-0.5 text-destructive-foreground">*</span>
+                            </label>
+                            <input
+                              id="record-payment-date"
+                              type="date"
+                              required
+                              value={paymentDate}
+                              onChange={(e) => setPaymentDate(e.target.value)}
+                              className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                            />
+                          </div>
+                        </div>
 
-                    {/* Amount Collected & Payment Date */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="min-w-0">
-                        <label
-                          htmlFor="record-payment-amount"
-                          className="block text-xs sm:text-sm font-semibold text-foreground mb-1.5"
-                        >
-                          Amount Collected{" "}
-                          <span className="text-destructive">*</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <span className="absolute left-3 text-sm sm:text-base font-bold text-muted-foreground pointer-events-none">
-                            ₹
+                        {/* Payment Method Tactile Icon + Label Tiles */}
+                        <div>
+                          <span
+                            id="record-payment-method-label"
+                            className="block text-sm font-medium text-foreground mb-1.5"
+                          >
+                            Payment method
+                            <span className="ml-0.5 text-destructive-foreground">*</span>
                           </span>
-                          <input
-                            id="record-payment-amount"
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            inputMode="decimal"
-                            placeholder="0.00"
-                            required
-                            value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
-                            className="w-full h-11 pl-7 pr-3 bg-background border border-border rounded-xl text-base font-bold text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all tabular-nums"
+                          <div
+                            role="radiogroup"
+                            aria-labelledby="record-payment-method-label"
+                            className="grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+                          >
+                            {PAYMENT_METHODS.map((method) => {
+                              const Icon = method.icon;
+                              const isSelected = paymentMethod === method.value;
+                              return (
+                                <button
+                                  key={method.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={isSelected}
+                                  onClick={() => setPaymentMethod(method.value)}
+                                  className={`min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${
+                                    isSelected
+                                      ? "border-primary bg-accent text-accent-foreground"
+                                      : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
+                                  }`}
+                                >
+                                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                  <span className="truncate max-w-full">{method.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Notes / Remarks */}
+                        <div>
+                          <label
+                            htmlFor="record-payment-notes"
+                            className="block text-sm font-medium text-foreground mb-1.5"
+                          >
+                            Notes{" "}
+                            <span className="text-xs font-normal text-muted-foreground">
+                              (Optional)
+                            </span>
+                          </label>
+                          <textarea
+                            id="record-payment-notes"
+                            rows={2}
+                            maxLength={500}
+                            placeholder="Add a note"
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            className="w-full min-h-[44px] px-3 py-2.5 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors resize-none"
                           />
+                          <div className="mt-1 text-right text-xs text-muted-foreground tabular-nums">
+                            {notes.length} / 500
+                          </div>
                         </div>
                       </div>
 
-                      <div className="min-w-0">
-                        <label
-                          htmlFor="record-payment-date"
-                          className="block text-xs sm:text-sm font-semibold text-foreground mb-1.5"
-                        >
-                          Payment Date{" "}
-                          <span className="text-destructive">*</span>
-                        </label>
-                        <input
-                          id="record-payment-date"
-                          type="date"
-                          required
-                          value={paymentDate}
-                          onChange={(e) => setPaymentDate(e.target.value)}
-                          className="w-full h-11 px-2.5 sm:px-3 bg-background border border-border rounded-xl text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all font-medium"
-                        />
-                      </div>
-                    </div>
+                      {/* Right Column: Elevated Sticky Payment Summary Card */}
+                      <aside
+                        aria-label="Payment summary"
+                        className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2.5 lg:sticky lg:top-0"
+                      >
+                        <div className="text-sm font-semibold text-foreground">
+                          Payment summary
+                        </div>
 
-                    {/* Payment Method Icon Cards */}
-                    <div>
-                      <span
-                        id="record-payment-method-label"
-                        className="block text-xs sm:text-sm font-semibold text-foreground mb-1.5"
-                      >
-                        Payment Method{" "}
-                        <span className="text-destructive">*</span>
-                      </span>
-                      <div
-                        role="radiogroup"
-                        aria-labelledby="record-payment-method-label"
-                        className="grid grid-cols-2 sm:grid-cols-3 gap-2.5"
-                      >
-                        {PAYMENT_METHODS.map((method) => {
-                          const Icon = method.icon;
-                          const isSelected = paymentMethod === method.value;
-                          return (
-                            <button
-                              key={method.value}
-                              type="button"
-                              role="radio"
-                              aria-checked={isSelected}
-                              onClick={() => setPaymentMethod(method.value)}
-                              className={`relative h-11 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-                                isSelected
-                                  ? "border-primary bg-primary/10 text-primary shadow-xs ring-1 ring-primary/30"
-                                  : "border-border bg-background hover:bg-muted/60 text-foreground"
-                              }`}
-                            >
-                              <Icon className="w-4 h-4 shrink-0" />
-                              <span className="truncate">{method.label}</span>
-                              {isSelected && (
-                                <span className="w-4 h-4 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-                                  <Check className="w-2.5 h-2.5" />
-                                </span>
+                        {selectedMember ? (
+                          <div className="flex items-center gap-2.5 pb-2.5 border-b border-divider">
+                            {selectedMember.avatarUrl ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={selectedMember.avatarUrl}
+                                alt={selectedMember.fullName}
+                                className="w-9 h-9 rounded-full object-cover border border-border shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-accent text-accent-foreground border border-border/80 flex items-center justify-center text-xs font-bold shrink-0">
+                                {getInitials(selectedMember.fullName)}
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs sm:text-sm font-semibold text-foreground truncate">
+                                {selectedMember.fullName}
+                              </div>
+                              <div className="text-xs text-muted-foreground truncate">
+                                {selectedMember.phone}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="pb-2.5 border-b border-divider text-xs text-muted-foreground">
+                            No member selected yet.
+                          </div>
+                        )}
+
+                        <div className="space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">Date</span>
+                            <span className="font-semibold text-foreground text-right tabular-nums">
+                              {formattedPreviewDate}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">Method</span>
+                            <span className="font-semibold text-foreground text-right truncate">
+                              {selectedMethodLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                            <span className="font-semibold text-foreground">
+                              Amount
+                            </span>
+                            <span className="text-base font-bold text-foreground tabular-nums">
+                              ₹
+                              {(hasValidPreviewAmount ? parsedPreviewAmount : 0).toLocaleString(
+                                "en-IN",
+                                {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                }
                               )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                            </span>
+                          </div>
+                        </div>
 
-                    {/* Notes / Remarks */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label
-                          htmlFor="record-payment-notes"
-                          className="block text-xs sm:text-sm font-semibold text-foreground"
+                        <div
+                          className={`pt-2 border-t border-divider flex items-start gap-2 text-xs leading-snug ${
+                            isReadyToRecord
+                              ? "text-success-foreground"
+                              : "text-muted-foreground"
+                          }`}
                         >
-                          Notes / Remarks
-                        </label>
-                        <span className="text-[11px] font-medium text-muted-foreground px-2 py-0.5 rounded-md bg-muted border border-border">
-                          Optional
-                        </span>
-                      </div>
-                      <textarea
-                        id="record-payment-notes"
-                        rows={2}
-                        maxLength={500}
-                        placeholder="Add payment remarks..."
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium transition-all resize-none"
-                      />
-                      <div className="mt-1 text-right text-[11px] text-muted-foreground tabular-nums">
-                        {notes.length} / 500
-                      </div>
+                          <CheckCircle2
+                            className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                              isReadyToRecord
+                                ? "text-success-foreground"
+                                : "text-muted-foreground/70"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>{readinessHint}</span>
+                        </div>
+                      </aside>
                     </div>
                   </div>
 
-                  {/* Sticky Safe-Area Action Footer */}
-                  <div className="shrink-0 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 flex items-center gap-3">
+                  {/* Sticky Tinted Safe-Area Action Footer */}
+                  <div className="shrink-0 border-t border-border/80 bg-muted/35 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:py-3 lg:px-6 lg:py-4 flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={handleClose}
                       disabled={loading}
-                      className="flex-1 sm:flex-initial sm:min-w-[110px] h-11 px-4 text-sm font-semibold text-foreground bg-background hover:bg-muted border border-border rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                      className="flex-1 sm:flex-initial sm:min-w-[100px] min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 text-sm font-semibold text-foreground bg-card hover:bg-hover border border-border-strong rounded-[10px] transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={loading || members.length === 0}
-                      className="flex-[1.5] sm:flex-1 h-11 flex items-center justify-center gap-2 px-5 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 active:scale-[0.98] cursor-pointer"
+                      className="flex-[1.5] sm:flex-1 min-h-[44px] md:min-h-0 md:h-10 flex items-center justify-center gap-2 px-5 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold rounded-[10px] shadow-[var(--shadow-card)] transition-all disabled:opacity-50 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {loading ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -717,8 +805,8 @@ function RecordPaymentModalInner({
             </div>
           </div>,
           document.body
-        )
-      : null;
+        );
+  })();
 
   return (
     <>
@@ -729,7 +817,7 @@ function RecordPaymentModalInner({
           <button
             type="button"
             onClick={handleOpen}
-            className="h-10 sm:h-11 flex items-center justify-center gap-2 px-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-sm font-bold shadow-xs transition-all active:scale-[0.98] w-full sm:w-auto cursor-pointer"
+            className="h-11 md:h-10 flex items-center justify-center gap-2 px-4 bg-primary hover:bg-primary-hover text-primary-foreground rounded-[10px] text-sm font-semibold shadow-[var(--shadow-card)] transition-all active:scale-[0.98] w-full sm:w-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="w-4 h-4" />
             Record Payment

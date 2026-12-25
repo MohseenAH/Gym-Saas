@@ -547,7 +547,7 @@ export default async function FollowUpsPage({
       {hasFollowUpReadError && (
         <div
           role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+          className="rounded-[14px] border border-destructive-border bg-destructive-bg px-4 py-3 text-xs font-semibold text-destructive-foreground"
         >
           Unable to load complete follow-up queue or payment balances right now. Balance calculations are paused until reload.
         </div>

@@ -574,7 +574,7 @@ export function QuickEnrollModal({
           href={waShareUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="min-h-[44px] px-4 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-success-foreground text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+          className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-success-foreground text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
         >
           <WhatsAppIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Share on WhatsApp</span>
@@ -583,7 +583,7 @@ export function QuickEnrollModal({
       <button
         type="button"
         onClick={closeImmediately}
-        className="min-h-[44px] w-full sm:w-auto min-w-[130px] px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors cursor-pointer"
+        className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto min-w-[130px] px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors cursor-pointer"
       >
         Done
       </button>
@@ -596,7 +596,7 @@ export function QuickEnrollModal({
             type="button"
             onClick={handleRequestClose}
             disabled={isSubmitting}
-            className="min-h-[44px] px-4 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -605,7 +605,7 @@ export function QuickEnrollModal({
             type="button"
             onClick={handleBack}
             disabled={isSubmitting}
-            className="min-h-[44px] px-4 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
           >
             <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Back</span>
@@ -617,7 +617,7 @@ export function QuickEnrollModal({
             type="button"
             onClick={() => void submitMember(true)}
             disabled={isSubmitting}
-            className="min-h-[44px] px-3.5 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] md:min-h-0 md:h-10 px-3.5 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             Assign later
           </button>
@@ -627,7 +627,7 @@ export function QuickEnrollModal({
           type="submit"
           form="quick-enroll-form"
           disabled={isSubmitting}
-          className="min-h-[44px] flex-1 px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+          className="min-h-[44px] md:min-h-0 md:h-10 flex-1 px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
         >
           {step === 3 || (step === 2 && (!assignMembership || plans.length === 0)) ? (
             <>
@@ -689,8 +689,8 @@ export function QuickEnrollModal({
         footer={footerContent}
       >
         {registrationComplete ? (
-          <div className="rounded-xl border border-success-border bg-success-bg p-5 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-card border border-success-border text-success-foreground flex items-center justify-center mx-auto">
+          <div className="rounded-[11px] border border-success-border bg-success-bg p-5 text-center space-y-4">
+            <div className="w-12 h-12 rounded-[12px] bg-card border border-success-border text-success-foreground flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1">
@@ -749,7 +749,7 @@ export function QuickEnrollModal({
               )}
             </div>
             {inviteUrl && (
-              <div className="max-w-lg mx-auto rounded-lg border border-border-strong bg-card p-2.5 flex items-center gap-2 text-left">
+              <div className="max-w-lg mx-auto rounded-[10px] border border-border-strong bg-card p-2.5 flex items-center gap-2 text-left">
                 <Link2 className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
                 <input
                   type="text"
@@ -761,7 +761,7 @@ export function QuickEnrollModal({
                 <button
                   type="button"
                   onClick={handleCopyInvite}
-                  className="min-h-[36px] px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:bg-primary-hover cursor-pointer"
+                  className="min-h-[44px] md:min-h-0 md:h-9 px-3 py-1.5 rounded-[8px] bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:bg-primary-hover cursor-pointer"
                 >
                   {copied ? (
                     <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -790,12 +790,12 @@ export function QuickEnrollModal({
                   <div
                     key={num}
                     aria-current={isActive ? "step" : undefined}
-                    className={`px-2 py-2 rounded-lg border text-center text-[11.5px] sm:text-xs font-semibold transition-colors ${
+                    className={`px-2 py-2 rounded-[10px] border text-center text-[11px] sm:text-xs font-semibold transition-colors ${
                       isActive
                         ? "bg-primary text-primary-foreground border-primary"
                         : isDone
                         ? "bg-accent text-accent-foreground border-border-strong"
-                        : "bg-muted text-muted-foreground border-border"
+                        : "bg-card-elevated text-muted-foreground border-border"
                     }`}
                   >
                     {num}. {label}
@@ -813,7 +813,7 @@ export function QuickEnrollModal({
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs sm:text-sm text-destructive-foreground space-y-2"
+                  className="rounded-[10px] border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs font-medium text-destructive-foreground space-y-2"
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -838,12 +838,12 @@ export function QuickEnrollModal({
 
               {/* STEP 1 — MEMBER DETAILS */}
               {step === 1 && (
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   {/* Optional Member Photo (Record-first upload after creation) */}
-                  <div className="rounded-lg border border-border bg-card-elevated p-3">
+                  <div className="rounded-[11px] border border-border bg-card-elevated p-3">
                     <ImageUploadField
                       category="member_avatar"
-                      label="Member Photo (Optional)"
+                      label="Member photo (optional)"
                       helperText="JPEG, PNG, or WebP. Uploaded safely after member record is saved."
                       rounded="full"
                       captureMode="user"
@@ -852,12 +852,12 @@ export function QuickEnrollModal({
                   </div>
 
                   {/* Full Name */}
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <label
                       htmlFor="add-member-full-name"
-                      className="block text-xs font-semibold text-foreground"
+                      className="block text-sm font-medium text-foreground"
                     >
-                      Full Name <span className="text-destructive-foreground">*</span>
+                      Full name<span className="ml-0.5 text-destructive-foreground">*</span>
                     </label>
                     <input
                       id="add-member-full-name"
@@ -870,17 +870,17 @@ export function QuickEnrollModal({
                         if (error) setError(null);
                       }}
                       placeholder="Enter full name"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                      className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                     />
                   </div>
 
                   {/* Phone Number */}
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <label
                       htmlFor="add-member-phone"
-                      className="block text-xs font-semibold text-foreground"
+                      className="block text-sm font-medium text-foreground"
                     >
-                      Phone Number <span className="text-destructive-foreground">*</span>
+                      Phone number<span className="ml-0.5 text-destructive-foreground">*</span>
                     </label>
                     <CountryPhoneInput
                       id="add-member-phone"
@@ -904,8 +904,8 @@ export function QuickEnrollModal({
                   </div>
 
                   {/* WhatsApp Toggle & Optional Number */}
-                  <div className="space-y-1.5">
-                    <label className="min-h-[40px] inline-flex items-center gap-2.5 cursor-pointer select-none">
+                  <div className="space-y-2">
+                    <label className="min-h-[44px] md:min-h-0 md:h-9 inline-flex items-center gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={sameAsPhone}
@@ -926,13 +926,13 @@ export function QuickEnrollModal({
                     </label>
 
                     {!sameAsPhone && (
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <label
                           htmlFor="add-member-whatsapp"
-                          className="block text-xs font-semibold text-foreground"
+                          className="block text-sm font-medium text-foreground"
                         >
-                          WhatsApp Number{" "}
-                          <span className="font-normal text-muted-foreground">(optional)</span>
+                          WhatsApp number{" "}
+                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                         </label>
                         <CountryPhoneInput
                           id="add-member-whatsapp"
@@ -943,7 +943,7 @@ export function QuickEnrollModal({
                           placeholder="Enter WhatsApp number"
                         />
                         {hasIndependentWhatsappMismatch && (
-                          <p className="text-[11px] leading-snug text-warning-foreground">
+                          <p className="text-xs leading-snug text-warning-foreground">
                             Separate WhatsApp storage is pending a database update; WhatsApp
                             links currently use the primary Phone Number.
                           </p>
@@ -954,10 +954,10 @@ export function QuickEnrollModal({
 
                   {/* Conditional Branch selector (multi-branch only) */}
                   {branches.length > 1 && (
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <label
                         htmlFor="add-member-branch"
-                        className="block text-xs font-semibold text-foreground"
+                        className="block text-sm font-medium text-foreground"
                       >
                         Branch
                       </label>
@@ -967,7 +967,7 @@ export function QuickEnrollModal({
                           id="add-member-branch"
                           value={effectiveBranchId}
                           onChange={(e) => setSelectedBranchId(e.target.value)}
-                          className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                          className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
                         >
                           {branches.map((b) => (
                             <option key={b.id} value={b.id} className="bg-card text-foreground">
@@ -980,23 +980,23 @@ export function QuickEnrollModal({
                   )}
 
                   {/* Compact Additional Information Section */}
-                  <details className="rounded-lg border border-border bg-card-elevated px-3 py-2.5">
-                    <summary className="cursor-pointer text-xs sm:text-sm font-semibold text-foreground select-none min-h-[36px] flex items-center justify-between">
+                  <details className="rounded-[11px] border border-border bg-card-elevated px-3.5 py-2.5">
+                    <summary className="cursor-pointer text-sm font-semibold text-foreground select-none min-h-[44px] md:min-h-[34px] flex items-center justify-between">
                       <span>
                         Additional information{" "}
-                        <span className="font-normal text-muted-foreground">(optional)</span>
+                        <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                       </span>
                     </summary>
 
-                    <div className="pt-3 mt-2 border-t border-divider space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div className="space-y-1">
+                    <div className="pt-3 mt-2 border-t border-divider space-y-3.5">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        <div className="space-y-1.5 md:col-span-2">
                           <label
                             htmlFor="add-member-email"
-                            className="block text-xs font-semibold text-foreground"
+                            className="block text-sm font-medium text-foreground"
                           >
-                            Email Address{" "}
-                            <span className="font-normal text-muted-foreground">(optional)</span>
+                            Email address{" "}
+                            <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                           </label>
                           <div className="relative flex items-center">
                             <Mail className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
@@ -1009,18 +1009,18 @@ export function QuickEnrollModal({
                                 if (error) setError(null);
                               }}
                               placeholder="Enter email address"
-                              className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                             />
                           </div>
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <label
                             htmlFor="add-member-joining-date"
-                            className="block text-xs font-semibold text-foreground"
+                            className="block text-sm font-medium text-foreground"
                           >
-                            Joining Date{" "}
-                            <span className="font-normal text-muted-foreground">(optional)</span>
+                            Joining date{" "}
+                            <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                           </label>
                           <div className="relative flex items-center">
                             <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
@@ -1033,72 +1033,21 @@ export function QuickEnrollModal({
                                 setJoiningDate(e.target.value);
                                 if (error) setError(null);
                               }}
-                              className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                              className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                             />
                           </div>
                         </div>
-                      </div>
 
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="add-member-notes"
-                          className="block text-xs font-semibold text-foreground"
-                        >
-                          Medical / Physical Notes{" "}
-                          <span className="font-normal text-muted-foreground">(optional)</span>
-                        </label>
-                        <textarea
-                          id="add-member-notes"
-                          rows={2}
-                          maxLength={500}
-                          value={notes}
-                          onChange={(e) => setNotes(e.target.value)}
-                          placeholder="Allergies, injuries, training preferences..."
-                          className="w-full px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-y"
-                        />
-                      </div>
-
-                      {/* Optional Personal & Emergency Contact Fields */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-divider">
-                        <div className="space-y-1">
-                          <span className="block text-xs font-semibold text-foreground">
-                            Gender{" "}
-                            <span className="font-normal text-muted-foreground">(optional)</span>
-                          </span>
-                          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Gender">
-                            {MEMBER_GENDER_OPTIONS.map((opt) => {
-                              const selected = gender === opt.value;
-                              return (
-                                <button
-                                  key={opt.value}
-                                  type="button"
-                                  aria-pressed={selected}
-                                  onClick={() =>
-                                    setGender((prev) => (prev === opt.value ? null : opt.value))
-                                  }
-                                  className={`min-h-[38px] px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                                    selected
-                                      ? "bg-accent text-accent-foreground border-primary"
-                                      : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <label
                               htmlFor="add-member-dob"
-                              className="text-xs font-semibold text-foreground"
+                              className="text-sm font-medium text-foreground"
                             >
-                              Date of Birth
+                              Date of birth
                             </label>
                             {computedAge !== null && (
-                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
+                              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
                                 Age {computedAge} yrs
                               </span>
                             )}
@@ -1112,21 +1061,69 @@ export function QuickEnrollModal({
                               setDateOfBirth(e.target.value);
                               if (error) setError(null);
                             }}
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
                         </div>
                       </div>
 
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
+                        <span className="block text-sm font-medium text-foreground">
+                          Gender{" "}
+                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Gender">
+                          {MEMBER_GENDER_OPTIONS.map((opt) => {
+                            const selected = gender === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() =>
+                                  setGender((prev) => (prev === opt.value ? null : opt.value))
+                                }
+                                className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
+                                  selected
+                                    ? "bg-accent text-accent-foreground border-primary"
+                                    : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="add-member-notes"
+                          className="block text-sm font-medium text-foreground"
+                        >
+                          Medical / physical notes{" "}
+                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                        </label>
+                        <textarea
+                          id="add-member-notes"
+                          rows={2}
+                          maxLength={500}
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          placeholder="Allergies, injuries, training preferences..."
+                          className="w-full px-3 py-2 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring resize-y transition-colors"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5 pt-2 border-t border-divider">
                         <label
                           htmlFor="add-member-address"
-                          className="block text-xs font-semibold text-foreground"
+                          className="block text-sm font-medium text-foreground"
                         >
                           Address{" "}
-                          <span className="font-normal text-muted-foreground">(optional)</span>
+                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                         </label>
-                        <div className="relative">
-                          <MapPin className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
+                        <div className="relative flex items-center">
+                          <MapPin className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
                           <input
                             id="add-member-address"
                             type="text"
@@ -1134,17 +1131,17 @@ export function QuickEnrollModal({
                             value={address}
                             onChange={(e) => setAddress(e.target.value)}
                             placeholder="Residential address or locality"
-                            className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
                         </div>
                       </div>
 
                       <div className="space-y-1.5">
-                        <span className="block text-xs font-semibold text-foreground">
-                          Emergency Contact{" "}
-                          <span className="font-normal text-muted-foreground">(optional)</span>
+                        <span className="block text-sm font-medium text-foreground">
+                          Emergency contact{" "}
+                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                         </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                           <input
                             id="add-member-emergency-name"
                             type="text"
@@ -1153,7 +1150,7 @@ export function QuickEnrollModal({
                             onChange={(e) => setEmergencyContactName(e.target.value)}
                             placeholder="Contact name"
                             aria-label="Emergency contact name"
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
                           <input
                             id="add-member-emergency-phone"
@@ -1167,7 +1164,7 @@ export function QuickEnrollModal({
                             }}
                             placeholder="Contact phone"
                             aria-label="Emergency contact phone"
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
                         </div>
                       </div>
@@ -1178,12 +1175,12 @@ export function QuickEnrollModal({
 
               {/* STEP 2 — MEMBERSHIP */}
               {step === 2 && (
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-divider">
-                    <span className="text-sm font-bold text-foreground">
-                      Membership Plan
+                    <span className="text-sm font-semibold text-foreground">
+                      Membership plan
                     </span>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <label className="min-h-[44px] md:min-h-0 inline-flex items-center gap-2 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={assignMembership && plans.length > 0}
@@ -1201,24 +1198,24 @@ export function QuickEnrollModal({
                   </div>
 
                   {plans.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-border-strong bg-muted p-4 text-xs sm:text-sm text-text-secondary">
+                    <div className="rounded-[11px] border border-dashed border-border-strong bg-card-elevated p-4 text-xs sm:text-sm text-text-secondary">
                       No active plans configured yet. Click <strong>Add Member</strong>{" "}
                       below to save {fullName.trim() || "this member"} without a plan, and
                       assign one later.
                     </div>
                   ) : !assignMembership ? (
-                    <div className="rounded-lg border border-dashed border-border-strong bg-muted p-4 text-xs sm:text-sm text-text-secondary">
+                    <div className="rounded-[11px] border border-dashed border-border-strong bg-card-elevated p-4 text-xs sm:text-sm text-text-secondary">
                       Member will be registered without a membership contract. You can
                       assign a plan anytime from their profile.
                     </div>
                   ) : (
                     <>
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <label
                           htmlFor="add-member-plan"
-                          className="block text-xs font-semibold text-foreground"
+                          className="block text-sm font-medium text-foreground"
                         >
-                          Select Plan <span className="text-destructive-foreground">*</span>
+                          Select plan<span className="ml-0.5 text-destructive-foreground">*</span>
                         </label>
                         <select
                           id="add-member-plan"
@@ -1232,7 +1229,7 @@ export function QuickEnrollModal({
                             }
                             setError(null);
                           }}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                          className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
                         >
                           {plans.map((p) => (
                             <option key={p.id} value={p.id} className="bg-card text-foreground">
@@ -1242,13 +1239,13 @@ export function QuickEnrollModal({
                         </select>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        <div className="space-y-1.5">
                           <label
                             htmlFor="add-member-start-date"
-                            className="block text-xs font-semibold text-foreground"
+                            className="block text-sm font-medium text-foreground"
                           >
-                            Start Date <span className="text-destructive-foreground">*</span>
+                            Start date<span className="ml-0.5 text-destructive-foreground">*</span>
                           </label>
                           <input
                             id="add-member-start-date"
@@ -1258,17 +1255,17 @@ export function QuickEnrollModal({
                               setStartDate(e.target.value);
                               setError(null);
                             }}
-                            className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <label
                             htmlFor="add-member-discount"
-                            className="block text-xs font-semibold text-foreground"
+                            className="block text-sm font-medium text-foreground"
                           >
                             Discount (₹){" "}
-                            <span className="font-normal text-muted-foreground">(optional)</span>
+                            <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                           </label>
                           <input
                             id="add-member-discount"
@@ -1282,16 +1279,16 @@ export function QuickEnrollModal({
                               if (error) setError(null);
                             }}
                             placeholder="0"
-                            className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal tabular-nums text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
                         </div>
                       </div>
 
                       {selectedPlan && (
-                        <div className="rounded-lg border border-border bg-card-elevated p-3 space-y-2 text-xs sm:text-sm">
+                        <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-muted-foreground">Validity</span>
-                            <span className="font-semibold text-foreground">
+                            <span className="font-semibold text-foreground text-right tabular-nums">
                               {formatDisplayDate(startDate)} –{" "}
                               {formatDisplayDate(computedEndDate)} (
                               {getPlanDurationDays(selectedPlan)} days)
@@ -1312,7 +1309,7 @@ export function QuickEnrollModal({
                             </div>
                           )}
                           <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                            <span className="font-bold text-foreground">Total payable</span>
+                            <span className="font-semibold text-foreground">Total payable</span>
                             <span className="text-base font-bold text-foreground tabular-nums">
                               {formatCurrency(netPayable)}
                             </span>
@@ -1326,15 +1323,15 @@ export function QuickEnrollModal({
 
               {/* STEP 3 — PAYMENT */}
               {step === 3 && assignMembership && selectedPlan && (
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   {/* Top Summary */}
-                  <div className="rounded-lg border border-border bg-card-elevated p-3 space-y-1.5 text-xs sm:text-sm">
-                    <div className="font-bold text-foreground">{fullName.trim()}</div>
+                  <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-1.5 text-xs sm:text-sm">
+                    <div className="font-semibold text-foreground">{fullName.trim()}</div>
                     <div className="text-xs text-muted-foreground">
                       {selectedPlan.name} · {formatDisplayDate(startDate)} –{" "}
                       {formatDisplayDate(computedEndDate)}
                     </div>
-                    <div className="flex items-center justify-between pt-1.5 border-t border-divider">
+                    <div className="flex items-center justify-between pt-2 border-t border-divider">
                       <span className="text-muted-foreground">Total payable</span>
                       <span className="text-base font-bold text-foreground tabular-nums">
                         {formatCurrency(netPayable)}
@@ -1343,15 +1340,15 @@ export function QuickEnrollModal({
                   </div>
 
                   {netPayable === 0 ? (
-                    <div className="rounded-lg border border-info-border bg-info-bg p-3 text-xs sm:text-sm text-info-foreground">
+                    <div className="rounded-[11px] border border-info-border bg-info-bg p-3 text-xs sm:text-sm text-info-foreground">
                       No payment required for this membership.
                     </div>
                   ) : (
                     <>
                       {/* Payment Status Selection */}
                       <fieldset className="space-y-1.5">
-                        <legend className="text-xs font-semibold text-foreground">
-                          Payment status <span className="text-destructive-foreground">*</span>
+                        <legend className="text-sm font-medium text-foreground">
+                          Payment status<span className="ml-0.5 text-destructive-foreground">*</span>
                         </legend>
                         <div className="grid gap-1.5">
                           {PAYMENT_STATUS_OPTIONS.map((opt) => {
@@ -1359,10 +1356,10 @@ export function QuickEnrollModal({
                             return (
                               <label
                                 key={opt.id}
-                                className={`min-h-[44px] px-3 py-2 rounded-lg border flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                className={`min-h-[44px] px-3 py-2 rounded-[10px] border flex items-center gap-2.5 cursor-pointer transition-colors ${
                                   selected
                                     ? "bg-accent border-primary text-foreground"
-                                    : "bg-card border-border text-foreground hover:bg-hover"
+                                    : "bg-card-elevated border-border text-foreground hover:bg-hover"
                                 }`}
                               >
                                 <input
@@ -1383,7 +1380,7 @@ export function QuickEnrollModal({
                                   <div className="text-xs sm:text-sm font-semibold">
                                     {opt.label}
                                   </div>
-                                  <div className="text-[11px] text-muted-foreground">
+                                  <div className="text-xs text-muted-foreground">
                                     {opt.description}
                                   </div>
                                 </div>
@@ -1394,7 +1391,7 @@ export function QuickEnrollModal({
                       </fieldset>
 
                       {paymentStatus === "later" ? (
-                        <div className="rounded-lg border border-warning-border bg-warning-bg p-3 text-xs sm:text-sm text-warning-foreground">
+                        <div className="rounded-[11px] border border-warning-border bg-warning-bg p-3 text-xs sm:text-sm text-warning-foreground">
                           {formatCurrency(netPayable)} will be recorded as pending dues. No
                           payment received today.
                         </div>
@@ -1402,8 +1399,8 @@ export function QuickEnrollModal({
                         <>
                           {/* Payment Method */}
                           <fieldset className="space-y-1.5">
-                            <legend className="text-xs font-semibold text-foreground">
-                              Payment method <span className="text-destructive-foreground">*</span>
+                            <legend className="text-sm font-medium text-foreground">
+                              Payment method<span className="ml-0.5 text-destructive-foreground">*</span>
                             </legend>
                             <div className="grid grid-cols-4 gap-1.5">
                               {PAYMENT_METHODS.map((method) => {
@@ -1415,10 +1412,10 @@ export function QuickEnrollModal({
                                     type="button"
                                     onClick={() => setPaymentMethod(method.id)}
                                     aria-pressed={isSelected}
-                                    className={`min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-lg border text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+                                    className={`min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-[10px] border text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
                                       isSelected
                                         ? "border-primary bg-accent text-accent-foreground"
-                                        : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
+                                        : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
                                     }`}
                                   >
                                     <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1430,13 +1427,12 @@ export function QuickEnrollModal({
                           </fieldset>
 
                           {paymentStatus === "partial" && (
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <label
                                 htmlFor="add-member-amount-paid"
-                                className="block text-xs font-semibold text-foreground"
+                                className="block text-sm font-medium text-foreground"
                               >
-                                Amount Received (₹){" "}
-                                <span className="text-destructive-foreground">*</span>
+                                Amount received (₹)<span className="ml-0.5 text-destructive-foreground">*</span>
                               </label>
                               <input
                                 id="add-member-amount-paid"
@@ -1451,7 +1447,7 @@ export function QuickEnrollModal({
                                   if (error) setError(null);
                                 }}
                                 placeholder={`Enter amount less than ${formatCurrency(netPayable)}`}
-                                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal tabular-nums text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                               />
                             </div>
                           )}
@@ -1459,7 +1455,7 @@ export function QuickEnrollModal({
                       )}
 
                       {/* Live Payment Reconciliation Strip */}
-                      <div className="rounded-lg border border-border bg-card p-3 space-y-2 text-xs sm:text-sm">
+                      <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
                         <div className="flex items-center justify-between">
                           <span className="text-muted-foreground">Amount received</span>
                           <span className="font-bold text-success-foreground tabular-nums">

@@ -1,20 +1,16 @@
 "use client";
 
 import { setPreferenceCookie } from "@/lib/preference-cookie";
-import { useState, useMemo, startTransition } from "react";
+import { useState, useMemo, startTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Wallet,
-  Calendar,
   Building2,
-  ChevronRight,
   MoreVertical,
   Eye,
   Edit2,
   Trash2,
-  FileBarChart2,
-  Bookmark,
   Home,
   Zap,
   Users,
@@ -22,38 +18,31 @@ import {
   Wrench,
   Megaphone,
   Receipt,
-  CreditCard,
-  X,
   Plus,
   AlertCircle,
-  ArrowRight,
-  Hash,
+  Search,
+  SlidersHorizontal,
+  X,
+  BarChart3,
+  ChevronRight,
 } from "lucide-react";
-import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import {
   RecordExpenseModal,
   ViewExpenseModal,
   EditExpenseModal,
   DeleteExpenseModal,
-  getCategoryBadgeClass,
   getCategoryLabel,
   getPaymentMethodLabel,
   formatVoucherId,
   type ExpenseItem,
-  EXPENSE_CATEGORIES,
 } from "@/components/expenses/expense-modals";
-import {
-  ExpenseTrendChart,
-  ExpenseCategoryDonutChart,
-} from "@/components/expenses/expense-charts";
+import { ExpenseCategoryDonutChart } from "@/components/expenses/expense-charts";
 import {
   type ExpensePeriod,
-  CATEGORY_VISUALS,
   resolveCoverageStartDate,
   getExpensePeriodOptions,
   filterCountableExpenses,
   filterExpensesByPeriod,
-  buildExpenseTrendBuckets,
   buildCategoryBreakdown,
   formatINR,
 } from "@/lib/expenses/expense-analytics";
@@ -71,6 +60,43 @@ interface ExpenseOverviewClientProps {
   gymCreatedDate?: string | null;
   queryError?: string | null;
 }
+
+type SemanticTone = "red" | "blue" | "amber";
+
+const TONE_VARS: Record<SemanticTone, CSSProperties> = {
+  red: {
+    "--tone": "var(--destructive-foreground)",
+    "--tone-solid": "var(--destructive)",
+    "--tone-bg": "var(--destructive-bg)",
+    "--tone-edge": "var(--destructive-border)",
+    "--tone-soft": "color-mix(in srgb, var(--destructive) 13%, var(--card))",
+  } as CSSProperties,
+  blue: {
+    "--tone": "var(--info-foreground)",
+    "--tone-solid": "var(--info)",
+    "--tone-bg": "var(--info-bg)",
+    "--tone-edge": "var(--info-border)",
+    "--tone-soft": "color-mix(in srgb, var(--info) 13%, var(--card))",
+  } as CSSProperties,
+  amber: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--warning)",
+    "--tone-bg": "var(--warning-bg)",
+    "--tone-edge": "var(--warning-border)",
+    "--tone-soft": "color-mix(in srgb, var(--warning) 14%, var(--card))",
+  } as CSSProperties,
+};
+
+const CATEGORY_CHART_COLORS: Record<string, string> = {
+  rent: "var(--chart-1)",
+  salaries: "var(--chart-2)",
+  electricity: "var(--chart-3)",
+  equipment: "var(--chart-4)",
+  maintenance: "var(--chart-5)",
+  marketing: "var(--chart-6)",
+  miscellaneous: "var(--muted-foreground)",
+  other: "var(--info)",
+};
 
 function getCategoryIcon(category: string) {
   switch (category) {
@@ -91,11 +117,118 @@ function getCategoryIcon(category: string) {
   }
 }
 
-function getGroupingLabel(period: ExpensePeriod): string {
-  if (period === "today" || period === "yesterday") return "Daily business date";
-  if (period === "this_month" || period === "last_month") return "Daily spend";
-  if (period === "last_3_months") return "Weekly spend";
-  return "Monthly spend";
+function ExpenseKpiTile({
+  tone,
+  label,
+  value,
+  badge,
+  icon: Icon,
+  compactValue = false,
+  onClick,
+  active = false,
+}: {
+  tone: SemanticTone;
+  label: string;
+  value: string | number;
+  badge: string;
+  icon: typeof Wallet;
+  compactValue?: boolean;
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const classes = `group relative isolate overflow-hidden flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0 w-full rounded-[12px] sm:rounded-[14px] border px-2 py-2 sm:px-3.5 sm:py-3 lg:px-4 lg:py-3.5 text-left shadow-[var(--shadow-card)] transition-all duration-150 ease-out motion-reduce:transition-none ${
+    onClick
+      ? "sm:hover:-translate-y-0.5 hover:shadow-[var(--shadow-elevated)] active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      : ""
+  } ${active ? "ring-1 ring-inset ring-[var(--tone-solid)]" : ""}`;
+
+  const style: CSSProperties = {
+    ...TONE_VARS[tone],
+    background: "linear-gradient(135deg, var(--tone-bg) 0%, var(--card) 86%)",
+    borderColor: active ? "var(--tone-solid)" : "var(--tone-edge)",
+  };
+
+  const inner = (
+    <>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 inset-x-2.5 sm:inset-x-3.5 h-[2px] opacity-85"
+        style={{
+          background:
+            "linear-gradient(90deg, var(--tone-solid), transparent 82%)",
+        }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-7 -bottom-10 w-24 h-24 rounded-full border opacity-[0.22] -z-10"
+        style={{
+          borderColor: "var(--tone-edge)",
+          boxShadow:
+            "0 0 0 12px color-mix(in srgb, var(--tone-edge) 18%, transparent)",
+        }}
+      />
+
+      <div className="flex items-start justify-between gap-1 min-w-0">
+        <span className="text-[11.5px] min-[390px]:text-[12px] sm:text-[13px] font-semibold text-text-secondary leading-tight truncate">
+          {label}
+        </span>
+        <span
+          className="hidden md:inline-flex w-[30px] h-[30px] rounded-[8px] border items-center justify-center shrink-0"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="w-4 h-4" />
+        </span>
+      </div>
+
+      <div
+        className={`font-bold tracking-[-0.03em] text-foreground leading-[1.12] tabular-nums whitespace-nowrap overflow-hidden text-ellipsis ${
+          compactValue
+            ? "text-[clamp(12.5px,3.7vw,17px)] sm:text-[21px] lg:text-[24px]"
+            : "text-[clamp(14px,4.5vw,20px)] sm:text-[24px] lg:text-[26px]"
+        }`}
+      >
+        {value}
+      </div>
+
+      <div className="flex items-center min-w-0">
+        <span
+          className="inline-flex items-center max-w-full rounded-full border px-1.5 sm:px-2 py-[2px] text-[10.5px] min-[390px]:text-[11.5px] sm:text-[12px] font-semibold leading-tight truncate tabular-nums -ml-[1px]"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+        >
+          {badge}
+        </span>
+      </div>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        style={style}
+        className={classes}
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <div style={style} className={classes}>
+      {inner}
+    </div>
+  );
 }
 
 export function ExpenseOverviewClient({
@@ -111,13 +244,14 @@ export function ExpenseOverviewClient({
   queryError = null,
 }: ExpenseOverviewClientProps) {
   const router = useRouter();
+  const isMultiBranch = branches.length > 1;
   const resolvedInitialBranch =
     initialSelectedBranchId &&
     branches.some((b) => b.id === initialSelectedBranchId)
       ? initialSelectedBranchId
       : canSelectAllBranches
-      ? "all"
-      : branches[0]?.id || "all";
+        ? "all"
+        : branches[0]?.id || "all";
 
   const [period, setPeriod] = useState<ExpensePeriod>("this_month");
   const [customStartDate, setCustomStartDate] = useState<string>(
@@ -127,14 +261,18 @@ export function ExpenseOverviewClient({
   const [selectedBranchId, setSelectedBranchId] = useState<string>(
     resolvedInitialBranch
   );
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
-  // Modals
+  // Modals (unchanged)
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [viewingExpense, setViewingExpense] = useState<ExpenseItem | null>(null);
   const [editingExpense, setEditingExpense] = useState<ExpenseItem | null>(null);
-  const [deletingExpense, setDeletingExpense] = useState<ExpenseItem | null>(null);
-  const [isCategoriesModalOpen, setIsCategoriesModalOpen] = useState(false);
+  const [deletingExpense, setDeletingExpense] = useState<ExpenseItem | null>(
+    null
+  );
 
   function handleBranchChange(nextBranchId: string) {
     setSelectedBranchId(nextBranchId);
@@ -181,63 +319,79 @@ export function ExpenseOverviewClient({
     );
   }, [periodOptions, period]);
 
-  // 3. Period-filtered expenses (drives BOTH KPIs, BOTH graphs, and Recent Expenses)
+  // 3. Period-filtered expenses
   const periodExpenses = useMemo(() => {
     if (!activePeriodOption) return branchExpenses;
     return filterExpensesByPeriod(branchExpenses, activePeriodOption);
   }, [branchExpenses, activePeriodOption]);
 
-  // 4. Reconciled KPI totals & optional meaningful prior comparison
-  const { totalExpenses, expenseCount, comparisonBadge } = useMemo(() => {
-    const sum = periodExpenses.reduce((acc, e) => acc + Number(e.amount), 0);
-    const roundedSum = Math.round(sum * 100) / 100;
-
-    let badge: { label: string; isDecrease: boolean } | null = null;
-    if (
-      activePeriodOption?.hasPriorCoverage &&
-      activePeriodOption.priorStartDate &&
-      activePeriodOption.priorEndDate
-    ) {
-      const priorSum = branchExpenses
-        .filter(
-          (e) =>
-            e.expense_date >= activePeriodOption.priorStartDate! &&
-            e.expense_date <= activePeriodOption.priorEndDate!
-        )
-        .reduce((acc, e) => acc + Number(e.amount), 0);
-
-      if (priorSum > 0) {
-        const diff = roundedSum - priorSum;
-        const pct = Math.round((diff / priorSum) * 100);
-        badge = {
-          label: `${pct > 0 ? "+" : ""}${pct}% ${activePeriodOption.priorLabel}`,
-          isDecrease: diff <= 0,
-        };
-      }
-    }
-
-    return {
-      totalExpenses: roundedSum,
-      expenseCount: periodExpenses.length,
-      comparisonBadge: badge,
-    };
-  }, [periodExpenses, activePeriodOption, branchExpenses]);
-
-  // 5. Trend & Category breakdown datasets
-  const trendBuckets = useMemo(() => {
-    if (!activePeriodOption) return [];
-    return buildExpenseTrendBuckets(periodExpenses, activePeriodOption, coverageStartDate);
-  }, [periodExpenses, activePeriodOption, coverageStartDate]);
-
+  // 4. Category breakdown (drives donut + top category KPI + filter chips)
   const categoryBreakdown = useMemo(
     () => buildCategoryBreakdown(periodExpenses),
     [periodExpenses]
   );
 
-  // 6. Recent Expenses (latest 6 matching selected period & branch)
-  const recentExpenses = useMemo(() => periodExpenses.slice(0, 6), [periodExpenses]);
+  // 5. Reconciled KPI totals & optional prior comparison badge
+  const { totalExpenses, expenseCount, comparisonBadge, topCategory } =
+    useMemo(() => {
+      const sum = periodExpenses.reduce((acc, e) => acc + Number(e.amount), 0);
+      const roundedSum = Math.round(sum * 100) / 100;
 
-  const activePeriodLabel = activePeriodOption?.label || "This Month";
+      let badge = "Expenses";
+      if (
+        activePeriodOption?.hasPriorCoverage &&
+        activePeriodOption.priorStartDate &&
+        activePeriodOption.priorEndDate
+      ) {
+        const priorSum = branchExpenses
+          .filter(
+            (e) =>
+              e.expense_date >= activePeriodOption.priorStartDate! &&
+              e.expense_date <= activePeriodOption.priorEndDate!
+          )
+          .reduce((acc, e) => acc + Number(e.amount), 0);
+
+        if (priorSum > 0) {
+          const pct = Math.round(((roundedSum - priorSum) / priorSum) * 100);
+          badge = `${pct > 0 ? "+" : ""}${pct}% ${activePeriodOption.priorLabel}`;
+        }
+      }
+
+      const top = categoryBreakdown.items[0] || null;
+      return {
+        totalExpenses: roundedSum,
+        expenseCount: periodExpenses.length,
+        comparisonBadge: badge,
+        topCategory: top,
+      };
+    }, [
+      periodExpenses,
+      activePeriodOption,
+      branchExpenses,
+      categoryBreakdown.items,
+    ]);
+
+  // 6. Search + category filtered transactions list
+  const filteredTransactions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return periodExpenses.filter((exp) => {
+      if (categoryFilter && exp.category !== categoryFilter) return false;
+      if (!q) return true;
+      const catLabel = getCategoryLabel(exp.category).toLowerCase();
+      const branchLabel = (exp.branch_name || "").toLowerCase();
+      const desc = (exp.description || "").toLowerCase();
+      const methodLabel = getPaymentMethodLabel(exp.payment_method).toLowerCase();
+      return (
+        desc.includes(q) ||
+        catLabel.includes(q) ||
+        branchLabel.includes(q) ||
+        methodLabel.includes(q) ||
+        String(exp.amount).includes(q)
+      );
+    });
+  }, [periodExpenses, categoryFilter, searchQuery]);
+
+  const activePeriodLabel = activePeriodOption?.label || "This month";
   const viewAllParams = new URLSearchParams();
   viewAllParams.set("period", activePeriodOption?.value || "this_month");
   if (selectedBranchId && selectedBranchId !== "all") {
@@ -249,421 +403,473 @@ export function ExpenseOverviewClient({
     }
     viewAllParams.set("endDate", activePeriodOption.endDate);
   }
+  if (categoryFilter) {
+    viewAllParams.set("category", categoryFilter);
+  }
   const viewAllHref = `/app/${gymId}/expenses/all?${viewAllParams.toString()}`;
 
+  const hasActiveFilter = Boolean(categoryFilter || searchQuery.trim());
+
   return (
-    <div className="space-y-4 text-foreground">
-      {/* 1. Compact Header: Expenses + Period Selector + Branch Filter + Add Expense */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <Wallet className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
-            Expenses
-          </h1>
-        </div>
+    <div className="space-y-3.5 sm:space-y-4 text-foreground">
+      {/* Unified Top Header (matching Payments) */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] min-[360px]:flex min-[360px]:items-center min-[360px]:justify-between gap-2 sm:gap-3">
+        <h1 className="col-start-1 row-start-1 text-xl sm:text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight truncate">
+          Expenses
+        </h1>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Calendar className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={activePeriodOption?.value || "this_month"}
-              onChange={(e) => setPeriod(e.target.value as ExpensePeriod)}
-              aria-label="Select reporting period"
-              className="min-h-[38px] pl-8 pr-7 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              {periodOptions.map((opt) => (
-                <option key={opt.value} value={opt.value} className="bg-popover text-popover-foreground">
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {branches.length > 1 && (
-            <div className="relative shrink-0">
-              <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={selectedBranchId}
-                onChange={(e) => handleBranchChange(e.target.value)}
-                aria-label="Filter by branch"
-                className="min-h-[38px] pl-8 pr-7 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+        <div className="contents min-[360px]:flex min-[360px]:items-center gap-1.5 sm:gap-2 shrink-0">
+          <select
+            value={activePeriodOption?.value || "this_month"}
+            onChange={(e) => {
+              setPeriod(e.target.value as ExpensePeriod);
+              setCategoryFilter(null);
+            }}
+            aria-label="Select reporting period"
+            className="col-span-2 row-start-2 w-full min-[360px]:w-auto h-[36px] sm:h-[39px] px-2.5 sm:px-3 rounded-[9px] bg-card border border-border-strong text-[12px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+          >
+            {periodOptions.map((opt) => (
+              <option
+                key={opt.value}
+                value={opt.value}
+                className="bg-popover text-popover-foreground"
               >
-                {canSelectAllBranches && (
-                  <option value="all" className="bg-popover text-popover-foreground">
-                    All Branches
-                  </option>
-                )}
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id} className="bg-popover text-popover-foreground">
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {period === "custom" && (
-            <div className="flex items-center gap-1.5">
-              <input
-                type="date"
-                aria-label="Custom start date"
-                value={customStartDate}
-                onChange={(e) => setCustomStartDate(e.target.value)}
-                className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-              />
-              <span className="text-xs text-muted-foreground">–</span>
-              <input
-                type="date"
-                aria-label="Custom end date"
-                value={customEndDate}
-                onChange={(e) => setCustomEndDate(e.target.value)}
-                className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-              />
-            </div>
-          )}
+                {opt.label}
+              </option>
+            ))}
+          </select>
 
           {canManage && (
             <button
               type="button"
               onClick={() => setIsRecordOpen(true)}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+              className="col-start-2 row-start-1 justify-self-end h-[36px] sm:h-[39px] px-2.5 sm:px-3.5 rounded-[9px] bg-primary hover:bg-primary-hover text-primary-foreground text-[12px] sm:text-[13px] font-semibold inline-flex items-center gap-1 sm:gap-1.5 transition-colors shrink-0 cursor-pointer whitespace-nowrap shadow-[var(--shadow-card)]"
             >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Add Expense</span>
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="hidden sm:inline">Add expense</span>
+              <span className="sm:hidden">Expense</span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Custom Date Range Inputs (when period === 'custom') */}
+      {period === "custom" && (
+        <div className="rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)] flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="Custom start date"
+            value={customStartDate}
+            onChange={(e) => setCustomStartDate(e.target.value)}
+            className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-[13px] font-semibold text-foreground"
+          />
+          <span className="text-[13px] text-muted-foreground">–</span>
+          <input
+            type="date"
+            aria-label="Custom end date"
+            value={customEndDate}
+            onChange={(e) => setCustomEndDate(e.target.value)}
+            className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-[13px] font-semibold text-foreground"
+          />
+        </div>
+      )}
+
       {/* Query Error State */}
       {queryError && (
         <div
           role="alert"
-          className="p-3.5 rounded-[var(--radius)] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs font-semibold flex items-center gap-2"
+          className="p-3.5 rounded-[14px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-[13px] font-semibold flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>Unable to load expenses: {queryError}</span>
         </div>
       )}
 
-      {/* 2. Two Compact Solid KPI Cards (B-Inline mobile, Stacked desktop) */}
-      <KpiGrid columns="2" ariaLabel="Expense overview metrics">
-        <KpiCard
-          solid
-          density="responsive"
-          label="Total Expenses"
-          value={queryError ? "Unavailable" : formatINR(totalExpenses, totalExpenses % 1 !== 0)}
-          variant="slate"
-          icon={<Wallet />}
-          trend={
-            !queryError && comparisonBadge ? (
-              <span
-                className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
-                  comparisonBadge.isDecrease
-                    ? "bg-success-bg text-success-foreground"
-                    : "bg-destructive-bg text-destructive-foreground"
-                }`}
-              >
-                {comparisonBadge.label}
-              </span>
-            ) : undefined
+      {/* 3-Column Tinted KPI Cards (always 3-up, compact on 320px/390px) */}
+      <section
+        aria-label="Expense overview metrics"
+        className="grid grid-cols-3 gap-1.5 sm:gap-3"
+      >
+        <ExpenseKpiTile
+          tone="red"
+          label="Total spent"
+          value={
+            queryError
+              ? "—"
+              : formatINR(totalExpenses, totalExpenses % 1 !== 0)
           }
-          subtext={!queryError && !comparisonBadge ? activePeriodOption?.shortLabel : undefined}
+          badge={queryError ? "Unavailable" : comparisonBadge}
+          icon={Wallet}
+          onClick={() => setCategoryFilter(null)}
         />
 
-        <KpiCard
-          solid
-          density="responsive"
-          label="Number of Expenses"
-          value={queryError ? "Unavailable" : expenseCount}
-          variant="slate"
-          icon={<Receipt />}
-          subtext={queryError ? undefined : expenseCount === 1 ? "1 voucher" : `${expenseCount} vouchers`}
+        <ExpenseKpiTile
+          tone="blue"
+          label="Transactions"
+          value={queryError ? "—" : expenseCount}
+          badge={
+            queryError
+              ? "Unavailable"
+              : `${categoryBreakdown.items.length} ${
+                  categoryBreakdown.items.length === 1
+                    ? "category"
+                    : "categories"
+                }`
+          }
+          icon={Receipt}
+          onClick={() => setCategoryFilter(null)}
         />
-      </KpiGrid>
 
-      {/* 4. Exactly Two Graph Panels (Side-by-side on Desktop, Stacked on Mobile) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7">
-          <ExpenseTrendChart
-            buckets={trendBuckets}
-            periodLabel={activePeriodLabel}
-            groupingLabel={getGroupingLabel(activePeriodOption?.value || "this_month")}
-            error={queryError}
-          />
-        </div>
+        <ExpenseKpiTile
+          tone="amber"
+          label="Top category"
+          value={queryError ? "—" : topCategory ? topCategory.label : "—"}
+          badge={
+            queryError
+              ? "Unavailable"
+              : formatINR(topCategory ? topCategory.amount : 0)
+          }
+          icon={BarChart3}
+          compactValue
+          active={Boolean(topCategory && categoryFilter === topCategory.category)}
+          onClick={
+            topCategory
+              ? () =>
+                  setCategoryFilter((prev) =>
+                    prev === topCategory.category ? null : topCategory.category
+                  )
+              : undefined
+          }
+        />
+      </section>
 
-        <div className="lg:col-span-5">
-          <ExpenseCategoryDonutChart
-            total={categoryBreakdown.total}
-            items={categoryBreakdown.items}
-            periodLabel={activePeriodLabel}
-            error={queryError}
-          />
-        </div>
-      </div>
+      {/* Expense Breakdown Card (Interactive SVG Doughnut + Full Untruncated Legend Rows) */}
+      <ExpenseCategoryDonutChart
+        total={categoryBreakdown.total}
+        items={categoryBreakdown.items}
+        periodLabel={activePeriodLabel}
+        error={queryError}
+        selectedCategory={categoryFilter}
+        onSelectCategory={setCategoryFilter}
+      />
 
-      {/* 5. Compact Management Shortcuts */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4">
-        <Link
-          href={`/app/${gymId}/reports/financial`}
-          className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-border bg-card hover:border-primary/40 transition-colors"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-              <FileBarChart2 className="w-4 h-4" />
-            </div>
-            <span className="text-xs sm:text-sm font-bold text-foreground truncate">
-              Expense Reports
+      {/* Transactions Section */}
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground">
+            Transactions{" "}
+            <span className="text-muted-foreground font-semibold tabular-nums">
+              · {filteredTransactions.length}
             </span>
-          </div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        </Link>
+          </h2>
 
-        <button
-          type="button"
-          onClick={() => setIsCategoriesModalOpen(true)}
-          className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-border bg-card hover:border-primary/40 text-left transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-              <Bookmark className="w-4 h-4" />
-            </div>
-            <span className="text-xs sm:text-sm font-bold text-foreground truncate">
-              Manage Categories
-            </span>
-          </div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        </button>
-      </div>
+          <div className="flex items-center gap-2.5">
+            {isMultiBranch && (
+              <div className="relative shrink-0">
+                <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <select
+                  value={selectedBranchId}
+                  onChange={(e) => handleBranchChange(e.target.value)}
+                  aria-label="Filter by branch"
+                  className="h-[32px] pl-7 pr-6 rounded-lg bg-card border border-border-strong text-xs font-semibold text-foreground cursor-pointer"
+                >
+                  {canSelectAllBranches && (
+                    <option
+                      value="all"
+                      className="bg-popover text-popover-foreground"
+                    >
+                      All branches
+                    </option>
+                  )}
+                  {branches.map((b) => (
+                    <option
+                      key={b.id}
+                      value={b.id}
+                      className="bg-popover text-popover-foreground"
+                    >
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-      {/* 6. Recent Expenses Section */}
-      <div className="bg-card rounded-[var(--radius)] border border-border shadow-[var(--shadow-card)] p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-foreground truncate">
-              Recent Expenses
-            </h2>
-            <p className="text-xs text-muted-foreground truncate">
-              Latest records for {activePeriodLabel}
-            </p>
+            <Link
+              href={viewAllHref}
+              className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-primary hover:underline shrink-0 whitespace-nowrap"
+            >
+              <span>All records</span>
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
           </div>
-          <Link
-            href={viewAllHref}
-            className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline shrink-0"
-          >
-            <span>View All Expenses</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
         </div>
 
-        {queryError ? (
-          <div className="py-8 text-center text-xs text-destructive">
-            Failed to load recent expenses.
-          </div>
-        ) : recentExpenses.length === 0 ? (
-          <div className="py-10 text-center text-xs text-muted-foreground rounded-2xl bg-muted/20 border border-dashed border-border">
-            <p className="font-semibold text-foreground">
-              No expenses recorded for {activePeriodLabel.toLowerCase()}.
-            </p>
-            {canManage && (
+        {/* Search + Filters Button */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center">
+          <label className="relative min-w-0 block">
+            <Search
+              className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search expenses"
+              aria-label="Search expenses"
+              className="w-full h-[42px] pl-9 pr-8 rounded-[10px] bg-card border border-border-strong text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                onClick={() => setIsRecordOpen(true)}
-                className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline cursor-pointer"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear expense search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add your first expense</span>
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
-          </div>
-        ) : (
-          <div className="divide-y divide-border/70">
-            {recentExpenses.map((exp) => {
-              const Icon = getCategoryIcon(exp.category);
-              const colors = CATEGORY_VISUALS[exp.category] || CATEGORY_VISUALS.other;
-              const label = getCategoryLabel(exp.category);
-              const voucherId = formatVoucherId(exp.id);
+          </label>
 
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((prev) => !prev)}
+            className={`h-[42px] px-3.5 rounded-[10px] border text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              categoryFilter || filtersOpen
+                ? "border-primary/50 bg-accent text-foreground"
+                : "border-border-strong bg-card hover:bg-hover text-foreground"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Filters</span>
+            {categoryFilter && (
+              <span
+                className="w-2 h-2 rounded-full bg-primary shrink-0"
+                aria-label="Active category filter"
+              />
+            )}
+          </button>
+        </div>
+
+        {/* Expandable Category Filter Chips */}
+        {filtersOpen && (
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filter expenses by category"
+          >
+            <button
+              type="button"
+              onClick={() => setCategoryFilter(null)}
+              aria-pressed={categoryFilter === null}
+              className={`min-h-[32px] px-3 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer ${
+                categoryFilter === null
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card text-text-secondary border-border hover:text-foreground hover:bg-hover"
+              }`}
+            >
+              All
+            </button>
+            {categoryBreakdown.items.map((item) => {
+              const active = categoryFilter === item.category;
               return (
-                <div
-                  key={exp.id}
-                  className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+                <button
+                  key={item.category}
+                  type="button"
+                  onClick={() => setCategoryFilter(active ? null : item.category)}
+                  aria-pressed={active}
+                  className={`min-h-[32px] px-3 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer ${
+                    active
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-card text-text-secondary border-border hover:text-foreground hover:bg-hover"
+                  }`}
                 >
-                  {/* Left: Icon + Title / Category + Voucher */}
-                  <button
-                    type="button"
-                    onClick={() => setViewingExpense(exp)}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
-                  >
-                    <div
-                      className={`h-9 w-9 sm:h-10 sm:w-10 rounded-xl flex items-center justify-center shrink-0 ${colors.iconBg}`}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
-                        {exp.description || label}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground truncate flex items-center gap-1.5">
-                        <span className="font-mono">{voucherId}</span>
-                        <span>·</span>
-                        <span>{formatDate(exp.expense_date)}</span>
-                        <span className="hidden sm:inline">· {getPaymentMethodLabel(exp.payment_method)}</span>
-                      </div>
-                    </div>
-                  </button>
-
-                  {/* Desktop middle columns */}
-                  <div className="hidden md:flex items-center gap-4 shrink-0 text-xs">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getCategoryBadgeClass(
-                        exp.category
-                      )}`}
-                    >
-                      {label}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium w-28">
-                      <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                      {getPaymentMethodLabel(exp.payment_method)}
-                    </span>
-                  </div>
-
-                  {/* Right: Amount + Action Menu */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs sm:text-sm font-extrabold text-foreground tabular-nums">
-                      {formatINR(Number(exp.amount), Number(exp.amount) % 1 !== 0)}
-                    </span>
-
-                    <div className="relative">
-                      <button
-                        type="button"
-                        aria-label={`Actions for ${voucherId}`}
-                        aria-expanded={openMenuId === exp.id}
-                        onClick={() =>
-                          setOpenMenuId((prev) => (prev === exp.id ? null : exp.id))
-                        }
-                        className="h-9 w-9 inline-flex items-center justify-center rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        <MoreVertical className="w-4 h-4" />
-                      </button>
-
-                      {openMenuId === exp.id && (
-                        <>
-                          <div
-                            className="fixed inset-0 z-20"
-                            onClick={() => setOpenMenuId(null)}
-                          />
-                          <div className="absolute right-0 top-10 w-44 bg-popover text-popover-foreground border border-border rounded-2xl shadow-lg p-1.5 z-30 text-xs font-semibold">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setViewingExpense(exp);
-                              }}
-                              className="w-full h-9 flex items-center gap-2 px-3 rounded-xl hover:bg-muted cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-primary" />
-                              <span>View Voucher</span>
-                            </button>
-                            {canManage && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setEditingExpense(exp);
-                                }}
-                                className="w-full h-9 flex items-center gap-2 px-3 rounded-xl hover:bg-muted cursor-pointer"
-                              >
-                                <Edit2 className="w-3.5 h-3.5 text-foreground" />
-                                <span>Edit Expense</span>
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setDeletingExpense(exp);
-                                }}
-                                className="w-full h-9 flex items-center gap-2 px-3 rounded-xl hover:bg-destructive/10 text-destructive cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete Expense</span>
-                              </button>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  {item.label}
+                </button>
               );
             })}
+            {categoryBreakdown.items.length === 0 && (
+              <span className="text-[12px] text-muted-foreground py-1">
+                No categories in this period yet.
+              </span>
+            )}
           </div>
         )}
-      </div>
 
-      {/* Categories Info Modal (honest built-in categories dialog) */}
-      {isCategoriesModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="expense-categories-title"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsCategoriesModalOpen(false);
-          }}
-        >
-          <div className="bg-card text-card-foreground rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-border">
-            <div className="flex items-center justify-between pb-3.5 border-b border-border">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-primary/12 text-primary">
-                  <Bookmark className="w-4 h-4" />
-                </div>
-                <h3 id="expense-categories-title" className="text-sm font-black text-foreground">
-                  Expense Categories
-                </h3>
+        {/* Ledger Card */}
+        <div className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+          {queryError ? (
+            <div className="p-6 text-center text-xs text-destructive-foreground">
+              Failed to load expense transactions.
+            </div>
+          ) : filteredTransactions.length === 0 ? (
+            <div className="p-3.5">
+              <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-7 text-center space-y-1.5">
+                <p className="text-[13.5px] font-semibold text-foreground">
+                  {hasActiveFilter
+                    ? "No matching expenses"
+                    : `No expenses recorded in ${activePeriodLabel.toLowerCase()}`}
+                </p>
+                <p className="text-[12.5px] text-muted-foreground">
+                  {hasActiveFilter
+                    ? "Try clearing your search or category filter."
+                    : "Track rent, salaries, utilities, and equipment maintenance here."}
+                </p>
+                {hasActiveFilter ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter(null);
+                      setSearchQuery("");
+                    }}
+                    className="mt-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                ) : (
+                  canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setIsRecordOpen(true)}
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add your first expense</span>
+                    </button>
+                  )
+                )}
               </div>
-              <button
-                type="button"
-                aria-label="Close categories dialog"
-                onClick={() => setIsCategoriesModalOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-muted text-muted-foreground cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
-            <p className="text-xs text-muted-foreground mt-3 leading-relaxed">
-              Expense categories are system-defined across GymApra to keep reporting consistent.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {EXPENSE_CATEGORIES.map((c) => (
-                <span
-                  key={c.value}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${getCategoryBadgeClass(
-                    c.value
-                  )}`}
-                >
-                  <Hash className="w-3 h-3 opacity-70" />
-                  {c.label}
-                </span>
-              ))}
-            </div>
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsCategoriesModalOpen(false)}
-                className="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          ) : (
+            <div className="divide-y divide-divider">
+              {filteredTransactions.map((exp) => {
+                const Icon = getCategoryIcon(exp.category);
+                const colorVar =
+                  CATEGORY_CHART_COLORS[exp.category] || "var(--chart-1)";
+                const label = getCategoryLabel(exp.category);
+                const voucherId = formatVoucherId(exp.id);
 
-      {/* Modals (05-C, 05-D, 05-E, Voucher) */}
+                return (
+                  <div
+                    key={exp.id}
+                    className="px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-hover/50 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setViewingExpense(exp)}
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-[38px] h-[38px] rounded-[10px] border inline-flex items-center justify-center shrink-0"
+                        style={{
+                          color: colorVar,
+                          backgroundColor: `color-mix(in srgb, ${colorVar} 12%, var(--card))`,
+                          borderColor: `color-mix(in srgb, ${colorVar} 28%, var(--border))`,
+                        }}
+                      >
+                        <Icon className="w-[17px] h-[17px]" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13.5px] font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                          {exp.description || label}
+                        </div>
+                        <div className="text-[12px] text-muted-foreground truncate">
+                          {label}
+                          {isMultiBranch && exp.branch_name
+                            ? ` · ${exp.branch_name}`
+                            : ""}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      <div className="text-right">
+                        <div className="text-[13.5px] sm:text-[14px] font-bold text-foreground tabular-nums whitespace-nowrap">
+                          {formatINR(
+                            Number(exp.amount),
+                            Number(exp.amount) % 1 !== 0
+                          )}
+                        </div>
+                        <div className="text-[11.5px] text-muted-foreground whitespace-nowrap tabular-nums">
+                          {formatDate(exp.expense_date)}
+                        </div>
+                      </div>
+
+                      <div className="relative">
+                        <button
+                          type="button"
+                          aria-label={`Actions for ${voucherId}`}
+                          aria-expanded={openMenuId === exp.id}
+                          onClick={() =>
+                            setOpenMenuId((prev) =>
+                              prev === exp.id ? null : exp.id
+                            )
+                          }
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-hover text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+
+                        {openMenuId === exp.id && (
+                          <>
+                            <div
+                              className="fixed inset-0 z-20"
+                              onClick={() => setOpenMenuId(null)}
+                            />
+                            <div className="absolute right-0 top-9 w-44 bg-popover text-popover-foreground border border-border rounded-[var(--radius)] shadow-[var(--shadow-popover)] p-1.5 z-30 text-xs font-semibold">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setViewingExpense(exp);
+                                }}
+                                className="w-full h-9 flex items-center gap-2 px-3 rounded-lg hover:bg-hover cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-primary" />
+                                <span>View Voucher</span>
+                              </button>
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setEditingExpense(exp);
+                                  }}
+                                  className="w-full h-9 flex items-center gap-2 px-3 rounded-lg hover:bg-hover cursor-pointer"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5 text-foreground" />
+                                  <span>Edit Expense</span>
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setDeletingExpense(exp);
+                                  }}
+                                  className="w-full h-9 flex items-center gap-2 px-3 rounded-lg hover:bg-destructive-bg text-destructive-foreground cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete Expense</span>
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Modals (unchanged) */}
       <RecordExpenseModal
         gymId={gymId}
         branches={branches}

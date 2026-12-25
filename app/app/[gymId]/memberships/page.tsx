@@ -409,6 +409,7 @@ export default async function MembershipsPage({
       )}
       <MembershipsClient
         gymId={gymId}
+        gymName={authContext.gym.name}
         memberships={formattedMemberships}
         unassignedMembers={unassignedMembersList}
         offersUnavailable={Boolean(offersRes.error)}

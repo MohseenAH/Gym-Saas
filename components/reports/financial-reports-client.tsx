@@ -497,14 +497,14 @@ export function FinancialReportsClient({
         <div className="hidden sm:flex items-center gap-2">
           <button
             onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-[var(--shadow-card)]"
           >
             <Download className="w-3.5 h-3.5 text-muted-foreground" />
             Export CSV
           </button>
           <button
             onClick={handlePrintPDF}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:bg-muted/60 text-foreground transition-colors cursor-pointer shadow-[var(--shadow-card)]"
           >
             <Printer className="w-3.5 h-3.5 text-muted-foreground" />
             Print PDF
@@ -545,7 +545,7 @@ export function FinancialReportsClient({
       {/* PERIOD CONTROL BAR */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 no-print">
         {/* Desktop Period Pills */}
-        <div className="hidden sm:inline-flex items-center p-1 rounded-xl bg-card border border-border gap-1 shadow-xs">
+        <div className="hidden sm:inline-flex items-center p-1 rounded-xl bg-card border border-border gap-1 shadow-[var(--shadow-card)]">
           {(
             [
               { id: "today", label: "Today" },
@@ -560,7 +560,7 @@ export function FinancialReportsClient({
               onClick={() => setPeriod(item.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
                 period === item.id
-                  ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                  ? "bg-primary text-primary-foreground shadow-[var(--shadow-card)] font-semibold"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
               }`}
             >
@@ -574,7 +574,7 @@ export function FinancialReportsClient({
           <select
             value={period}
             onChange={(e) => setPeriod(e.target.value as ReportPeriod)}
-            className="w-full px-3 py-2 text-xs font-medium rounded-xl border border-border bg-card text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-xs"
+            className="w-full px-3 py-2 text-xs font-medium rounded-xl border border-border bg-card text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-[var(--shadow-card)]"
           >
             <option value="today">Today</option>
             <option value="weekly">Weekly</option>
@@ -602,9 +602,9 @@ export function FinancialReportsClient({
               <span
                 className={`text-[11px] font-medium flex items-center tabular-nums ${
                   collectionsComparison.isUp
-                    ? "text-emerald-600 [.dark_&]:text-emerald-400"
+                    ? "text-success-foreground"
                     : collectionsComparison.isDown
-                    ? "text-rose-500"
+                    ? "text-destructive-foreground"
                     : "text-muted-foreground"
                 }`}
               >
@@ -627,9 +627,9 @@ export function FinancialReportsClient({
               <span
                 className={`text-[11px] font-medium flex items-center tabular-nums ${
                   expensesComparison.isDown
-                    ? "text-emerald-600 [.dark_&]:text-emerald-400"
+                    ? "text-success-foreground"
                     : expensesComparison.isUp
-                    ? "text-rose-500"
+                    ? "text-destructive-foreground"
                     : "text-muted-foreground"
                 }`}
               >
@@ -664,7 +664,7 @@ export function FinancialReportsClient({
       {/* 4 VISUAL SECTIONS (Pure SVG / Tailwind — Zero External Chart Libraries) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* SECTION 1: INCOME VS EXPENSES (Proportional Comparison Bars) */}
-        <div className="col-span-full bg-card border border-border rounded-xl p-5 shadow-xs">
+        <div className="col-span-full bg-card border border-border rounded-xl p-5 shadow-[var(--shadow-card)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border/60">
             <div>
               <h2 className="text-sm font-semibold text-foreground">Income vs Expenses</h2>
@@ -676,8 +676,8 @@ export function FinancialReportsClient({
               <span
                 className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${
                   operatingDifference >= 0
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                    : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
+                    ? "bg-success-bg text-success-foreground border-success-border"
+                    : "bg-destructive-bg text-destructive-foreground border-destructive-border"
                 }`}
               >
                 {operatingDifference >= 0 ? "Operating Surplus" : "Operating Deficit"}:{" "}
@@ -719,7 +719,7 @@ export function FinancialReportsClient({
             >
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-muted-foreground" />
                   <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
                     Expenses (Recorded Vouchers)
                   </span>
@@ -731,7 +731,7 @@ export function FinancialReportsClient({
               </div>
               <div className="w-full h-3 rounded-full bg-muted/60 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-slate-400 dark:bg-slate-500 transition-all duration-500"
+                  className="h-full rounded-full bg-muted-foreground transition-all duration-500"
                   style={{ width: `${expensePct}%` }}
                 />
               </div>
@@ -740,7 +740,7 @@ export function FinancialReportsClient({
         </div>
 
         {/* SECTION 2: COLLECTIONS BY PAYMENT METHOD (Donut Chart + Legend) */}
-        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-xs">
+        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-[var(--shadow-card)]">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-border/60">
               <h2 className="text-sm font-semibold text-foreground">Collections by Method</h2>
@@ -806,7 +806,7 @@ export function FinancialReportsClient({
             <div className="space-y-2 w-full sm:w-auto">
               {paymentMethodData.items.length > 0 ? (
                 paymentMethodData.items.map((item, idx) => {
-                  const colors = ["bg-primary", "bg-sky-400", "bg-amber-400", "bg-purple-400", "bg-pink-400", "bg-slate-400"];
+                  const colors = ["bg-primary", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5", "bg-muted-foreground"];
                   const dotColor = colors[idx % colors.length];
 
                   return (
@@ -849,7 +849,7 @@ export function FinancialReportsClient({
         </div>
 
         {/* SECTION 3: EXPENSE BREAKDOWN (Horizontal Bars) */}
-        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-xs">
+        <div className="bg-card border border-border rounded-xl p-5 flex flex-col justify-between shadow-[var(--shadow-card)]">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-border/60">
               <h2 className="text-sm font-semibold text-foreground">Expense Breakdown</h2>
@@ -881,7 +881,7 @@ export function FinancialReportsClient({
                   </div>
                   <div className="w-full h-2 rounded-full bg-muted/60 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-slate-400 dark:bg-slate-500 transition-all duration-500"
+                      className="h-full rounded-full bg-muted-foreground transition-all duration-500"
                       style={{ width: `${cat.pct}%` }}
                     />
                   </div>
@@ -905,12 +905,12 @@ export function FinancialReportsClient({
         </div>
 
         {/* SECTION 4: PENDING DUES BY MEMBERSHIP PLAN (Horizontal Bars) */}
-        <div className="col-span-full bg-card border border-border rounded-xl p-5 shadow-xs">
+        <div className="col-span-full bg-card border border-border rounded-xl p-5 shadow-[var(--shadow-card)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border/60">
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-foreground">Pending Dues by Plan</h2>
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-warning-bg text-warning-foreground border border-warning-border">
                   Current snapshot
                 </span>
               </div>
@@ -936,7 +936,7 @@ export function FinancialReportsClient({
                 >
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
                       <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
                         {item.planName}
                       </span>
@@ -951,7 +951,7 @@ export function FinancialReportsClient({
                   </div>
                   <div className="w-full h-2 rounded-full bg-muted/60 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-amber-500 transition-all duration-500"
+                      className="h-full rounded-full bg-warning transition-all duration-500"
                       style={{ width: `${item.pct}%` }}
                     />
                   </div>

@@ -1092,11 +1092,11 @@ export function BulkImportModal({
                     <div className="min-w-0">
                       <label
                         htmlFor="bulk-import-branch"
-                        className="text-xs font-semibold text-foreground block"
+                        className="text-sm font-medium text-foreground block"
                       >
-                        Destination branch *
+                        Destination branch<span className="ml-0.5 text-destructive-foreground">*</span>
                       </label>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Explicitly select one authorized branch for this batch.
                       </p>
                     </div>
@@ -1112,7 +1112,7 @@ export function BulkImportModal({
                       setError(null);
                     }}
                     disabled={isPreviewing}
-                    className="rounded-lg border border-border-strong bg-input-bg px-3 py-2 text-xs sm:text-sm font-semibold text-foreground min-h-[40px] sm:min-w-[200px]"
+                    className="rounded-lg border border-border-strong bg-input-bg px-3 py-2 text-base md:text-sm font-normal text-foreground min-h-[40px] sm:min-w-[200px]"
                   >
                     <option value="">Select destination branch…</option>
                     {branches.map((b) => (
@@ -1136,7 +1136,7 @@ export function BulkImportModal({
                       aria-hidden="true"
                     />
                     <div className="space-y-1 min-w-0">
-                      <h3 className="text-sm font-bold text-warning-foreground">
+                      <h3 className="text-sm font-semibold text-warning-foreground">
                         Create a membership plan first
                       </h3>
                       <p className="text-xs text-warning-foreground/90 leading-relaxed">
@@ -1165,7 +1165,7 @@ export function BulkImportModal({
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-semibold text-foreground">
+                    <h3 className="text-sm font-semibold text-foreground">
                       Download GymApra migration templates
                     </h3>
                     <p className="text-xs text-muted-foreground leading-relaxed">
@@ -1301,7 +1301,7 @@ export function BulkImportModal({
                 <div className="flex items-start gap-2.5">
                   <Sparkles className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-semibold text-foreground">
+                    <h3 className="text-sm font-semibold text-foreground">
                       Preparing records from paper registers or another format?
                     </h3>
                     <p className="text-xs text-muted-foreground">
@@ -1343,11 +1343,11 @@ export function BulkImportModal({
                     aria-label="AI conversion prompt"
                     rows={7}
                     value={AI_CONVERSION_PROMPT}
-                    className="w-full rounded-lg border border-border-strong bg-input-bg p-2.5 text-xs text-foreground leading-relaxed"
+                    className="w-full rounded-lg border border-border-strong bg-input-bg p-2.5 text-base md:text-sm font-normal text-foreground leading-relaxed"
                   />
                 )}
 
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   Data handling notice: GymApra never sends member data to third-party AI tools automatically. Mask sensitive fields if converting offline and verify every row in Step 2 before saving.
                 </p>
               </div>
@@ -1355,7 +1355,7 @@ export function BulkImportModal({
               {/* E. GymApra Assisted Onboarding Support */}
               <div className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
-                  <h3 className="text-xs sm:text-sm font-semibold text-foreground">
+                  <h3 className="text-sm font-semibold text-foreground">
                     Let us help you migrate
                   </h3>
                   <p className="text-xs text-muted-foreground">
@@ -1426,7 +1426,7 @@ export function BulkImportModal({
               {/* Compact Summary Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div className="rounded-lg border border-border bg-card-elevated p-2.5">
-                  <p className="text-[11px] font-medium text-muted-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Total rows
                   </p>
                   <p className="text-lg font-bold text-foreground tabular-nums">
@@ -1434,7 +1434,7 @@ export function BulkImportModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-success-border bg-success-bg p-2.5">
-                  <p className="text-[11px] font-medium text-success-foreground">
+                  <p className="text-xs font-medium text-success-foreground">
                     Ready to import
                   </p>
                   <p className="text-lg font-bold text-success-foreground tabular-nums">
@@ -1442,7 +1442,7 @@ export function BulkImportModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-info-border bg-info-bg p-2.5">
-                  <p className="text-[11px] font-medium text-info-foreground">
+                  <p className="text-xs font-medium text-info-foreground">
                     Duplicates / Existing
                   </p>
                   <p className="text-lg font-bold text-info-foreground tabular-nums">
@@ -1450,7 +1450,7 @@ export function BulkImportModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-warning-border bg-warning-bg p-2.5">
-                  <p className="text-[11px] font-medium text-warning-foreground">
+                  <p className="text-xs font-medium text-warning-foreground">
                     Needs attention
                   </p>
                   <p className="text-lg font-bold text-warning-foreground tabular-nums">
@@ -1462,7 +1462,7 @@ export function BulkImportModal({
               </div>
 
               {/* Migration Breakdown Callout */}
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground bg-surface-subtle rounded-lg border border-border px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground bg-surface-subtle rounded-lg border border-border px-3 py-2">
                 <span>
                   Unmatched plans:{" "}
                   <strong className="text-foreground">
@@ -1580,7 +1580,7 @@ export function BulkImportModal({
                                 )}
 
                                 {row.reasons.length > 0 && (
-                                  <p className="text-[11px] text-destructive-foreground">
+                                  <p className="text-xs font-medium text-destructive-foreground">
                                     {row.reasons.join(" · ")}
                                   </p>
                                 )}
@@ -1594,7 +1594,7 @@ export function BulkImportModal({
                 })}
               </div>
 
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Opening balances are preserved at migration without creating false payment revenue. Existing members are skipped safely without exposing sibling-branch details.
               </p>
             </div>
@@ -1617,7 +1617,7 @@ export function BulkImportModal({
                   <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
                 )}
                 <div className="space-y-1 min-w-0">
-                  <h3 className="text-sm font-bold">
+                  <h3 className="text-sm font-semibold">
                     {executionResult.success && executionResult.failedCount === 0
                       ? "Migration completed"
                       : executionResult.importedCount > 0 || executionResult.alreadyImportedCount > 0
@@ -1641,7 +1641,7 @@ export function BulkImportModal({
               {/* Execution Result Metrics */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div className="rounded-lg border border-success-border bg-card-elevated p-3">
-                  <p className="text-[11px] font-medium text-muted-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Imported
                   </p>
                   <p className="text-xl font-bold text-success-foreground tabular-nums">
@@ -1649,7 +1649,7 @@ export function BulkImportModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-border bg-card-elevated p-3">
-                  <p className="text-[11px] font-medium text-muted-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Already imported
                   </p>
                   <p className="text-xl font-bold text-foreground tabular-nums">
@@ -1657,7 +1657,7 @@ export function BulkImportModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-border bg-card-elevated p-3">
-                  <p className="text-[11px] font-medium text-muted-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Skipped
                   </p>
                   <p className="text-xl font-bold text-foreground tabular-nums">
@@ -1671,7 +1671,7 @@ export function BulkImportModal({
                       : "border-border bg-card-elevated"
                   }`}
                 >
-                  <p className="text-[11px] font-medium text-muted-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Failed
                   </p>
                   <p
@@ -1689,7 +1689,7 @@ export function BulkImportModal({
               {executionResult.failedRows.length > 0 && (
                 <div className="rounded-lg border border-destructive-border bg-card overflow-hidden">
                   <div className="px-3.5 py-2.5 bg-destructive-bg/50 border-b border-destructive-border flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-destructive-foreground">
+                    <span className="text-sm font-semibold text-destructive-foreground">
                       Failed rows ({executionResult.failedRows.length}) — fix and retry safely
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1730,7 +1730,7 @@ export function BulkImportModal({
                             {item.phone}
                           </span>
                         </div>
-                        <p className="text-[11px] text-destructive-foreground">
+                        <p className="text-xs font-medium text-destructive-foreground">
                           {item.reason}
                         </p>
                       </div>
@@ -1776,7 +1776,7 @@ export function BulkImportModal({
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Download import report</span>
                 </button>
-                <span className="text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   Completed in {executionResult.durationMs} ms
                 </span>
               </div>

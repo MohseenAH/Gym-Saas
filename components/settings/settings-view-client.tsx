@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { APP_TIMEZONE_FULL_LABEL } from "@/lib/config/timezone";
+import { NOTICES_ENABLED } from "@/lib/navigation/app-nav";
 import {
   Settings,
   Building2,
@@ -400,9 +401,10 @@ export function SettingsViewClient({
                 <div className="min-w-0">
                   <label
                     htmlFor="settings-gym-name"
-                    className="block text-xs font-semibold text-foreground mb-1.5"
+                    className="block text-sm font-medium text-foreground mb-1.5"
                   >
-                    Gym Name <span className="text-destructive">*</span>
+                    Gym name{" "}
+                    <span className="ml-0.5 text-destructive-foreground">*</span>
                   </label>
                   <input
                     id="settings-gym-name"
@@ -411,16 +413,16 @@ export function SettingsViewClient({
                     minLength={2}
                     value={gymName}
                     onChange={(e) => setGymName(e.target.value)}
-                    className="w-full h-11 px-3.5 bg-background border border-input rounded-lg text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+                    className="w-full h-11 px-3.5 bg-background border border-input rounded-lg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
                 </div>
 
                 <div className="min-w-0">
                   <label
                     htmlFor="settings-gym-phone"
-                    className="block text-xs font-semibold text-foreground mb-1.5"
+                    className="block text-sm font-medium text-foreground mb-1.5"
                   >
-                    Primary Contact Phone / WhatsApp
+                    Primary contact phone / WhatsApp
                   </label>
                   <div className="relative">
                     <Phone className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -431,7 +433,7 @@ export function SettingsViewClient({
                       value={gymPhone}
                       onChange={(e) => setGymPhone(e.target.value)}
                       placeholder="+91 98765 43210"
-                      className="w-full h-11 pl-10 pr-3.5 bg-background border border-input rounded-lg text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+                      className="w-full h-11 pl-10 pr-3.5 bg-background border border-input rounded-lg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
                 </div>
@@ -439,9 +441,9 @@ export function SettingsViewClient({
                 <div className="min-w-0">
                   <label
                     htmlFor="settings-gym-email"
-                    className="block text-xs font-semibold text-foreground mb-1.5"
+                    className="block text-sm font-medium text-foreground mb-1.5"
                   >
-                    Business Email
+                    Business email
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -451,7 +453,7 @@ export function SettingsViewClient({
                       value={gymEmail}
                       onChange={(e) => setGymEmail(e.target.value)}
                       placeholder="desk@yourgym.in"
-                      className="w-full h-11 pl-10 pr-3.5 bg-background border border-input rounded-lg text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+                      className="w-full h-11 pl-10 pr-3.5 bg-background border border-input rounded-lg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
                 </div>
@@ -459,9 +461,9 @@ export function SettingsViewClient({
                 <div className="min-w-0">
                   <label
                     htmlFor="settings-gym-address"
-                    className="block text-xs font-semibold text-foreground mb-1.5"
+                    className="block text-sm font-medium text-foreground mb-1.5"
                   >
-                    Business Address (Shown on Receipts)
+                    Business address (shown on receipts)
                   </label>
                   <div className="relative">
                     <MapPin className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -472,7 +474,7 @@ export function SettingsViewClient({
                       value={gymAddress}
                       onChange={(e) => setGymAddress(e.target.value)}
                       placeholder="123 MG Road, Pune"
-                      className="w-full h-11 pl-10 pr-3.5 bg-background border border-input rounded-lg text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+                      className="w-full h-11 pl-10 pr-3.5 bg-background border border-input rounded-lg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>
                 </div>
@@ -727,13 +729,15 @@ export function SettingsViewClient({
                 <span>Follow-ups &amp; Scripts</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
-              <Link
-                href={`/app/${gymId}/notices`}
-                className="min-h-10 px-3.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5"
-              >
-                <span>Notice Board</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Link>
+              {NOTICES_ENABLED && (
+                <Link
+                  href={`/app/${gymId}/notices`}
+                  className="min-h-10 px-3.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5"
+                >
+                  <span>Notice Board</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
             </div>
           </div>
         );
@@ -878,8 +882,8 @@ export function SettingsViewClient({
             {/* Pilot Code Redemption Form */}
             <div className="pt-2 space-y-3">
               <div>
-                <h3 className="text-sm font-bold text-foreground">
-                  Redeem Gym Pilot Invite Code
+                <h3 className="text-sm font-semibold text-foreground">
+                  Redeem gym pilot invite code
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Enter an official partner pilot code to extend your workspace
@@ -915,7 +919,7 @@ export function SettingsViewClient({
                   placeholder="Enter pilot invite code"
                   value={pilotCode}
                   onChange={(e) => setPilotCode(e.target.value)}
-                  className="flex-1 h-11 px-3.5 bg-background border border-input rounded-lg text-sm uppercase font-mono font-bold text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  className="flex-1 h-11 px-3.5 bg-background border border-input rounded-lg text-base md:text-sm uppercase font-mono font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 placeholder:normal-case focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
                 <button
                   type="submit"
@@ -1176,17 +1180,17 @@ export function SettingsViewClient({
               {gymInitial}
             </div>
             <div>
-              <div className="font-bold text-sm text-foreground">
+              <div className="font-semibold text-sm text-foreground">
                 {gymName || initialGymName}
               </div>
               <div className="text-xs text-muted-foreground">
                 Sample payment receipt
               </div>
             </div>
-            <div className="text-2xl font-bold text-[var(--success-foreground)]">
+            <div className="text-2xl font-bold tabular-nums text-[var(--success-foreground)]">
               ₹1,500
             </div>
-            <div className="space-y-1.5 text-xs border-t border-divider pt-2.5 text-left">
+            <div className="space-y-1.5 text-sm border-t border-divider pt-2.5 text-left">
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">Method</span>
                 <span className="font-semibold text-foreground">UPI</span>
@@ -1196,13 +1200,13 @@ export function SettingsViewClient({
                 <span className="font-semibold text-foreground">Paid</span>
               </div>
             </div>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Preview only. No payment record was created.
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="p-3.5 rounded-lg border border-border bg-[var(--card-elevated)] text-xs text-foreground leading-relaxed whitespace-pre-wrap">
+            <div className="p-3.5 rounded-lg border border-border bg-[var(--card-elevated)] text-sm font-normal text-foreground leading-relaxed whitespace-pre-wrap">
               {`Hi Rahul,\n\nYour membership at ${
                 gymName || initialGymName
               } expires soon. Please contact the gym front desk to renew.\n\nThank you!`}

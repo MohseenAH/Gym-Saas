@@ -7,36 +7,38 @@ import {
   useRef,
   useSyncExternalStore,
   startTransition,
+  type CSSProperties,
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Archive,
-  ArrowUpDown,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
-  CreditCard,
   Edit2,
+  ExternalLink,
   Eye,
   FileEdit,
   History,
   Hourglass,
+  LayoutGrid,
+  List,
   Loader2,
   MessageSquareText,
   Phone,
   Plus,
   RefreshCw,
   Search,
-  Target,
+  SlidersHorizontal,
   Upload,
   Wallet,
   X,
   XCircle,
 } from "lucide-react";
-import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import {
@@ -275,6 +277,113 @@ function toActionChannel(
   return "call";
 }
 
+type SemanticTone = "blue" | "amber" | "red" | "purple" | "green" | "orange";
+
+const TONE_VARS: Record<SemanticTone, CSSProperties> = {
+  green: {
+    "--tone": "var(--success-foreground)",
+    "--tone-solid": "var(--success)",
+    "--tone-bg": "var(--success-bg)",
+    "--tone-edge": "var(--success-border)",
+    "--tone-soft": "color-mix(in srgb, var(--success) 13%, var(--card))",
+  } as CSSProperties,
+  blue: {
+    "--tone": "var(--info-foreground)",
+    "--tone-solid": "var(--info)",
+    "--tone-bg": "var(--info-bg)",
+    "--tone-edge": "var(--info-border)",
+    "--tone-soft": "color-mix(in srgb, var(--info) 13%, var(--card))",
+  } as CSSProperties,
+  amber: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--warning)",
+    "--tone-bg": "var(--warning-bg)",
+    "--tone-edge": "var(--warning-border)",
+    "--tone-soft": "color-mix(in srgb, var(--warning) 14%, var(--card))",
+  } as CSSProperties,
+  purple: {
+    "--tone": "var(--chart-4)",
+    "--tone-solid": "var(--chart-4)",
+    "--tone-bg": "color-mix(in srgb, var(--chart-4) 11%, var(--card))",
+    "--tone-edge": "color-mix(in srgb, var(--chart-4) 30%, var(--border))",
+    "--tone-soft": "color-mix(in srgb, var(--chart-4) 14%, var(--card))",
+  } as CSSProperties,
+  orange: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--chart-3)",
+    "--tone-bg": "color-mix(in srgb, var(--chart-3) 12%, var(--card))",
+    "--tone-edge": "color-mix(in srgb, var(--chart-3) 32%, var(--border))",
+    "--tone-soft": "color-mix(in srgb, var(--chart-3) 15%, var(--card))",
+  } as CSSProperties,
+  red: {
+    "--tone": "var(--destructive-foreground)",
+    "--tone-solid": "var(--destructive)",
+    "--tone-bg": "var(--destructive-bg)",
+    "--tone-edge": "var(--destructive-border)",
+    "--tone-soft": "color-mix(in srgb, var(--destructive) 13%, var(--card))",
+  } as CSSProperties,
+};
+
+function FollowUpKpiTile({
+  tone,
+  label,
+  value,
+  active,
+  onClick,
+  icon: Icon,
+}: {
+  tone: SemanticTone;
+  label: string;
+  value: string | number;
+  active: boolean;
+  onClick: () => void;
+  icon: typeof Calendar;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      style={{
+        ...TONE_VARS[tone],
+        background: "linear-gradient(135deg, var(--tone-bg) 0%, var(--card) 86%)",
+        borderColor: active ? "var(--tone-solid)" : "var(--tone-edge)",
+      }}
+      className={`group relative isolate overflow-hidden flex flex-col justify-between gap-1.5 min-w-0 w-full rounded-[12px] sm:rounded-[14px] border px-3 py-2.5 sm:px-3.5 sm:py-3 text-left shadow-[var(--shadow-card)] transition-all duration-150 ease-out motion-reduce:transition-none sm:hover:-translate-y-0.5 hover:shadow-[var(--shadow-elevated)] active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+        active ? "ring-1 ring-inset ring-[var(--tone-solid)]" : ""
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 inset-x-3 h-[2px] opacity-85"
+        style={{
+          background:
+            "linear-gradient(90deg, var(--tone-solid), transparent 82%)",
+        }}
+      />
+      <div className="flex items-center justify-between gap-1.5 min-w-0">
+        <span className="text-[11.5px] sm:text-[12.5px] font-semibold text-text-secondary leading-tight truncate">
+          {label}
+        </span>
+        <span
+          className="hidden sm:inline-flex w-[26px] h-[26px] rounded-[7px] border items-center justify-center shrink-0"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="w-3.5 h-3.5" />
+        </span>
+      </div>
+      <span className="text-[19px] sm:text-[22px] font-bold tracking-[-0.025em] text-foreground leading-[1.12] tabular-nums truncate">
+        {value}
+      </span>
+    </button>
+  );
+}
+
 function generateIdemKey(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -365,8 +474,10 @@ export function FollowUpsClient({
   );
   const [selectedPlanId, setSelectedPlanId] = useState<string>("all");
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState(12);
 
   // Runtime notice / local migration state
   const [actionBanner, setActionBanner] = useState<string | null>(null);
@@ -1306,48 +1417,86 @@ export function FollowUpsClient({
 
   const categorySectionTitle =
     activeTab === "expiring"
-      ? "Expiring memberships"
+      ? "Expiring soon"
       : activeTab === "pending"
       ? "Pending dues"
       : activeTab === "overdue"
-      ? "Expired memberships"
+      ? "Expired"
       : activeTab === "trial_ending"
-      ? "Trials ending soon"
+      ? "Trial ending"
       : activeTab === "promised"
-      ? "Promised payments"
-      : "Members requiring attention";
+      ? "Promised"
+      : "Follow-up queue";
+
+  const activityCountByMemberId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const act of allActivitiesList) {
+      counts.set(act.memberId, (counts.get(act.memberId) || 0) + 1);
+    }
+    return counts;
+  }, [allActivitiesList]);
+
+  const branchSubtitleLabel = useMemo(() => {
+    if (selectedBranchId === "all") {
+      return isMultiBranch ? "All branches" : branches[0]?.name || gymName;
+    }
+    return (
+      branches.find((b) => b.id === selectedBranchId)?.name || gymName
+    );
+  }, [selectedBranchId, isMultiBranch, branches, gymName]);
+
+  const hasSecondaryFilters =
+    selectedPlanId !== "all" ||
+    sortBy !== "urgency" ||
+    (canSelectAllBranches && selectedBranchId !== "all");
+
+  const hasAnyActiveFilter =
+    activeTab !== "all" || hasSecondaryFilters || searchQuery.trim().length > 0;
 
   return (
-    <div className="space-y-4 text-foreground">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <Target className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
-            Follow-ups &amp; Dues
-          </h1>
-        </div>
+    <div className="space-y-3.5 sm:space-y-4 text-foreground">
+      {/* Header: Follow-ups & dues + branch & total due subtitle left | Script library button right */}
+      {sectionTab !== "scripts" && (
+        <div className="flex flex-wrap items-start sm:items-center justify-between gap-2.5">
+          <div className="min-w-0 space-y-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight truncate">
+              Follow-ups &amp; dues
+            </h1>
+            <p className="text-[12.5px] sm:text-[13px] text-muted-foreground truncate tabular-nums">
+              {branchSubtitleLabel}
+              {pendingTotal !== null
+                ? ` · ₹${pendingTotal.toLocaleString("en-IN")} due`
+                : ""}
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <span className="text-xs font-medium text-muted-foreground">
-            {formatDisplayDate(todayStr)}
-          </span>
-          {canRecordPayments && (
-            <button
-              type="button"
-              onClick={() => openPaymentModal()}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Record payment</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {sectionTab === "queue" ? (
+              <button
+                type="button"
+                onClick={() => setSectionTab("scripts")}
+                className="min-h-[38px] px-3 sm:px-3.5 rounded-[9px] bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-[var(--shadow-card)]"
+              >
+                <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                <span>Script library</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSectionTab("queue")}
+                className="min-h-[38px] px-3 sm:px-3.5 rounded-[9px] border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>Follow-ups</span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Sync / Migration Notice Banner */}
       {actionBanner && (
-        <div className="rounded-lg border border-info-border bg-info-bg text-info-foreground px-3.5 py-2.5 text-xs flex items-center justify-between gap-3">
+        <div className="rounded-[12px] border border-info-border bg-info-bg text-info-foreground px-3.5 py-2.5 text-xs flex items-center justify-between gap-3">
           <span>{actionBanner}</span>
           <button
             type="button"
@@ -1361,7 +1510,7 @@ export function FollowUpsClient({
       )}
 
       {activeDbMigrationNeeded && (
-        <div className="rounded-lg border border-warning-border bg-warning-bg text-warning-foreground px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5">
+        <div className="rounded-[12px] border border-warning-border bg-warning-bg text-warning-foreground px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5">
           <span>
             This browser has legacy follow-up notes or scripts saved locally.
             Import them into your gym&apos;s permanent history once.
@@ -1382,73 +1531,61 @@ export function FollowUpsClient({
         </div>
       )}
 
-      {/* 3-Tab Underline Navigation: Follow-ups | Activity logs | Scripts */}
-      <nav
-        role="tablist"
-        aria-label="Follow-up sections"
-        className="flex items-center gap-1 border-b border-border overflow-x-auto"
-      >
-        {(
-          [
-            { id: "queue", label: "Follow-ups", icon: Clock },
-            { id: "logs", label: "Activity logs", icon: History },
-            { id: "scripts", label: "Scripts", icon: MessageSquareText },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = sectionTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setSectionTab(tab.id)}
-              className={`min-h-[42px] px-3 sm:px-4 py-2 border-b-2 text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? "border-primary text-primary"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Compact Section Switcher (visible in Activity logs; hidden in queue & standalone Script library) */}
+      {sectionTab === "logs" && (
+        <nav
+          role="tablist"
+          aria-label="Follow-up sections"
+          className="flex sm:inline-flex w-full sm:w-auto p-1 rounded-[var(--radius)] border border-border bg-muted gap-1"
+        >
+          {(
+            [
+              { id: "queue", label: "Follow-ups", icon: Clock },
+              { id: "logs", label: "Activity logs", icon: History },
+              { id: "scripts", label: "Script library", icon: MessageSquareText },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = sectionTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSectionTab(tab.id)}
+                className={`flex-1 sm:flex-none min-h-[36px] px-2.5 sm:px-3.5 py-1.5 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                  active
+                    ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                    : "text-muted-foreground border border-transparent hover:text-foreground"
+                }`}
+              >
+                <Icon
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    active ? "text-primary" : ""
+                  }`}
+                />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* SECTION 1: FOLLOW-UPS QUEUE */}
       {sectionTab === "queue" && (
-        <div className="space-y-4">
-          {/* Compact KPI Filters (B-Inline mobile, Stacked desktop) */}
-          <KpiGrid ariaLabel="Follow-up categories">
-            <KpiCard
-              solid
-              density="responsive"
-              label="Expiring soon"
-              value={expiringMembers.length}
-              variant="amber"
-              icon={<Calendar />}
-              subtext="1 – 7 days"
-              active={activeTab === "expiring"}
-              onClick={() => {
-                setActiveTab((prev) =>
-                  prev === "expiring" ? "all" : "expiring"
-                );
-                setCurrentPage(1);
-              }}
-            />
-            {pendingTotal !== null && (
-              <KpiCard
-                solid
-                density="responsive"
+        <div className="space-y-3.5 sm:space-y-4">
+          {/* Tinted Clickable KPI Filter Cards (real app categories only) */}
+          <section
+            aria-label="Follow-up categories"
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(145px,1fr))] gap-2 sm:gap-2.5"
+          >
+            {canViewFinancials && (
+              <FollowUpKpiTile
+                tone="blue"
                 label="Pending dues"
-                value={`₹${pendingTotal.toLocaleString("en-IN")}`}
-                variant="green"
-                icon={<Wallet />}
-                subtext={`${pendingMembers.length} ${
-                  pendingMembers.length === 1 ? "member" : "members"
-                }`}
+                value={pendingMembers.length}
+                icon={Wallet}
                 active={activeTab === "pending"}
                 onClick={() => {
                   setActiveTab((prev) =>
@@ -1458,14 +1595,24 @@ export function FollowUpsClient({
                 }}
               />
             )}
-            <KpiCard
-              solid
-              density="responsive"
+            <FollowUpKpiTile
+              tone="amber"
+              label="Expiring soon"
+              value={expiringMembers.length}
+              icon={Calendar}
+              active={activeTab === "expiring"}
+              onClick={() => {
+                setActiveTab((prev) =>
+                  prev === "expiring" ? "all" : "expiring"
+                );
+                setCurrentPage(1);
+              }}
+            />
+            <FollowUpKpiTile
+              tone="red"
               label="Expired"
               value={overdueMembers.length}
-              variant="red"
-              icon={<XCircle />}
-              subtext="Requires renewal"
+              icon={XCircle}
               active={activeTab === "overdue"}
               onClick={() => {
                 setActiveTab((prev) =>
@@ -1475,14 +1622,11 @@ export function FollowUpsClient({
               }}
             />
             {showTrialCard && (
-              <KpiCard
-                solid
-                density="responsive"
+              <FollowUpKpiTile
+                tone="purple"
                 label="Trial ending"
                 value={trialEndingMembers.length}
-                variant="purple"
-                icon={<Hourglass />}
-                subtext="1 – 3 days"
+                icon={Hourglass}
                 active={activeTab === "trial_ending"}
                 onClick={() => {
                   setActiveTab((prev) =>
@@ -1492,77 +1636,41 @@ export function FollowUpsClient({
                 }}
               />
             )}
-          </KpiGrid>
+            {promisedMembers.length > 0 && (
+              <FollowUpKpiTile
+                tone="green"
+                label="Promised"
+                value={promisedMembers.length}
+                icon={CheckCircle2}
+                active={activeTab === "promised"}
+                onClick={() => {
+                  setActiveTab((prev) =>
+                    prev === "promised" ? "all" : "promised"
+                  );
+                  setCurrentPage(1);
+                }}
+              />
+            )}
+          </section>
 
-          {/* Members Requiring Attention Panel */}
-          <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                  {categorySectionTitle}
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  {filteredAndSorted.length} of {branchMembers.length} members
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                {promisedMembers.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab((prev) =>
-                        prev === "promised" ? "all" : "promised"
-                      );
-                      setCurrentPage(1);
-                    }}
-                    className={`min-h-[30px] px-2.5 rounded-md border text-xs font-semibold cursor-pointer ${
-                      activeTab === "promised"
-                        ? "bg-accent text-accent-foreground border-primary"
-                        : "bg-card text-muted-foreground border-border hover:text-foreground"
-                    }`}
-                  >
-                    Promised ({promisedMembers.length})
-                  </button>
-                )}
-
-                {(activeTab !== "all" ||
-                  selectedPlanId !== "all" ||
-                  (canSelectAllBranches && selectedBranchId !== "all") ||
-                  searchQuery) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab("all");
-                      setSelectedPlanId("all");
-                      if (canSelectAllBranches && selectedBranchId !== "all") {
-                        handleBranchFilterChange("all");
-                      }
-                      setSearchQuery("");
-                      setCurrentPage(1);
-                    }}
-                    className="text-xs font-semibold text-accent-foreground hover:underline cursor-pointer"
-                  >
-                    Clear filters
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Search + Sort + Plan/Branch Filters */}
-            <div className="flex flex-col md:flex-row md:items-center gap-2">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {/* Search + Filters button + Desktop-only Grid/List switcher */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_auto_auto] gap-2 items-center">
+              <label className="relative min-w-0 block">
+                <Search
+                  className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
-                  type="text"
+                  type="search"
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
                     setCurrentPage(1);
                   }}
-                  placeholder="Search member by name or phone..."
-                  aria-label="Search follow-up members"
-                  className="w-full min-h-[38px] pl-9 pr-8 rounded-lg bg-input-bg border border-input text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  placeholder="Search by name or phone"
+                  aria-label="Search follow-ups"
+                  className="w-full h-[44px] pl-9 pr-8 rounded-[10px] bg-card border border-border-strong text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 {searchQuery && (
                   <button
@@ -1572,29 +1680,97 @@ export function FollowUpsClient({
                       setCurrentPage(1);
                     }}
                     aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
-              </div>
+              </label>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex items-center">
-                  <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 pointer-events-none" />
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    aria-label="Sort follow-ups"
-                    className="min-h-[38px] pl-8 pr-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-                  >
-                    <option value="urgency">Sort: Urgency</option>
-                    {canViewFinancials && (
-                      <option value="balance">Sort: Balance</option>
-                    )}
-                    <option value="name">Sort: Name</option>
-                  </select>
-                </div>
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen((prev) => !prev)}
+                className={`h-[44px] px-3.5 rounded-[10px] border text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                  filtersOpen || hasSecondaryFilters
+                    ? "border-primary/50 bg-accent text-foreground"
+                    : "border-border-strong bg-card hover:bg-hover text-foreground"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>Filters</span>
+                {hasSecondaryFilters && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
+                  />
+                )}
+              </button>
+
+              {/* Desktop-only Grid / List switcher */}
+              <div
+                role="group"
+                aria-label="View layout"
+                className="hidden lg:inline-flex h-[44px] p-1 rounded-[10px] border border-border-strong bg-card items-center gap-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "grid"}
+                  onClick={() => setViewMode("grid")}
+                  title="Grid view"
+                  aria-label="Grid view"
+                  className={`h-full px-2.5 rounded-[7px] inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${
+                    viewMode === "grid"
+                      ? "bg-muted text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Grid</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "list"}
+                  onClick={() => setViewMode("list")}
+                  title="List view"
+                  aria-label="List view"
+                  className={`h-full px-2.5 rounded-[7px] inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${
+                    viewMode === "list"
+                      ? "bg-muted text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span>List</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Expandable Filter Controls */}
+            {filtersOpen && (
+              <div className="rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)] flex flex-wrap items-center gap-2">
+                <select
+                  value={activeTab}
+                  onChange={(e) => {
+                    setActiveTab(e.target.value as CategoryTab);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Filter by category"
+                  className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
+                >
+                  <option value="all">All follow-ups</option>
+                  {canViewFinancials && (
+                    <option value="pending">Pending dues</option>
+                  )}
+                  <option value="expiring">Expiring soon</option>
+                  <option value="overdue">Expired</option>
+                  {showTrialCard && (
+                    <option value="trial_ending">Trial ending</option>
+                  )}
+                  {promisedMembers.length > 0 && (
+                    <option value="promised">Promised</option>
+                  )}
+                </select>
 
                 {visiblePlans.length > 0 && (
                   <select
@@ -1604,7 +1780,7 @@ export function FollowUpsClient({
                       setCurrentPage(1);
                     }}
                     aria-label="Filter by plan"
-                    className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
+                    className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
                   >
                     <option value="all">All plans</option>
                     {visiblePlans.map((p) => (
@@ -1615,12 +1791,25 @@ export function FollowUpsClient({
                   </select>
                 )}
 
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  aria-label="Sort follow-ups"
+                  className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
+                >
+                  <option value="urgency">Sort: Priority</option>
+                  {canViewFinancials && (
+                    <option value="balance">Sort: Highest dues</option>
+                  )}
+                  <option value="name">Sort: Name A–Z</option>
+                </select>
+
                 {isMultiBranch && (
                   <select
                     value={selectedBranchId}
                     onChange={(e) => handleBranchFilterChange(e.target.value)}
                     aria-label="Filter by branch"
-                    className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
+                    className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
                   >
                     {canSelectAllBranches && (
                       <option value="all">All branches</option>
@@ -1632,288 +1821,569 @@ export function FollowUpsClient({
                     ))}
                   </select>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => setSectionTab("logs")}
+                  className="h-[38px] px-3 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto"
+                >
+                  <History className="w-3.5 h-3.5 shrink-0" />
+                  <span>Activity logs</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Queue Section */}
+          <section className="space-y-2.5">
+            {/* Queue Header: category · count + Reset button */}
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground truncate">
+                {categorySectionTitle}{" "}
+                <span className="text-muted-foreground font-semibold tabular-nums">
+                  · {filteredAndSorted.length}
+                </span>
+              </h2>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hasAnyActiveFilter) {
+                      setActiveTab("all");
+                      setSelectedPlanId("all");
+                      setSortBy("urgency");
+                      setFiltersOpen(false);
+                      if (canSelectAllBranches && selectedBranchId !== "all") {
+                        handleBranchFilterChange("all");
+                      }
+                      setSearchQuery("");
+                      setCurrentPage(1);
+                    } else {
+                      setSectionTab("logs");
+                    }
+                  }}
+                  className={`text-[12.5px] font-semibold hover:underline cursor-pointer whitespace-nowrap ${
+                    hasAnyActiveFilter
+                      ? "text-warning-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {hasAnyActiveFilter ? "Reset" : "Activity logs"}
+                </button>
               </div>
             </div>
 
-            {/* Expandable Follow-up Member Cards Grid */}
             {paginatedMembers.length === 0 && balancesUnavailable ? (
-              <p role="status">Payment follow-ups are unavailable. Refresh to retry.</p>
+              <div
+                role="status"
+                className="rounded-[14px] border border-warning-border bg-warning-bg px-4 py-5 text-xs font-semibold text-warning-foreground text-center"
+              >
+                Payment follow-ups are unavailable. Refresh to retry.
+              </div>
             ) : paginatedMembers.length === 0 ? (
-              <div className="py-10 text-center space-y-1">
-                <CheckCircle2 className="w-7 h-7 text-success-foreground mx-auto" />
-                <p className="text-sm font-bold text-foreground">
-                  {branchMembers.length > 0
-                    ? "No matching members"
-                    : "No follow-ups required"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {branchMembers.length > 0
-                    ? "Try clearing filters or changing your search."
-                    : "Members needing renewal or fee follow-up will appear here."}
-                </p>
+              <div className="rounded-[14px] border border-border bg-card p-3 sm:p-4 shadow-[var(--shadow-card)]">
+                <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-7 text-center space-y-1">
+                  <CheckCircle2 className="w-6 h-6 text-success-foreground mx-auto mb-1" />
+                  <p className="text-[13.5px] font-semibold text-foreground">
+                    {branchMembers.length > 0
+                      ? "No matching members"
+                      : "No follow-ups required"}
+                  </p>
+                  <p className="text-[12.5px] text-muted-foreground">
+                    {branchMembers.length > 0
+                      ? "Try clearing filters or changing your search."
+                      : "Members needing renewal or fee follow-up will appear here."}
+                  </p>
+                </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 items-start">
-                {paginatedMembers.map((member) => {
-                  const isOpen = expandedMemberId === member.id;
-                  const cleanPhone = (member.phone || "").replace(/\D/g, "");
-                  const hasPhone = cleanPhone.length >= 7;
-                  const activeState =
-                    optimisticStates[member.id] || member.followUpState;
-                  const localStatus = followUpStatuses[member.id];
+              <>
+                {/* Unified Compact Grid Cards (mobile & tablet always; desktop when viewMode === 'grid') */}
+                <div
+                  className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 items-start ${
+                    viewMode === "list" ? "lg:hidden" : ""
+                  }`}
+                >
+                  {paginatedMembers.map((member) => {
+                    const isOpen = expandedMemberId === member.id;
+                    const cleanPhone = (member.phone || "").replace(/\D/g, "");
+                    const hasPhone = cleanPhone.length >= 7;
+                    const activeState =
+                      optimisticStates[member.id] || member.followUpState;
+                    const localStatus = followUpStatuses[member.id];
+                    const logCount = activityCountByMemberId.get(member.id) || 0;
 
-                  const statusLabel = member.isTrialEnding
-                    ? "Trial"
-                    : member.isOverdue
-                    ? "Expired"
-                    : member.isExpiring
-                    ? "Expiring soon"
-                    : "Active";
+                    const isDuePrimary =
+                      canViewFinancials &&
+                      member.isBalanceKnown !== false &&
+                      member.dueAmount > 0;
 
-                  const statusClass =
-                    member.isOverdue
+                    const accentBorderClass = isDuePrimary
+                      ? "border-l-[var(--info)]"
+                      : member.isOverdue
+                      ? "border-l-[var(--destructive)]"
+                      : member.isTrialEnding
+                      ? "border-l-[var(--chart-4)]"
+                      : member.isExpiring
+                      ? "border-l-[var(--warning)]"
+                      : "border-l-[var(--success)]";
+
+                    const avatarToneClass = isDuePrimary
+                      ? "bg-info-bg text-info-foreground border-info-border"
+                      : member.isOverdue
                       ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
                       : member.isExpiring || member.isTrialEnding
                       ? "bg-warning-bg text-warning-foreground border-warning-border"
                       : "bg-success-bg text-success-foreground border-success-border";
 
-                  const stateSummary = dbPersistenceReady
-                    ? activeState?.lastOutcome
-                      ? `${normalizeChannelLabel(
-                          activeState.lastChannel || "call"
-                        )} · ${activeState.lastOutcome}`
-                      : null
-                    : localStatus
-                    ? `Note (this browser): ${localStatus}`
-                    : null;
+                    const statusLabel = member.isTrialEnding
+                      ? "Trial"
+                      : member.isOverdue
+                      ? "Expired"
+                      : member.isExpiring
+                      ? "Expiring"
+                      : activeState?.status === "promised"
+                      ? "Promised"
+                      : "Active";
 
-                  return (
-                    <article
-                      key={member.id}
-                      className="min-w-0 rounded-[10px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedMemberId((prev) =>
-                            prev === member.id ? null : member.id
-                          )
-                        }
-                        aria-expanded={isOpen}
-                        className="w-full p-3 text-left grid gap-2 hover:bg-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    const statusBadgeClass = member.isOverdue
+                      ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
+                      : member.isTrialEnding
+                      ? "bg-[color-mix(in_srgb,var(--chart-4)_12%,var(--card))] text-[var(--chart-4)] border-[color-mix(in_srgb,var(--chart-4)_32%,var(--border))]"
+                      : member.isExpiring
+                      ? "bg-warning-bg text-warning-foreground border-warning-border"
+                      : activeState?.status === "promised"
+                      ? "bg-info-bg text-info-foreground border-info-border"
+                      : "bg-success-bg text-success-foreground border-success-border";
+
+                    const rightMetricText = isDuePrimary
+                      ? `₹${member.dueAmount.toLocaleString("en-IN")}`
+                      : member.formattedEndDate;
+
+                    const rightMetricClass = isDuePrimary
+                      ? "text-[14px] text-info-foreground"
+                      : member.isOverdue
+                      ? "text-[12.5px] text-destructive-foreground"
+                      : member.isExpiring
+                      ? "text-[12.5px] text-warning-foreground"
+                      : "text-[12.5px] text-muted-foreground";
+
+                    const noteLine = dbPersistenceReady
+                      ? activeState?.lastNote ||
+                        (activeState?.lastOutcome
+                          ? `${normalizeChannelLabel(
+                              activeState.lastChannel || "call"
+                            )} · ${activeState.lastOutcome}`
+                          : "No follow-up logged yet")
+                      : localStatus
+                      ? `Note: ${localStatus}`
+                      : "No follow-up logged yet";
+
+                    return (
+                      <article
+                        key={member.id}
+                        className={`min-w-0 rounded-[12px] border border-border border-l-[3px] ${accentBorderClass} bg-card p-[11px] sm:p-3 shadow-[var(--shadow-card)] flex flex-col gap-2`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            aria-hidden="true"
-                            className="w-9 h-9 rounded-full bg-accent text-accent-foreground border border-border font-bold text-xs flex items-center justify-center shrink-0"
+                        {/* Compact Header: Avatar + Name/Plan + Right Stack (Amount/Date over Status Badge) + Chevron + Profile Link */}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedMemberId((prev) =>
+                                prev === member.id ? null : member.id
+                              )
+                            }
+                            aria-expanded={isOpen}
+                            aria-controls={`fdetails-${member.id}`}
+                            className="flex-1 min-w-0 flex items-center gap-2.5 text-left rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            {getInitials(member.fullName)}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <strong className="text-[13.5px] font-bold text-foreground block leading-tight break-words">
-                              {member.fullName}
-                            </strong>
-                            <span className="text-xs text-muted-foreground block truncate mt-0.5">
-                              {member.planName}
-                              {isMultiBranch && member.branchName
-                                ? ` · ${member.branchName}`
-                                : ""}
+                            <span
+                              aria-hidden="true"
+                              className={`w-9 h-9 rounded-[10px] border text-[11.5px] font-bold flex items-center justify-center shrink-0 ${avatarToneClass}`}
+                            >
+                              {getInitials(member.fullName)}
                             </span>
-                          </div>
-                          <span
-                            className={`shrink-0 px-2 py-0.5 rounded-[5px] border text-[11px] font-semibold ${statusClass}`}
-                          >
-                            {statusLabel}
-                          </span>
-                          <ChevronRight
-                            aria-hidden="true"
-                            className={`w-4 h-4 text-muted-foreground transition-transform motion-reduce:transition-none shrink-0 ${
-                              isOpen ? "rotate-90" : ""
-                            }`}
-                          />
-                        </div>
 
-                        {/* Multiple Follow-up Reason Tags */}
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {member.isExpiring && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border">
-                              {member.daysDiff === 0
-                                ? "Expires today"
-                                : `Expires in ${member.daysDiff}d`}
-                            </span>
-                          )}
-                          {member.isTrialEnding && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-semibold bg-info-bg text-info-foreground border border-info-border">
-                              {member.daysDiff === 0
-                                ? "Trial ends today"
-                                : `Trial ${member.daysDiff}d left`}
-                            </span>
-                          )}
-                          {member.isOverdue && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-semibold bg-destructive-bg text-destructive-foreground border border-destructive-border">
-                              Expired {Math.abs(member.daysDiff)}d ago
-                            </span>
-                          )}
-                          {canViewFinancials && member.isPending && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border tabular-nums">
-                              ₹{member.dueAmount.toLocaleString("en-IN")} due
-                            </span>
-                          )}
-                          {activeState?.status === "promised" &&
-                            activeState.promiseDate && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-[5px] text-[11px] font-semibold bg-info-bg text-info-foreground border border-info-border">
-                                Promised{" "}
-                                {formatDisplayDate(activeState.promiseDate)}
+                            <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                              <span className="text-[13.5px] sm:text-[14px] font-semibold text-foreground leading-tight truncate">
+                                {member.fullName}
                               </span>
-                            )}
-                        </div>
+                              <span className="text-[12px] text-muted-foreground leading-tight truncate">
+                                {member.planName}
+                                {isMultiBranch && member.branchName
+                                  ? ` · ${member.branchName}`
+                                  : ""}
+                              </span>
+                            </span>
 
-                        {/* Last follow-up contact indicator */}
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                          <span className="truncate">
-                            {stateSummary
-                              ? stateSummary
-                              : dbPersistenceReady
-                              ? "No follow-up logged yet"
-                              : "No outcome logged on this browser"}
-                          </span>
-                          {!stateSummary && (
-                            <b className="text-foreground shrink-0">
-                              Needs follow-up
-                            </b>
-                          )}
-                        </div>
-                      </button>
-
-                      {/* Expanded Details */}
-                      {isOpen && (
-                        <div className="border-t border-divider p-3 space-y-2.5 text-xs bg-card">
-                          <dl className="grid grid-cols-2 gap-2">
-                            <div className="min-w-0">
-                              <dt className="text-[11px] text-muted-foreground">
-                                Expiry date
-                              </dt>
-                              <dd className="font-semibold text-foreground mt-0.5">
-                                {formatDisplayDate(member.endDate)}
-                              </dd>
-                            </div>
-                            {canViewFinancials && (
-                              <div className="min-w-0">
-                                <dt className="text-[11px] text-muted-foreground">
-                                  Pending balance
-                                </dt>
-                                <dd
-                                  className={`font-semibold mt-0.5 tabular-nums ${
-                                    member.isBalanceKnown === false
-                                      ? "text-muted-foreground"
-                                      : member.dueAmount > 0
-                                        ? "text-warning-foreground"
-                                        : "text-foreground"
-                                  }`}
-                                >
-                                  {balancesUnavailable ? "Unavailable" : member.isBalanceKnown === false
-                                    ? "Not recorded"
-                                    : `₹${member.dueAmount.toLocaleString(
-                                        "en-IN"
-                                      )}`}
-                                </dd>
-                              </div>
-                            )}
-                            {activeState?.nextFollowUpDate && (
-                              <div className="min-w-0 col-span-2">
-                                <dt className="text-[11px] text-muted-foreground">
-                                  Next follow-up scheduled
-                                </dt>
-                                <dd className="font-semibold text-foreground mt-0.5">
-                                  {formatDisplayDate(
-                                    activeState.nextFollowUpDate
-                                  )}
-                                </dd>
-                              </div>
-                            )}
-                          </dl>
-
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-divider">
-                            {hasPhone ? (
-                              <a
-                                href={`tel:${cleanPhone}`}
-                                onClick={() =>
-                                  void recordInitiatedTouch(member, "call")
-                                }
-                                className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-semibold inline-flex items-center justify-center gap-1.5"
+                            <span className="flex flex-col items-end justify-center gap-[3px] shrink-0">
+                              <span
+                                className={`font-bold leading-none tabular-nums whitespace-nowrap ${rightMetricClass}`}
                               >
-                                <Phone className="w-3.5 h-3.5 shrink-0" />
-                                <span>Call</span>
-                              </a>
-                            ) : (
-                              <span className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border bg-muted text-muted-foreground font-semibold inline-flex items-center justify-center gap-1.5 opacity-60">
-                                <Phone className="w-3.5 h-3.5 shrink-0" />
-                                <span>No phone</span>
+                                {rightMetricText}
                               </span>
-                            )}
+                              <span
+                                className={`inline-flex items-center h-[19px] px-1.5 rounded-[5px] border text-[10px] font-semibold leading-none whitespace-nowrap ${statusBadgeClass}`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </span>
 
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={`w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
+                                isOpen ? "rotate-180 text-foreground" : ""
+                              }`}
+                            />
+                          </button>
+
+                          <Link
+                            href={`/app/${gymId}/members/${member.id}`}
+                            aria-label={`View profile for ${member.fullName}`}
+                            title="View profile"
+                            className="w-7 h-7 rounded-[7px] border border-border bg-muted/70 text-muted-foreground hover:text-primary hover:border-primary/40 hover:bg-accent inline-flex items-center justify-center shrink-0 transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
+
+                        {/* Expandable Details */}
+                        {isOpen && (
+                          <div
+                            id={`fdetails-${member.id}`}
+                            className="flex flex-col gap-2"
+                          >
+                            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-divider">
+                              <div className="min-w-0">
+                                <span className="block text-[10.5px] text-muted-foreground truncate">
+                                  Phone
+                                </span>
+                                {hasPhone ? (
+                                  <a
+                                    href={`tel:${cleanPhone}`}
+                                    onClick={() =>
+                                      void recordInitiatedTouch(member, "call")
+                                    }
+                                    className="block text-[12px] font-semibold text-foreground hover:text-primary hover:underline truncate tabular-nums"
+                                  >
+                                    {member.phone}
+                                  </a>
+                                ) : (
+                                  <span className="block text-[12px] text-muted-foreground">
+                                    —
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="min-w-0">
+                                <span className="block text-[10.5px] text-muted-foreground truncate">
+                                  {member.isOverdue ? "Expired" : "Expiry"}
+                                </span>
+                                <span className="block text-[12px] font-semibold text-foreground truncate tabular-nums">
+                                  {member.formattedEndDate}
+                                </span>
+                              </div>
+
+                              <div className="min-w-0">
+                                <span className="block text-[10.5px] text-muted-foreground truncate">
+                                  Contact history
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLogMemberFilterId(member.id);
+                                    setSectionTab("logs");
+                                  }}
+                                  className="block text-[12px] font-semibold text-foreground hover:text-primary hover:underline truncate tabular-nums cursor-pointer"
+                                >
+                                  {logCount} {logCount === 1 ? "log" : "logs"}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 min-w-0">
+                              <p
+                                className="flex-1 min-w-0 text-[12px] text-muted-foreground truncate"
+                                title={noteLine}
+                              >
+                                {noteLine}
+                              </p>
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                {canRecordPayments && member.dueAmount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentModal(member)}
+                                    className="text-[11.5px] font-semibold text-primary hover:underline cursor-pointer whitespace-nowrap"
+                                  >
+                                    Record payment
+                                  </button>
+                                )}
+                                {canManageMembers && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setRenewMember(member)}
+                                    className="text-[11.5px] font-semibold text-muted-foreground hover:text-foreground hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    <span>Renew</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 3-Column Bottom Action Bar: Call | WhatsApp | Log */}
+                        <div className="grid grid-cols-3 gap-2">
+                          {hasPhone ? (
+                            <a
+                              href={`tel:${cleanPhone}`}
+                              onClick={() =>
+                                void recordInitiatedTouch(member, "call")
+                              }
+                              className="h-[32px] px-2 rounded-[8px] border border-info-border bg-info-bg text-info-foreground text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap"
+                            >
+                              <Phone className="w-3.5 h-3.5 shrink-0" />
+                              <span>Call</span>
+                            </a>
+                          ) : (
+                            <span className="h-[32px] px-2 rounded-[8px] border border-border bg-muted text-muted-foreground text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 opacity-60 whitespace-nowrap">
+                              <Phone className="w-3.5 h-3.5 shrink-0" />
+                              <span>Call</span>
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={!hasPhone}
+                            onClick={() => handleWhatsApp(member)}
+                            className="h-[32px] px-2 rounded-[8px] border border-success-border bg-success-bg text-success-foreground text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>WhatsApp</span>
+                          </button>
+
+                          {canManageMembers ? (
                             <button
                               type="button"
-                              disabled={!hasPhone}
-                              onClick={() => handleWhatsApp(member)}
-                              className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-success-foreground font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+                              onClick={() => openLogDialog(member, "Call")}
+                              className="h-[32px] px-2 rounded-[8px] border border-border-strong bg-card hover:bg-hover text-foreground text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
-                              <span>WhatsApp</span>
+                              <FileEdit className="w-3.5 h-3.5 shrink-0" />
+                              <span>Log</span>
                             </button>
-
+                          ) : (
                             <Link
                               href={`/app/${gymId}/members/${member.id}`}
-                              className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                              className="h-[32px] px-2 rounded-[8px] border border-border-strong bg-card hover:bg-hover text-foreground text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                             >
-                              <span>View profile</span>
-                              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              <span>Profile</span>
                             </Link>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                            {canManageMembers ? (
-                              <button
-                                type="button"
-                                onClick={() => openLogDialog(member, "Call")}
-                                className="text-xs font-semibold text-accent-foreground hover:underline inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <FileEdit className="w-3.5 h-3.5" />
-                                <span>Log outcome</span>
-                              </button>
-                            ) : (
-                              <span />
-                            )}
-
-                            <div className="flex items-center gap-3">
-                              {canRecordPayments && member.dueAmount > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => openPaymentModal(member)}
-                                  className="text-xs font-semibold text-success-foreground hover:underline inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <CreditCard className="w-3.5 h-3.5" />
-                                  <span>Collect dues</span>
-                                </button>
-                              )}
-                              {canManageMembers && (
-                                <button
-                                  type="button"
-                                  onClick={() => setRenewMember(member)}
-                                  className="text-xs font-semibold text-accent-foreground hover:underline inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <RefreshCw className="w-3.5 h-3.5" />
-                                  <span>Renew</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
+                          )}
                         </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop List View (lg+ only when viewMode === 'list') */}
+                {viewMode === "list" && (
+                  <div className="hidden lg:block rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/70 text-muted-foreground font-semibold border-b border-border text-[11px]">
+                        <tr>
+                          <th className="py-2.5 pl-4 pr-3">Member</th>
+                          <th className="py-2.5 px-3">Membership plan</th>
+                          <th className="py-2.5 px-3">Status</th>
+                          <th className="py-2.5 px-3">Expiry</th>
+                          {canViewFinancials && (
+                            <th className="py-2.5 px-3 text-right">
+                              Pending dues
+                            </th>
+                          )}
+                          <th className="py-2.5 px-3 text-right">Contact</th>
+                          <th className="py-2.5 pr-4 w-8" aria-label="Open" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-divider">
+                        {paginatedMembers.map((member) => {
+                          const cleanPhone = (member.phone || "").replace(
+                            /\D/g,
+                            ""
+                          );
+                          const hasPhone = cleanPhone.length >= 7;
+                          const activeState =
+                            optimisticStates[member.id] || member.followUpState;
+                          const isDuePrimary =
+                            canViewFinancials &&
+                            member.isBalanceKnown !== false &&
+                            member.dueAmount > 0;
+
+                          const avatarToneClass = isDuePrimary
+                            ? "bg-info-bg text-info-foreground border-info-border"
+                            : member.isOverdue
+                            ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
+                            : member.isExpiring || member.isTrialEnding
+                            ? "bg-warning-bg text-warning-foreground border-warning-border"
+                            : "bg-success-bg text-success-foreground border-success-border";
+
+                          const statusLabel = member.isTrialEnding
+                            ? "Trial"
+                            : member.isOverdue
+                            ? "Expired"
+                            : member.isExpiring
+                            ? "Expiring"
+                            : activeState?.status === "promised"
+                            ? "Promised"
+                            : "Active";
+
+                          const statusBadgeClass = member.isOverdue
+                            ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
+                            : member.isTrialEnding
+                            ? "bg-[color-mix(in_srgb,var(--chart-4)_12%,var(--card))] text-[var(--chart-4)] border-[color-mix(in_srgb,var(--chart-4)_32%,var(--border))]"
+                            : member.isExpiring
+                            ? "bg-warning-bg text-warning-foreground border-warning-border"
+                            : activeState?.status === "promised"
+                            ? "bg-info-bg text-info-foreground border-info-border"
+                            : "bg-success-bg text-success-foreground border-success-border";
+
+                          return (
+                            <tr
+                              key={member.id}
+                              onClick={() =>
+                                router.push(`/app/${gymId}/members/${member.id}`)
+                              }
+                              className="hover:bg-hover/60 transition-colors cursor-pointer"
+                            >
+                              <td className="py-2.5 pl-4 pr-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    aria-hidden="true"
+                                    className={`w-8 h-8 rounded-[9px] border text-[11px] font-bold flex items-center justify-center shrink-0 ${avatarToneClass}`}
+                                  >
+                                    {getInitials(member.fullName)}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-semibold text-foreground truncate">
+                                      {member.fullName}
+                                    </div>
+                                    {isMultiBranch && member.branchName && (
+                                      <div className="text-[11px] text-muted-foreground truncate">
+                                        {member.branchName}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="py-2.5 px-3 text-foreground truncate max-w-[180px]">
+                                {member.planName}
+                              </td>
+
+                              <td className="py-2.5 px-3">
+                                <span
+                                  className={`inline-flex items-center h-[21px] px-2 rounded-full border text-[11px] font-semibold whitespace-nowrap ${statusBadgeClass}`}
+                                >
+                                  {statusLabel}
+                                </span>
+                              </td>
+
+                              <td
+                                className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${
+                                  member.isOverdue
+                                    ? "text-destructive-foreground font-semibold"
+                                    : member.isExpiring
+                                    ? "text-warning-foreground font-semibold"
+                                    : "text-muted-foreground"
+                                }`}
+                              >
+                                {member.formattedEndDate}
+                              </td>
+
+                              {canViewFinancials && (
+                                <td className="py-2.5 px-3 text-right whitespace-nowrap tabular-nums">
+                                  {balancesUnavailable ? (
+                                    <span className="text-muted-foreground">
+                                      —
+                                    </span>
+                                  ) : member.dueAmount > 0 ? (
+                                    <span className="font-bold text-[13.5px] text-info-foreground">
+                                      ₹
+                                      {member.dueAmount.toLocaleString("en-IN")}
+                                    </span>
+                                  ) : (
+                                    <span className="text-muted-foreground">
+                                      ₹0
+                                    </span>
+                                  )}
+                                </td>
+                              )}
+
+                              <td
+                                className="py-2.5 px-3 text-right"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  {hasPhone ? (
+                                    <a
+                                      href={`tel:${cleanPhone}`}
+                                      onClick={() =>
+                                        void recordInitiatedTouch(
+                                          member,
+                                          "call"
+                                        )
+                                      }
+                                      aria-label={`Call ${member.fullName}`}
+                                      title={`Call ${member.fullName}`}
+                                      className="w-8 h-8 rounded-[8px] border border-info-border bg-info-bg text-info-foreground inline-flex items-center justify-center hover:opacity-90"
+                                    >
+                                      <Phone className="w-3.5 h-3.5" />
+                                    </a>
+                                  ) : (
+                                    <span className="w-8 h-8 rounded-[8px] border border-border bg-muted text-muted-foreground inline-flex items-center justify-center opacity-50">
+                                      <Phone className="w-3.5 h-3.5" />
+                                    </span>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    disabled={!hasPhone}
+                                    onClick={() => handleWhatsApp(member)}
+                                    aria-label={`WhatsApp ${member.fullName}`}
+                                    title={`WhatsApp ${member.fullName}`}
+                                    className="w-8 h-8 rounded-[8px] border border-success-border bg-success-bg text-success-foreground inline-flex items-center justify-center hover:opacity-90 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <WhatsAppIcon className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  {canManageMembers && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openLogDialog(member, "Call")
+                                      }
+                                      aria-label={`Log contact for ${member.fullName}`}
+                                      title="Log contact"
+                                      className="w-8 h-8 rounded-[8px] border border-border-strong bg-card hover:bg-hover text-foreground inline-flex items-center justify-center cursor-pointer"
+                                    >
+                                      <FileEdit className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+
+                              <td className="py-2.5 pr-4 text-right text-muted-foreground">
+                                <ChevronRight className="w-4 h-4 ml-auto" />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
 
             <p className="text-[11px] text-muted-foreground">
@@ -1924,7 +2394,7 @@ export function FollowUpsClient({
             {/* Pagination */}
             {totalPages > 1 && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-divider text-xs text-muted-foreground">
-                <span>
+                <span className="tabular-nums">
                   Showing {(safePage - 1) * rowsPerPage + 1}–
                   {Math.min(safePage * rowsPerPage, filteredAndSorted.length)}{" "}
                   of {filteredAndSorted.length}
@@ -1962,9 +2432,9 @@ export function FollowUpsClient({
                     aria-label="Rows per page"
                     className="h-8 px-2 rounded-lg border border-border bg-input-bg text-foreground font-semibold"
                   >
-                    <option value={10}>10</option>
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
+                    <option value={12}>12</option>
+                    <option value={24}>24</option>
+                    <option value={48}>48</option>
                   </select>
                 </div>
               </div>
@@ -2106,42 +2576,69 @@ export function FollowUpsClient({
 
       {/* SECTION 3: MESSAGE SCRIPTS LIBRARY */}
       {sectionTab === "scripts" && (
-        <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                Message scripts
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {dbPersistenceReady
-                  ? "Shared gym templates used when opening WhatsApp reminders."
-                  : "Templates used when opening WhatsApp reminders (saved in this browser)."}
-              </p>
+        <div className="space-y-4">
+          {/* Clean libraryPage()-style header: ← Follow-ups + Script library heading & subtitle */}
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setSectionTab("queue")}
+              className="inline-flex items-center gap-1 min-h-[34px] text-[13px] font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Follow-ups</span>
+            </button>
+
+            <div className="flex flex-wrap items-start sm:items-end justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight">
+                  Script library
+                </h2>
+                <p className="text-[13px] text-muted-foreground leading-relaxed">
+                  {dbPersistenceReady
+                    ? `Shared WhatsApp reminder templates for ${gymName}. Each link uses the selected member’s details.`
+                    : `WhatsApp reminder templates for ${gymName} (saved in this browser). Each link uses the selected member’s details.`}
+                </p>
+              </div>
+
+              {canCustomizeScripts && (
+                <button
+                  type="button"
+                  onClick={openCreateScriptDialog}
+                  className="min-h-[40px] px-3.5 rounded-[9px] bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap shadow-[var(--shadow-card)]"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>New script</span>
+                </button>
+              )}
             </div>
-            {canCustomizeScripts && (
-              <button
-                type="button"
-                onClick={openCreateScriptDialog}
-                className="min-h-[36px] px-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New script</span>
-              </button>
-            )}
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {/* Search & Category filter row (preserves existing handlers) */}
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-2 items-center">
+            <label className="relative min-w-0 block">
+              <Search
+                className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
               <input
-                type="text"
+                type="search"
                 value={scriptSearch}
                 onChange={(e) => setScriptSearch(e.target.value)}
                 placeholder="Search message scripts..."
                 aria-label="Search message scripts"
-                className="w-full min-h-[38px] pl-9 pr-3 rounded-lg bg-input-bg border border-input text-xs text-foreground placeholder:text-muted-foreground"
+                className="w-full h-[42px] pl-9 pr-8 rounded-[10px] bg-card border border-border-strong text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
-            </div>
+              {scriptSearch && (
+                <button
+                  type="button"
+                  onClick={() => setScriptSearch("")}
+                  aria-label="Clear script search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </label>
 
             <select
               value={scriptCategoryFilter}
@@ -2151,7 +2648,7 @@ export function FollowUpsClient({
                 )
               }
               aria-label="Filter scripts by category"
-              className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
+              className="h-[42px] px-3 rounded-[10px] bg-card border border-border-strong text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
               <option value="all">All categories</option>
               {Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => (
@@ -2162,76 +2659,90 @@ export function FollowUpsClient({
             </select>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {filteredScripts.map((script) => {
-              const renderedSample = interpolateMemberScript(
-                script.template,
-                getScriptPreviewSample(script.key)
-              );
+          {/* Responsive 2-column numbered script cards matching libraryPage() */}
+          {filteredScripts.length === 0 ? (
+            <div className="rounded-[14px] border border-border bg-card p-3 sm:p-4 shadow-[var(--shadow-card)]">
+              <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-7 text-center space-y-1">
+                <p className="text-[13.5px] font-semibold text-foreground">
+                  No scripts match your filters
+                </p>
+                <p className="text-[12.5px] text-muted-foreground">
+                  Try clearing your search or category filter.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filteredScripts.map((script, idx) => {
+                const renderedSample = interpolateMemberScript(
+                  script.template,
+                  getScriptPreviewSample(script.key)
+                );
+                const indexLabel = String(idx + 1).padStart(2, "0");
 
-              return (
-                <article
-                  key={script.key}
-                  className="rounded-[var(--radius)] border border-border bg-card p-3.5 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-foreground break-words">
+                return (
+                  <article
+                    key={script.key}
+                    className="rounded-[14px] border border-border bg-card p-4 sm:p-[18px] shadow-[var(--shadow-card)] flex flex-col justify-between gap-3.5 transition-colors hover:border-border-strong"
+                  >
+                    <div className="space-y-2.5 min-w-0">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <h3 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground leading-snug break-words min-w-0">
+                          <span className="text-primary font-bold tabular-nums mr-1.5">
+                            {indexLabel}
+                          </span>
                           {script.title}
                         </h3>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-muted text-muted-foreground border border-border shrink-0 whitespace-nowrap">
                           {script.categoryLabel}
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold bg-muted text-muted-foreground border border-border shrink-0">
-                        Sample preview
-                      </span>
+
+                      <p className="text-[14px] leading-[1.65] text-text-secondary whitespace-pre-line break-words">
+                        {renderedSample}
+                      </p>
                     </div>
 
-                    <p className="text-xs text-foreground/90 leading-relaxed break-words">
-                      {renderedSample}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-divider flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewScriptKey(script.key)}
-                      className="flex-1 min-h-[36px] px-2.5 py-1 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5 shrink-0" />
-                      <span>Preview</span>
-                    </button>
-                    {canCustomizeScripts && (
+                    <div className="pt-3 border-t border-divider flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => openEditScriptDialog(script)}
-                        className="flex-1 min-h-[36px] px-2.5 py-1 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        onClick={() => setPreviewScriptKey(script.key)}
+                        className="flex-1 min-h-[38px] px-3 py-1.5 rounded-[9px] border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        <Edit2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>Edit</span>
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span>Preview</span>
                       </button>
-                    )}
-                    {canCustomizeScripts &&
-                      dbPersistenceReady &&
-                      script.id &&
-                      !script.isDefault && (
+                      {canCustomizeScripts && (
                         <button
                           type="button"
-                          onClick={() => void handleArchiveScript(script)}
-                          aria-label={`Archive ${script.title}`}
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg border border-border-strong bg-card hover:bg-hover text-muted-foreground text-xs font-semibold inline-flex items-center justify-center cursor-pointer"
+                          onClick={() => openEditScriptDialog(script)}
+                          className="flex-1 min-h-[38px] px-3 py-1.5 rounded-[9px] border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          <Archive className="w-3.5 h-3.5 shrink-0" />
+                          <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Edit</span>
                         </button>
                       )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
+                      {canCustomizeScripts &&
+                        dbPersistenceReady &&
+                        script.id &&
+                        !script.isDefault && (
+                          <button
+                            type="button"
+                            onClick={() => void handleArchiveScript(script)}
+                            aria-label={`Archive ${script.title}`}
+                            title={`Archive ${script.title}`}
+                            className="min-h-[38px] w-[38px] rounded-[9px] border border-border-strong bg-card hover:bg-hover text-muted-foreground hover:text-destructive-foreground inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                          >
+                            <Archive className="w-3.5 h-3.5 shrink-0" />
+                          </button>
+                        )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
 
       {/* Log Call / WhatsApp / Desk / Promise Dialog */}
@@ -2280,12 +2791,12 @@ export function FollowUpsClient({
         <form
           id="log-followup-form"
           onSubmit={handleSaveLog}
-          className="space-y-3 text-xs"
+          className="space-y-4 text-sm"
         >
           {logError && (
             <div
               role="alert"
-              className="p-2.5 rounded-lg bg-destructive-bg border border-destructive-border text-destructive-foreground font-semibold"
+              className="p-2.5 rounded-lg bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs font-medium"
             >
               {logError}
             </div>
@@ -2294,7 +2805,7 @@ export function FollowUpsClient({
           <div>
             <label
               htmlFor="fu-channel"
-              className="block font-semibold text-foreground mb-1"
+              className="block text-sm font-medium text-foreground mb-1.5"
             >
               Channel
             </label>
@@ -2302,7 +2813,7 @@ export function FollowUpsClient({
               id="fu-channel"
               value={logChannel}
               onChange={(e) => setLogChannel(e.target.value as LogChannel)}
-              className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-foreground"
+              className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
             >
               <option value="Call">Call</option>
               <option value="WhatsApp">WhatsApp</option>
@@ -2312,11 +2823,11 @@ export function FollowUpsClient({
           </div>
 
           {logChannel === "Promise" ? (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div>
                 <label
                   htmlFor="fu-promise-date"
-                  className="block font-semibold text-foreground mb-1"
+                  className="block text-sm font-medium text-foreground mb-1.5"
                 >
                   Promised payment date
                 </label>
@@ -2327,16 +2838,19 @@ export function FollowUpsClient({
                   min={todayStr}
                   value={promiseDateInput}
                   onChange={(e) => setPromiseDateInput(e.target.value)}
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-foreground"
+                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
                 />
               </div>
               {canViewFinancials && (
                 <div>
                   <label
                     htmlFor="fu-promise-amount"
-                    className="block font-semibold text-foreground mb-1"
+                    className="block text-sm font-medium text-foreground mb-1.5"
                   >
-                    Promised amount (₹, optional)
+                    Promised amount (₹){" "}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      (optional)
+                    </span>
                   </label>
                   <input
                     id="fu-promise-amount"
@@ -2346,21 +2860,21 @@ export function FollowUpsClient({
                     value={promiseAmountInput}
                     onChange={(e) => setPromiseAmountInput(e.target.value)}
                     placeholder="e.g. 1500"
-                    className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-foreground"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70"
                   />
                 </div>
               )}
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Recording a promise schedules a reminder only and does not
                 create a payment transaction.
               </p>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div>
                 <label
                   htmlFor="fu-outcome"
-                  className="block font-semibold text-foreground mb-1"
+                  className="block text-sm font-medium text-foreground mb-1.5"
                 >
                   Outcome
                 </label>
@@ -2368,7 +2882,7 @@ export function FollowUpsClient({
                   id="fu-outcome"
                   value={logOutcome}
                   onChange={(e) => setLogOutcome(e.target.value)}
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-foreground"
+                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
                 >
                   <option value="Spoke to member">Spoke to member</option>
                   <option value="Sent reminder">Sent reminder</option>
@@ -2380,9 +2894,12 @@ export function FollowUpsClient({
               <div>
                 <label
                   htmlFor="fu-next-date"
-                  className="block font-semibold text-foreground mb-1"
+                  className="block text-sm font-medium text-foreground mb-1.5"
                 >
-                  Next follow-up date (optional)
+                  Next follow-up date{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    (optional)
+                  </span>
                 </label>
                 <input
                   id="fu-next-date"
@@ -2390,7 +2907,7 @@ export function FollowUpsClient({
                   min={todayStr}
                   value={nextFollowUpDateInput}
                   onChange={(e) => setNextFollowUpDateInput(e.target.value)}
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-foreground"
+                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
                 />
               </div>
             </div>
@@ -2399,9 +2916,12 @@ export function FollowUpsClient({
           <div>
             <label
               htmlFor="fu-note"
-              className="block font-semibold text-foreground mb-1"
+              className="block text-sm font-medium text-foreground mb-1.5"
             >
-              Notes (optional)
+              Notes{" "}
+              <span className="text-xs font-normal text-muted-foreground">
+                (optional)
+              </span>
             </label>
             <textarea
               id="fu-note"
@@ -2410,7 +2930,7 @@ export function FollowUpsClient({
               value={logNote}
               onChange={(e) => setLogNote(e.target.value)}
               placeholder="Short note for front desk"
-              className="w-full p-2.5 rounded-lg border border-input bg-input-bg text-foreground"
+              className="w-full p-2.5 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70"
             />
           </div>
         </form>
@@ -2476,12 +2996,12 @@ export function FollowUpsClient({
         <form
           id="edit-script-form"
           onSubmit={handleSaveScript}
-          className="space-y-3 text-xs"
+          className="space-y-4 text-sm"
         >
           {scriptError && (
             <div
               role="alert"
-              className="p-2.5 rounded-lg bg-destructive-bg border border-destructive-border text-destructive-foreground font-semibold"
+              className="p-2.5 rounded-lg bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs font-medium"
             >
               {scriptError}
             </div>
@@ -2491,7 +3011,7 @@ export function FollowUpsClient({
             <div>
               <label
                 htmlFor="script-title"
-                className="block font-semibold text-foreground mb-1"
+                className="block text-sm font-medium text-foreground mb-1.5"
               >
                 Script title
               </label>
@@ -2503,14 +3023,14 @@ export function FollowUpsClient({
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
                 placeholder="e.g. Evening reminder"
-                className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-foreground"
+                className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70"
               />
             </div>
 
             <div>
               <label
                 htmlFor="script-category"
-                className="block font-semibold text-foreground mb-1"
+                className="block text-sm font-medium text-foreground mb-1.5"
               >
                 Category
               </label>
@@ -2520,7 +3040,7 @@ export function FollowUpsClient({
                 onChange={(e) =>
                   setDraftCategory(e.target.value as FollowUpScriptCategory)
                 }
-                className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-foreground"
+                className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
               >
                 {Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => (
                   <option key={val} value={val}>
@@ -2534,7 +3054,7 @@ export function FollowUpsClient({
           <div>
             <label
               htmlFor="script-body"
-              className="block font-semibold text-foreground mb-1"
+              className="block text-sm font-medium text-foreground mb-1.5"
             >
               Message text
             </label>
@@ -2545,24 +3065,24 @@ export function FollowUpsClient({
               maxLength={1000}
               value={draftTemplate}
               onChange={(e) => setDraftTemplate(e.target.value)}
-              className="w-full p-2.5 rounded-lg border border-input bg-input-bg text-foreground"
+              className="w-full p-2.5 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70"
             />
             {!templateValidation.valid && draftTemplate.trim() && (
-              <p className="text-[11px] font-semibold text-destructive-foreground mt-1">
+              <p className="text-xs font-medium text-destructive-foreground mt-1">
                 {templateValidation.error}
               </p>
             )}
-            <p className="text-[11px] text-muted-foreground mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               Supported:{" "}
               {SUPPORTED_SCRIPT_VARIABLES.map((v) => `{${v}}`).join(", ")}
             </p>
           </div>
 
           <div className="rounded-lg border border-border bg-muted p-3 space-y-1">
-            <span className="text-[11px] font-semibold text-muted-foreground">
+            <span className="block text-sm font-semibold text-foreground">
               Message preview
             </span>
-            <p className="text-xs text-foreground break-words">
+            <p className="text-sm font-normal text-foreground break-words">
               {interpolateMemberScript(draftTemplate, sampleMemberForPreview)}
             </p>
           </div>

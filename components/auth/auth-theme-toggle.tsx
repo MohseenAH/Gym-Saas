@@ -46,11 +46,11 @@ export function PublicThemeToggle({
     >
       {/* Smooth Sun/Moon rotation & scale transition driven via .dark CSS class (zero SSR flash) */}
       <Sun
-        className="h-[18px] w-[18px] text-primary transition-all duration-300 ease-out motion-reduce:transition-none rotate-90 scale-0 opacity-0 dark:rotate-0 dark:scale-100 dark:opacity-100"
+        className="h-[18px] w-[18px] text-primary transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none rotate-90 scale-0 opacity-0 dark:rotate-0 dark:scale-100 dark:opacity-100"
         aria-hidden="true"
       />
       <Moon
-        className="absolute h-[18px] w-[18px] text-foreground transition-all duration-300 ease-out motion-reduce:transition-none rotate-0 scale-100 opacity-100 dark:-rotate-90 dark:scale-0 dark:opacity-0"
+        className="absolute h-[18px] w-[18px] text-foreground transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none rotate-0 scale-100 opacity-100 dark:-rotate-90 dark:scale-0 dark:opacity-0"
         aria-hidden="true"
       />
     </button>

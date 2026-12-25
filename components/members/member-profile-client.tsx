@@ -1162,10 +1162,10 @@ export function MemberProfileClient({
         <form
           id="member-profile-payment-form"
           onSubmit={handleQuickPaymentSubmit}
-          className="space-y-3.5 text-xs"
+          className="space-y-3.5"
         >
           {outstandingDues > 0 && (
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-warning-bg border border-warning-border text-warning-foreground font-semibold">
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-warning-bg border border-warning-border text-xs text-warning-foreground font-semibold">
               <span>Current balance due</span>
               <span className="tabular-nums">
                 ₹{outstandingDues.toLocaleString("en-IN")}
@@ -1176,7 +1176,7 @@ export function MemberProfileClient({
           {payError && (
             <div
               role="alert"
-              className="p-3 rounded-lg bg-destructive-bg border border-destructive-border text-destructive-foreground font-semibold"
+              className="p-3 rounded-lg bg-destructive-bg border border-destructive-border text-xs font-medium text-destructive-foreground"
             >
               {payError}
             </div>
@@ -1185,7 +1185,7 @@ export function MemberProfileClient({
           <div>
             <label
               htmlFor="mp-pay-amount"
-              className="block font-semibold text-foreground mb-1.5"
+              className="block text-sm font-medium text-foreground mb-1.5"
             >
               Amount (₹)
             </label>
@@ -1198,7 +1198,7 @@ export function MemberProfileClient({
               value={payAmount}
               onChange={(e) => setPayAmount(e.target.value)}
               placeholder="Enter amount"
-              className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-base md:text-sm font-normal tabular-nums text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
 
@@ -1206,7 +1206,7 @@ export function MemberProfileClient({
             <div>
               <label
                 htmlFor="mp-pay-method"
-                className="block font-semibold text-foreground mb-1.5"
+                className="block text-sm font-medium text-foreground mb-1.5"
               >
                 Method
               </label>
@@ -1224,7 +1224,7 @@ export function MemberProfileClient({
                       | "other"
                   )
                 }
-                className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="upi">UPI</option>
                 <option value="cash">Cash</option>
@@ -1237,7 +1237,7 @@ export function MemberProfileClient({
             <div>
               <label
                 htmlFor="mp-pay-date"
-                className="block font-semibold text-foreground mb-1.5"
+                className="block text-sm font-medium text-foreground mb-1.5"
               >
                 Payment date
               </label>
@@ -1247,7 +1247,7 @@ export function MemberProfileClient({
                 required
                 value={payDate}
                 onChange={(e) => setPayDate(e.target.value)}
-                className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
           </div>
@@ -1255,9 +1255,10 @@ export function MemberProfileClient({
           <div>
             <label
               htmlFor="mp-pay-notes"
-              className="block font-semibold text-foreground mb-1.5"
+              className="block text-sm font-medium text-foreground mb-1.5"
             >
-              Notes (Optional)
+              Notes{" "}
+              <span className="text-xs font-normal text-muted-foreground">(optional)</span>
             </label>
             <input
               id="mp-pay-notes"
@@ -1265,7 +1266,7 @@ export function MemberProfileClient({
               value={payNotes}
               onChange={(e) => setPayNotes(e.target.value)}
               placeholder="Payment reference or note"
-              className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
         </form>

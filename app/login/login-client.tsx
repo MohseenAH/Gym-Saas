@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import React, { useMemo, useRef, useState, useTransition } from "react";
+import { useEmailCooldown } from "@/lib/auth/use-email-cooldown";
 import Link from "next/link";
 import { Loader2, Lock, Mail } from "lucide-react";
 import { z } from "zod";
@@ -15,8 +16,6 @@ import {
   AuthInput,
   AuthPasswordInput,
 } from "@/components/auth/auth-primitives";
-
-const RESEND_COOLDOWN_SECONDS = 60;
 
 const clientLoginEmailSchema = z
   .string()
@@ -83,21 +82,11 @@ export function LoginClient({
   const [lastSubmittedEmail, setLastSubmittedEmail] = useState("");
   const resendLock = useRef(false);
   const [resending, setResending] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendCooldown, startCooldown] = useEmailCooldown();
   const [resendFeedback, setResendFeedback] = useState<{
     tone: "success" | "warning" | "danger";
     message: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (resendCooldown <= 0) {
-      return;
-    }
-    const timer = setInterval(() => {
-      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendCooldown]);
 
   const queryBanner = useMemo(() => {
     if (noticeParam === "password_updated") {
@@ -147,7 +136,6 @@ export function LoginClient({
     }
     resendLock.current = true;
     setResending(true);
-    setResendCooldown(RESEND_COOLDOWN_SECONDS);
     setResendFeedback(null);
     try {
       const res = await resendVerificationEmailAction(targetEmail);
@@ -167,6 +155,7 @@ export function LoginClient({
           : "Something went wrong. Please refresh the page and try again.",
       });
     } finally {
+      startCooldown();
       resendLock.current = false;
       setResending(false);
     }
@@ -266,12 +255,14 @@ export function LoginClient({
           Sign in to your GymApra account.
         </p>
 
-        <div className="mb-4 flex items-center gap-2 rounded-[10px] border border-info-border bg-info-bg px-3 py-2 text-[12px] leading-snug text-info-foreground">
-          <Mail className="h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />
-          <span>
-            Email-only authentication for now — provide your email address to continue.
-          </span>
-        </div>
+        {!activeBanner && !resendFeedback && (
+          <div className="mb-4 flex items-center gap-2 rounded-[10px] border border-info-border bg-info-bg px-3 py-2 text-[12px] leading-snug text-info-foreground">
+            <Mail className="h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />
+            <span>
+              Email-only authentication for now — provide your email address to continue.
+            </span>
+          </div>
+        )}
 
         {activeBanner && (
           <AuthBanner tone={activeBanner.tone}>
@@ -326,7 +317,7 @@ export function LoginClient({
           <div className="space-y-1.5">
             <label
               htmlFor="login-email"
-              className="block text-[13px] font-medium text-text-secondary"
+              className="block text-sm font-medium text-foreground"
             >
               Email
             </label>
@@ -354,7 +345,7 @@ export function LoginClient({
               <p
                 id="login-email-error"
                 role="alert"
-                className="text-xs text-destructive-foreground"
+                className="text-xs font-medium text-destructive-foreground"
               >
                 {fieldErrors.email}
               </p>
@@ -365,7 +356,7 @@ export function LoginClient({
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="login-password"
-                className="block text-[13px] font-medium text-text-secondary"
+                className="block text-sm font-medium text-foreground"
               >
                 Password
               </label>
@@ -399,7 +390,7 @@ export function LoginClient({
               <p
                 id="login-password-error"
                 role="alert"
-                className="text-xs text-destructive-foreground"
+                className="text-xs font-medium text-destructive-foreground"
               >
                 {fieldErrors.password}
               </p>

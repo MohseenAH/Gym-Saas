@@ -1,30 +1,27 @@
 "use client";
 
 import { setPreferenceCookie } from "@/lib/preference-cookie";
-import { useState, useMemo, startTransition } from "react";
+import { useState, useMemo, useId, startTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
   Plus,
-  MapPin,
   Users,
   Search,
   AlertTriangle,
-  MoreHorizontal,
   Edit2,
   ArrowLeftRight,
-  ExternalLink,
-  ListFilter,
   ShieldCheck,
-  UserCheck,
-  IndianRupee,
+  SlidersHorizontal,
   Archive,
   RotateCcw,
   Loader2,
   Lock,
+  ChevronDown,
+  CheckCircle2,
+  X,
 } from "lucide-react";
-import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { BranchFormDialog } from "@/components/branches/branch-form-dialog";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { updateBranchAction } from "@/lib/actions/branches";
@@ -52,7 +49,350 @@ interface BranchManagerClientProps {
   canViewFinancials: boolean;
 }
 
-type BranchFilter = "active" | "archived" | "attention";
+type BranchFilter = "all" | "active" | "archived" | "attention";
+type SemanticTone = "green" | "blue" | "amber" | "red";
+
+const TONE_VARS: Record<SemanticTone, CSSProperties> = {
+  green: {
+    "--tone": "var(--success-foreground)",
+    "--tone-solid": "var(--success)",
+    "--tone-bg": "var(--success-bg)",
+    "--tone-edge": "var(--success-border)",
+    "--tone-soft": "color-mix(in srgb, var(--success) 13%, var(--card))",
+  } as CSSProperties,
+  blue: {
+    "--tone": "var(--info-foreground)",
+    "--tone-solid": "var(--info)",
+    "--tone-bg": "var(--info-bg)",
+    "--tone-edge": "var(--info-border)",
+    "--tone-soft": "color-mix(in srgb, var(--info) 13%, var(--card))",
+  } as CSSProperties,
+  amber: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--warning)",
+    "--tone-bg": "var(--warning-bg)",
+    "--tone-edge": "var(--warning-border)",
+    "--tone-soft": "color-mix(in srgb, var(--warning) 14%, var(--card))",
+  } as CSSProperties,
+  red: {
+    "--tone": "var(--destructive-foreground)",
+    "--tone-solid": "var(--destructive)",
+    "--tone-bg": "var(--destructive-bg)",
+    "--tone-edge": "var(--destructive-border)",
+    "--tone-soft": "color-mix(in srgb, var(--destructive) 13%, var(--card))",
+  } as CSSProperties,
+};
+
+function BranchKpiTile({
+  tone,
+  label,
+  value,
+  badge,
+  icon: Icon,
+  active = false,
+  onClick,
+}: {
+  tone: SemanticTone;
+  label: string;
+  value: number;
+  badge: string;
+  icon: typeof Building2;
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  const sharedClass = `group relative isolate overflow-hidden flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0 w-full rounded-[14px] border p-2.5 sm:p-3.5 lg:px-4 lg:py-3.5 text-left shadow-[var(--shadow-card)] transition-all duration-150 ease-out motion-reduce:transition-none ${
+    onClick
+      ? "sm:hover:-translate-y-0.5 hover:shadow-[var(--shadow-elevated)] active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      : ""
+  } ${active ? "ring-1 ring-inset ring-[var(--tone-solid)]" : ""}`;
+
+  const body = (
+    <>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 inset-x-3 h-[2px] opacity-85"
+        style={{
+          background: "linear-gradient(90deg, var(--tone-solid), transparent 82%)",
+        }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-7 -bottom-10 w-24 h-24 rounded-full border opacity-[0.22] -z-10"
+        style={{
+          borderColor: "var(--tone-edge)",
+          boxShadow: "0 0 0 12px color-mix(in srgb, var(--tone-edge) 18%, transparent)",
+        }}
+      />
+
+      <div className="flex items-start justify-between gap-1.5 min-w-0">
+        <span className="text-[12px] sm:text-[13px] font-semibold text-text-secondary leading-snug truncate">
+          {label}
+        </span>
+        <span
+          className="hidden md:inline-flex w-[30px] h-[30px] rounded-[8px] border items-center justify-center shrink-0"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="w-3.5 h-3.5" />
+        </span>
+      </div>
+
+      <div className="text-[clamp(18px,5vw,22px)] sm:text-[25px] font-bold tracking-tight text-foreground leading-[1.1] tabular-nums">
+        {value.toLocaleString("en-IN")}
+      </div>
+
+      <span
+        className="inline-flex items-center self-start max-w-full rounded-full border px-1.5 sm:px-2 py-0.5 text-[11.5px] sm:text-[12px] font-semibold leading-tight truncate tabular-nums"
+        style={{
+          backgroundColor: "var(--tone-soft)",
+          borderColor: "var(--tone-edge)",
+          color: "var(--tone)",
+        }}
+      >
+        {badge}
+      </span>
+    </>
+  );
+
+  const inlineStyle: CSSProperties = {
+    ...TONE_VARS[tone],
+    background: "linear-gradient(135deg, var(--tone-bg) 0%, var(--card) 86%)",
+    borderColor: active ? "var(--tone-solid)" : "var(--tone-edge)",
+  };
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        style={inlineStyle}
+        className={sharedClass}
+      >
+        {body}
+      </button>
+    );
+  }
+
+  return (
+    <div style={inlineStyle} className={sharedClass}>
+      {body}
+    </div>
+  );
+}
+
+function ExpandableBranchCard({
+  branch,
+  gymId,
+  expanded,
+  onToggleExpand,
+  canManageBranches,
+  canViewFinancials,
+  onEdit,
+  onManage,
+  onSwitch,
+}: {
+  branch: BranchItem;
+  gymId: string;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  canManageBranches: boolean;
+  canViewFinancials: boolean;
+  onEdit: (branch: BranchItem) => void;
+  onManage: (branch: BranchItem) => void;
+  onSwitch: (branchId: string) => void;
+}) {
+  const detailsId = useId();
+  const hasAttention =
+    canViewFinancials && branch.pendingVerificationsCount > 0;
+  const tone: SemanticTone = branch.isActive ? "green" : "red";
+  const locationLabel = [branch.address, branch.city]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <article
+      style={{
+        ...TONE_VARS[tone],
+        borderLeftColor: "var(--tone-solid)",
+        background: expanded
+          ? "linear-gradient(120deg, var(--tone-bg), transparent 90%), var(--card)"
+          : undefined,
+      }}
+      className={`group/ocard min-w-0 rounded-[13px] border border-l-[3px] bg-card p-[13px] shadow-[var(--shadow-card)] transition-[border-color,background,box-shadow] duration-150 motion-reduce:transition-none hover:border-[var(--tone-edge)] hover:bg-[linear-gradient(120deg,var(--tone-bg),transparent_90%)] ${
+        expanded ? "border-[var(--tone-edge)]" : "border-border"
+      }`}
+    >
+      {/* Collapsed 2-Line Summary */}
+      <button
+        type="button"
+        onClick={onToggleExpand}
+        aria-expanded={expanded}
+        aria-controls={detailsId}
+        className="w-full text-left rounded-[9px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className="w-[38px] h-[38px] rounded-[11px] border inline-flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: "var(--tone-soft)",
+              borderColor: "var(--tone-edge)",
+              color: "var(--tone)",
+            }}
+            aria-hidden="true"
+          >
+            <Building2 className="w-[18px] h-[18px]" />
+          </span>
+
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-bold text-foreground leading-[1.35] [overflow-wrap:anywhere]">
+              {branch.name}
+            </span>
+            <span className="block text-[12px] text-muted-foreground leading-[1.45] [overflow-wrap:anywhere] line-clamp-1">
+              {locationLabel || "Address not added"}
+            </span>
+          </span>
+
+          <span
+            className="px-[7px] py-[4px] rounded-[8px] border text-[11.5px] font-semibold leading-none shrink-0"
+            style={{
+              backgroundColor: "var(--tone-bg)",
+              borderColor: "var(--tone-edge)",
+              color: "var(--tone)",
+            }}
+          >
+            {branch.isActive ? "Active" : "Inactive"}
+          </span>
+
+          <ChevronDown
+            className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none ${
+              expanded ? "rotate-180" : ""
+            }`}
+            aria-hidden="true"
+          />
+        </div>
+
+        <span className="block pl-[48px] mt-[7px] text-[12px] text-muted-foreground leading-[1.4] [overflow-wrap:anywhere]">
+          {branch.isMain && (
+            <>
+              <strong className="font-semibold text-primary">Primary</strong>
+              {" · "}
+            </>
+          )}
+          <span className="tabular-nums">
+            {branch.memberCount.toLocaleString("en-IN")}{" "}
+            {branch.memberCount === 1 ? "member" : "members"}
+          </span>
+          {" · "}
+          <span className="tabular-nums">
+            {branch.staffCount.toLocaleString("en-IN")} staff
+          </span>
+        </span>
+      </button>
+
+      {/* Expanded Body — Only mounted when open */}
+      {expanded && (
+        <div
+          id={detailsId}
+          className="mt-2.5 pt-2.5 border-t border-divider space-y-2 text-[12px]"
+        >
+          <p className="text-muted-foreground leading-[1.5] [overflow-wrap:anywhere]">
+            Manager ·{" "}
+            <span className="font-medium text-foreground">
+              {branch.managerName || "Unassigned"}
+            </span>
+          </p>
+
+          {canViewFinancials && branch.monthlyCollections !== null && (
+            <p className="text-muted-foreground leading-[1.5] tabular-nums">
+              This month ·{" "}
+              <span className="font-medium text-foreground">
+                ₹{(branch.monthlyCollections ?? 0).toLocaleString("en-IN")}
+              </span>
+            </p>
+          )}
+
+          {hasAttention && (
+            <Link
+              href={`/app/${gymId}/payments?branchId=${branch.id}`}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-[9px] bg-warning-bg border border-warning-border text-warning-foreground text-[12px] font-semibold hover:opacity-90 transition-opacity"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {branch.pendingVerificationsCount} pending UPI verification
+                {branch.pendingVerificationsCount === 1 ? "" : "s"}
+              </span>
+            </Link>
+          )}
+
+          <div className="flex items-center gap-1.5 pt-0.5">
+            {canManageBranches && (
+              <button
+                type="button"
+                disabled={!branch.isActive}
+                onClick={() => onEdit(branch)}
+                aria-label={`Edit ${branch.name}`}
+                className="flex-1 min-w-0 min-h-[38px] px-2 rounded-[9px] border border-primary/30 bg-primary/10 hover:bg-primary/15 text-primary text-[12px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Edit2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Edit</span>
+              </button>
+            )}
+
+            {branch.isActive && (
+              <>
+                <Link
+                  href={`/app/${gymId}/staff`}
+                  className="flex-1 min-w-0 min-h-[38px] px-2 rounded-[9px] border border-border-strong bg-card hover:bg-hover text-foreground text-[12px] font-semibold inline-flex items-center justify-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Staff</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => onSwitch(branch.id)}
+                  className="flex-1 min-w-0 min-h-[38px] px-2 rounded-[9px] border border-border-strong bg-card hover:bg-hover text-foreground text-[12px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">View branch</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          {canManageBranches && !branch.isMain && (
+            <button
+              type="button"
+              onClick={() => onManage(branch)}
+              className={`w-full min-h-[38px] px-2.5 rounded-[9px] border text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                branch.isActive
+                  ? "border-destructive-border bg-destructive-bg text-destructive-foreground hover:opacity-90"
+                  : "border-success-border bg-success-bg text-success-foreground hover:opacity-90"
+              }`}
+            >
+              {branch.isActive ? (
+                <>
+                  <Archive className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Deactivate branch</span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Reactivate branch</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
 
 export function BranchManagerClient({
   gymId,
@@ -64,7 +404,9 @@ export function BranchManagerClient({
   const router = useRouter();
 
   const [search, setSearch] = useState("");
-  const [filterMode, setFilterMode] = useState<BranchFilter>("active");
+  const [filterMode, setFilterMode] = useState<BranchFilter>("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [openBranchId, setOpenBranchId] = useState<string | null>(null);
 
   // Add / Edit / Manage Branch dialog state
   const [modalOpen, setModalOpen] = useState(false);
@@ -93,15 +435,11 @@ export function BranchManagerClient({
 
   const effectiveFilterMode: BranchFilter =
     filterMode === "archived" && archivedBranches.length === 0
-      ? "active"
+      ? "all"
       : filterMode === "attention" && branchesNeedingAttention.length === 0
-        ? "active"
+        ? "all"
         : filterMode;
 
-  const isSingleBranchWorkspace =
-    activeBranches.length === 1 && archivedBranches.length === 0;
-
-  // Aggregated metrics over active branches (financials strictly gated)
   const totalMembers = useMemo(
     () => activeBranches.reduce((sum, b) => sum + b.memberCount, 0),
     [activeBranches]
@@ -110,22 +448,6 @@ export function BranchManagerClient({
   const totalActiveMembers = useMemo(
     () => activeBranches.reduce((sum, b) => sum + b.activeMemberCount, 0),
     [activeBranches]
-  );
-
-  const totalStaff = useMemo(
-    () => activeBranches.reduce((sum, b) => sum + b.staffCount, 0),
-    [activeBranches]
-  );
-
-  const totalCollections = useMemo(
-    () =>
-      canViewFinancials
-        ? activeBranches.reduce(
-            (sum, b) => sum + (b.monthlyCollections ?? 0),
-            0
-          )
-        : 0,
-    [activeBranches, canViewFinancials]
   );
 
   const filteredBranches = useMemo(() => {
@@ -143,10 +465,16 @@ export function BranchManagerClient({
       return (
         b.name.toLowerCase().includes(q) ||
         (b.city || "").toLowerCase().includes(q) ||
-        (b.address || "").toLowerCase().includes(q)
+        (b.address || "").toLowerCase().includes(q) ||
+        (b.managerName || "").toLowerCase().includes(q)
       );
     });
   }, [branches, search, effectiveFilterMode, canViewFinancials]);
+
+  const showToolbar =
+    branches.length >= 5 ||
+    effectiveFilterMode !== "all" ||
+    Boolean(search.trim());
 
   function handleSwitchBranch(branchId: string | null) {
     const cookieName = `gymapra_branch_${gymId}`;
@@ -223,51 +551,37 @@ export function BranchManagerClient({
   );
 
   return (
-    <div className="space-y-4 sm:space-y-5 text-foreground min-w-0">
-      {/* Page Header */}
-      <div className="flex items-center justify-between gap-2.5 flex-wrap">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="h-9 w-9 rounded-[var(--radius)] bg-accent text-accent-foreground border border-border flex items-center justify-center shrink-0">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
-            Branch Management
+    <div className="space-y-3.5 sm:space-y-4 text-foreground min-w-0">
+      {/* 1. Header: Branches + All locations subtitle on left; Add branch right */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-foreground leading-tight truncate">
+            Branches
           </h1>
+          <p className="text-[12.5px] sm:text-[13px] text-muted-foreground mt-0.5 truncate">
+            All locations
+          </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {branches.length > 1 && (
-            <button
-              type="button"
-              onClick={() => handleSwitchBranch(null)}
-              className="min-h-10 px-3 rounded-[var(--radius)] border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <ListFilter className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">View All Branches</span>
-              <span className="sm:hidden">View All</span>
-            </button>
-          )}
-
-          {canManageBranches && (
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="min-h-10 px-3.5 rounded-[var(--radius)] bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Add branch</span>
-            </button>
-          )}
-        </div>
+        {canManageBranches && (
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="min-h-[40px] sm:min-h-[42px] px-3.5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-[var(--shadow-card)] cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Add branch</span>
+          </button>
+        )}
       </div>
 
       {/* Read-only notice when user lacks branch management permissions */}
       {!canManageBranches && (
         <div
           role="status"
-          className="px-3.5 py-2.5 rounded-[var(--radius)] border border-border bg-muted text-xs text-muted-foreground flex items-center gap-2"
+          className="px-3.5 py-2.5 rounded-[10px] border border-border bg-muted text-[12.5px] text-muted-foreground flex items-center gap-2"
         >
-          <Lock className="w-4 h-4 shrink-0 text-foreground" />
+          <Lock className="w-4 h-4 shrink-0 text-foreground" aria-hidden="true" />
           <span>
             Read-only view. Creating or editing branches requires branch
             management permission.
@@ -275,366 +589,210 @@ export function BranchManagerClient({
         </div>
       )}
 
-      {/* Multi-branch Summary KPIs (Compact B-Inline Mobile / Stacked Desktop) */}
-      {!isSingleBranchWorkspace && (
-        <KpiGrid
-          columns={canViewFinancials ? "4" : "auto"}
-          className={
-            canViewFinancials ? "" : "sm:grid-cols-3 lg:grid-cols-3"
-          }
+      {/* 2. 3-Column Tinted KPI Cards (Multi-Branch) */}
+      {branches.length > 1 && (
+        <section
           aria-label="Branch summary"
+          className="grid grid-cols-3 gap-2 sm:gap-2.5 lg:gap-3"
         >
-          <KpiCard
-            solid
-            density="responsive"
-            label="Active branches"
-            value={activeBranches.length}
-            subtext={
+          <BranchKpiTile
+            tone="amber"
+            label="Branches"
+            value={branches.length}
+            badge={
               archivedBranches.length > 0
-                ? `${archivedBranches.length} archived`
-                : undefined
+                ? `${archivedBranches.length} inactive`
+                : "All locations"
             }
-            variant="purple"
-            icon={<Building2 className="w-4 h-4" />}
+            icon={Building2}
+            active={effectiveFilterMode === "all"}
+            onClick={() => setFilterMode("all")}
           />
-          <KpiCard
-            solid
-            density="responsive"
-            label="Total members"
+          <BranchKpiTile
+            tone="green"
+            label="Active"
+            value={activeBranches.length}
+            badge="Locations"
+            icon={CheckCircle2}
+            active={effectiveFilterMode === "active"}
+            onClick={() =>
+              setFilterMode((prev) => (prev === "active" ? "all" : "active"))
+            }
+          />
+          <BranchKpiTile
+            tone="blue"
+            label="Members"
             value={totalMembers}
-            subtext={`${totalActiveMembers} active`}
-            variant="green"
-            icon={<Users className="w-4 h-4" />}
+            badge={`${totalActiveMembers} active`}
+            icon={Users}
           />
-          <KpiCard
-            solid
-            density="responsive"
-            label="Staff assignments"
-            value={totalStaff}
-            variant="blue"
-            icon={<ShieldCheck className="w-4 h-4" />}
-          />
-          {canViewFinancials && (
-            <KpiCard
-              solid
-              density="responsive"
-              label="This month"
-              value={`₹${totalCollections.toLocaleString("en-IN")}`}
-              subtext="Across active branches"
-              variant="amber"
-              icon={<IndianRupee className="w-4 h-4" />}
-            />
-          )}
-        </KpiGrid>
+        </section>
       )}
 
-      {/* Section Title + Active / Archived / Attention Filters + Optional Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h2 className="text-base font-bold tracking-tight text-foreground">
-            {isSingleBranchWorkspace ? "Your branch" : "Branches"}
+      {/* 3. Branch Directory Heading + Search & Status Filter Chips */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-[14.5px] sm:text-[15.5px] font-bold tracking-tight text-foreground">
+            Branch directory
+            <span className="font-medium text-muted-foreground tabular-nums">
+              {" "}· {filteredBranches.length}
+            </span>
           </h2>
-
-          {(archivedBranches.length > 0 ||
-            branchesNeedingAttention.length > 0) && (
-            <div
-              className="flex items-center gap-1.5 flex-wrap"
-              role="group"
-              aria-label="Branch status filter"
+          {search.trim() && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="text-[12px] font-semibold text-primary hover:underline cursor-pointer"
             >
+              Clear search
+            </button>
+          )}
+        </div>
+
+        {showToolbar && (
+          <div className="space-y-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center">
+              <div className="relative min-w-0">
+                <Search
+                  className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search branches"
+                  aria-label="Search branches"
+                  className="w-full h-[42px] pl-9 pr-9 bg-card border border-border-strong rounded-[10px] text-[13.5px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-hover cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
               <button
                 type="button"
-                aria-pressed={effectiveFilterMode === "active"}
-                onClick={() => setFilterMode("active")}
-                className={`min-h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                  effectiveFilterMode === "active"
-                    ? "bg-accent text-accent-foreground border-border"
-                    : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen((prev) => !prev)}
+                className={`h-[42px] px-3.5 rounded-[10px] border text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  effectiveFilterMode !== "all" || filtersOpen
+                    ? "border-primary/50 bg-accent text-foreground"
+                    : "border-border-strong bg-card hover:bg-hover text-foreground"
                 }`}
               >
-                Active ({activeBranches.length})
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Filters</span>
+                {effectiveFilterMode !== "all" && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-primary shrink-0"
+                    aria-label="Active status filter"
+                  />
+                )}
               </button>
+            </div>
 
-              {archivedBranches.length > 0 && (
+            {filtersOpen && (
+              <div
+                className="flex items-center gap-1.5 flex-wrap"
+                role="group"
+                aria-label="Branch status filter"
+              >
+                <button
+                  type="button"
+                  aria-pressed={effectiveFilterMode === "all"}
+                  onClick={() => setFilterMode("all")}
+                  className={`min-h-[32px] px-3 rounded-full border text-[12px] font-semibold transition-colors cursor-pointer ${
+                    effectiveFilterMode === "all"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-card text-text-secondary border-border hover:bg-hover hover:text-foreground"
+                  }`}
+                >
+                  All ({branches.length})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveFilterMode === "active"}
+                  onClick={() => setFilterMode("active")}
+                  className={`min-h-[32px] px-3 rounded-full border text-[12px] font-semibold transition-colors cursor-pointer ${
+                    effectiveFilterMode === "active"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-card text-text-secondary border-border hover:bg-hover hover:text-foreground"
+                  }`}
+                >
+                  Active ({activeBranches.length})
+                </button>
+
                 <button
                   type="button"
                   aria-pressed={effectiveFilterMode === "archived"}
                   onClick={() => setFilterMode("archived")}
-                  className={`min-h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[32px] px-3 rounded-full border text-[12px] font-semibold transition-colors cursor-pointer ${
                     effectiveFilterMode === "archived"
-                      ? "bg-accent text-accent-foreground border-border"
-                      : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-card text-text-secondary border-border hover:bg-hover hover:text-foreground"
                   }`}
                 >
-                  Archived ({archivedBranches.length})
+                  Inactive ({archivedBranches.length})
                 </button>
-              )}
 
-              {branchesNeedingAttention.length > 0 && canViewFinancials && (
-                <button
-                  type="button"
-                  aria-pressed={effectiveFilterMode === "attention"}
-                  onClick={() => setFilterMode("attention")}
-                  className={`min-h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                    effectiveFilterMode === "attention"
-                      ? "bg-destructive/15 text-destructive border-destructive/30"
-                      : "bg-card text-destructive border-border hover:bg-muted"
-                  }`}
-                >
-                  Attention ({branchesNeedingAttention.length})
-                </button>
-              )}
-            </div>
-          )}
-
-          {archivedBranches.length === 0 &&
-            branchesNeedingAttention.length === 0 &&
-            !isSingleBranchWorkspace && (
-              <span className="text-xs text-muted-foreground">
-                {activeBranches.length}{" "}
-                {activeBranches.length === 1 ? "branch" : "branches"}
-              </span>
+                {branchesNeedingAttention.length > 0 && canViewFinancials && (
+                  <button
+                    type="button"
+                    aria-pressed={effectiveFilterMode === "attention"}
+                    onClick={() => setFilterMode("attention")}
+                    className={`min-h-[32px] px-3 rounded-full border text-[12px] font-semibold transition-colors cursor-pointer ${
+                      effectiveFilterMode === "attention"
+                        ? "bg-warning-bg text-warning-foreground border-warning"
+                        : "bg-card text-warning-foreground border-warning-border hover:bg-warning-bg"
+                    }`}
+                  >
+                    Attention ({branchesNeedingAttention.length})
+                  </button>
+                )}
+              </div>
             )}
-        </div>
-
-        {branches.length > 2 && (
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, city, address..."
-              aria-label="Search branches"
-              className="w-full h-10 pl-9 pr-3 bg-card border border-border rounded-[var(--radius)] text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
-            />
           </div>
         )}
       </div>
 
-      {/* Branches Grid */}
+      {/* 4. Responsive Expandable Branch Cards Grid */}
       {filteredBranches.length === 0 ? (
-        <div className="p-8 rounded-[var(--radius)] border border-dashed border-border bg-card text-center space-y-2">
-          <Building2 className="w-8 h-8 text-muted-foreground mx-auto" />
-          <p className="text-sm font-semibold text-foreground">
-            No branches in this view
+        <div className="p-6 rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] text-center space-y-1.5">
+          <Building2 className="w-7 h-7 text-muted-foreground mx-auto" aria-hidden="true" />
+          <p className="text-[14px] font-semibold text-foreground">
+            No matching branches
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[12.5px] text-muted-foreground">
             {search
               ? "Try clearing your search term."
               : "Switch filters or add a branch to continue."}
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4 items-start">
-          {filteredBranches.map((b) => {
-            const isCurrentContext = currentBranchId === b.id;
-            const hasAttention =
-              canViewFinancials && b.pendingVerificationsCount > 0;
-            const locationLabel = [b.address, b.city]
-              .filter(Boolean)
-              .join(", ");
-
-            return (
-              <article
-                key={b.id}
-                className={`rounded-[var(--radius)] bg-card border shadow-xs p-3.5 sm:p-4 flex flex-col gap-3 min-w-0 ${
-                  !b.isActive
-                    ? "border-dashed border-border opacity-90"
-                    : isCurrentContext
-                      ? "border-primary/50"
-                      : "border-border"
-                }`}
-              >
-                {/* Header */}
-                <div className="flex items-start justify-between gap-2.5 min-w-0">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-10 h-10 rounded-lg bg-accent text-accent-foreground border border-border flex items-center justify-center shrink-0">
-                      <Building2 className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-foreground leading-snug wrap-anywhere">
-                        {b.name}
-                      </h3>
-                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                        {b.isMain && (
-                          <span className="text-[11px] font-medium text-muted-foreground">
-                            Primary branch
-                          </span>
-                        )}
-                        {isCurrentContext && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent text-accent-foreground border border-border">
-                            Current
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border shrink-0 ${
-                      b.isActive
-                        ? "bg-[var(--success-bg)] text-[var(--success-foreground)] border-[var(--success-border)]"
-                        : "bg-muted text-muted-foreground border-border"
-                    }`}
-                  >
-                    {b.isActive ? "Active" : "Archived"}
-                  </span>
-                </div>
-
-                {/* Address / Manager */}
-                <div className="space-y-1 text-xs text-muted-foreground min-w-0">
-                  <div className="flex items-start gap-1.5 min-w-0">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span className="wrap-anywhere">
-                      {locationLabel || "Address not added"}
-                    </span>
-                  </div>
-                  {b.managerName && (
-                    <div className="flex items-center gap-1.5">
-                      <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Manager: {b.managerName}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Attention Alert (Financial role gated) */}
-                {hasAttention && (
-                  <Link
-                    href={`/app/${gymId}/payments?branchId=${b.id}`}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--warning-bg)] border border-[var(--warning-border)] text-[var(--warning-foreground)] text-xs font-semibold hover:opacity-90 transition-opacity"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {b.pendingVerificationsCount} pending UPI verification
-                      {b.pendingVerificationsCount === 1 ? "" : "s"}
-                    </span>
-                  </Link>
-                )}
-
-                {/* Compact Branch Stats */}
-                <div
-                  className={`grid gap-2 ${
-                    canViewFinancials ? "grid-cols-3" : "grid-cols-2"
-                  }`}
-                >
-                  <div className="p-2.5 rounded-lg bg-muted border border-border min-w-0">
-                    <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
-                      <Users className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Members</span>
-                    </div>
-                    <div className="text-base font-bold text-foreground mt-0.5 tabular-nums">
-                      {b.memberCount.toLocaleString("en-IN")}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      {b.activeMemberCount} active
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-muted border border-border min-w-0">
-                    <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Staff</span>
-                    </div>
-                    <div className="text-base font-bold text-foreground mt-0.5 tabular-nums">
-                      {b.staffCount.toLocaleString("en-IN")}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      assigned
-                    </div>
-                  </div>
-
-                  {canViewFinancials && (
-                    <div className="p-2.5 rounded-lg bg-muted border border-border min-w-0">
-                      <div className="text-[11px] font-medium text-muted-foreground truncate">
-                        This month
-                      </div>
-                      <div className="text-sm sm:text-base font-bold text-foreground mt-0.5 tabular-nums wrap-anywhere">
-                        ₹{(b.monthlyCollections ?? 0).toLocaleString("en-IN")}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">
-                        collected
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Actions Footer */}
-                <div className="pt-2.5 border-t border-divider flex items-center gap-2 flex-wrap">
-                  <Link
-                    href={`/app/${gymId}/members?branchId=${b.id}`}
-                    className="flex-1 min-w-0 min-h-10 px-2.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Users className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">View members</span>
-                  </Link>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchBranch(b.id)}
-                    className={`min-h-10 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      isCurrentContext
-                        ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                        : "border border-border bg-card hover:bg-muted text-foreground"
-                    }`}
-                  >
-                    {isCurrentContext ? (
-                      <>
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                        <span>Open</span>
-                      </>
-                    ) : (
-                      <>
-                        <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                        <span>Switch</span>
-                      </>
-                    )}
-                  </button>
-
-                  {canManageBranches && (
-                    <button
-                      type="button"
-                      disabled={!b.isActive}
-                      onClick={() => openEditModal(b)}
-                      aria-label={`Edit ${b.name}`}
-                      className="min-h-10 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    >
-                      <Edit2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Edit</span>
-                    </button>
-                  )}
-
-                  {canManageBranches && !b.isMain && (
-                    <button
-                      type="button"
-                      onClick={() => openManageModal(b)}
-                      aria-label={`Manage ${b.name}`}
-                      className="h-10 w-10 rounded-lg border border-border bg-card hover:bg-muted text-foreground inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-                    >
-                      <MoreHorizontal className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Single-branch subtle guidance */}
-      {isSingleBranchWorkspace && (
-        <div className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-accent text-accent-foreground border border-border flex items-center justify-center shrink-0">
-            <Plus className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">
-              Opening another location?
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Add a branch when you need to manage a second gym location.
-            </p>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] gap-2.5 items-start">
+          {filteredBranches.map((b) => (
+            <ExpandableBranchCard
+              key={b.id}
+              branch={b}
+              gymId={gymId}
+              expanded={openBranchId === b.id}
+              onToggleExpand={() =>
+                setOpenBranchId((prev) => (prev === b.id ? null : b.id))
+              }
+              canManageBranches={canManageBranches}
+              canViewFinancials={canViewFinancials}
+              onEdit={openEditModal}
+              onManage={openManageModal}
+              onSwitch={handleSwitchBranch}
+            />
+          ))}
         </div>
       )}
 
@@ -677,7 +835,7 @@ export function BranchManagerClient({
             setManageError(null);
           }
         }}
-        title="Manage branch"
+        title={managingBranch?.isActive ? "Deactivate branch" : "Reactivate branch"}
         subtitle={managingBranch?.name ?? ""}
         icon={
           managingBranch?.isActive ? (
@@ -721,8 +879,8 @@ export function BranchManagerClient({
                 )}
                 <span>
                   {managingBranch.isActive
-                    ? "Archive branch"
-                    : "Restore branch"}
+                    ? "Deactivate branch"
+                    : "Reactivate branch"}
                 </span>
               </button>
             )}
@@ -734,30 +892,30 @@ export function BranchManagerClient({
             {manageError && (
               <div
                 role="alert"
-                className="p-3 rounded-lg border border-[var(--destructive-border)] bg-[var(--destructive-bg)] text-[var(--destructive-foreground)] text-xs font-medium"
+                className="p-3 rounded-lg border border-destructive-border bg-destructive-bg text-destructive-foreground text-xs font-medium"
               >
                 {manageError}
               </div>
             )}
 
             {manageArchiveBlocked ? (
-              <div className="p-3 rounded-lg border border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-foreground)] text-xs leading-relaxed">
+              <div className="p-3 rounded-lg border border-info-border bg-info-bg text-info-foreground text-xs leading-relaxed">
                 This branch currently has{" "}
                 <strong>{managingBranch.memberCount}</strong> member record
                 {managingBranch.memberCount === 1 ? "" : "s"} and{" "}
                 <strong>{managingBranch.staffCount}</strong> staff assignment
                 {managingBranch.staffCount === 1 ? "" : "s"}. Reassign them
-                before archiving.
+                before deactivating.
               </div>
             ) : managingBranch.isActive ? (
-              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Archive <strong>{managingBranch.name}</strong> to hide it from
+              <p className="text-sm font-normal text-muted-foreground leading-relaxed">
+                Deactivate <strong>{managingBranch.name}</strong> to hide it from
                 active branch operations. Existing historical records remain
                 preserved.
               </p>
             ) : (
-              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Restore <strong>{managingBranch.name}</strong> to make it active
+              <p className="text-sm font-normal text-muted-foreground leading-relaxed">
+                Reactivate <strong>{managingBranch.name}</strong> to make it active
                 and selectable across your gym workspace again.
               </p>
             )}

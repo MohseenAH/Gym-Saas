@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, startTransition } from "react";
+import { useMemo, useRef, useState, startTransition, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Clock,
   Layers,
+  Plus,
   Search,
   Sparkles,
   Tag,
@@ -20,14 +21,13 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import {
   ExpandableMemberCard,
   MemberCardGrid,
   type ExpandableMemberFact,
   type MemberStatusTone,
 } from "@/components/ui/expandable-member-card";
-import { formatDisplayDate } from "@/lib/member-form-utils";
+import { formatDisplayDate, getInitials } from "@/lib/member-form-utils";
 import { getTodayIST } from "@/lib/utils";
 import { OfferItem } from "@/lib/validations/offers";
 import {
@@ -79,6 +79,7 @@ export interface MembershipItem {
 
 interface MembershipsClientProps {
   gymId: string;
+  gymName?: string;
   memberships: MembershipItem[];
   unassignedMembers?: AssignableUnassignedMember[];
   plans: MembershipPlanOption[];
@@ -118,6 +119,148 @@ const CHART_COLOR_VARS = [
   "var(--chart-6)",
 ];
 
+type SemanticTone = "green" | "blue" | "amber" | "purple" | "orange" | "red";
+
+const TONE_VARS: Record<SemanticTone, CSSProperties> = {
+  green: {
+    "--tone": "var(--success-foreground)",
+    "--tone-solid": "var(--success)",
+    "--tone-bg": "var(--success-bg)",
+    "--tone-edge": "var(--success-border)",
+    "--tone-soft": "color-mix(in srgb, var(--success) 13%, var(--card))",
+  } as CSSProperties,
+  blue: {
+    "--tone": "var(--info-foreground)",
+    "--tone-solid": "var(--info)",
+    "--tone-bg": "var(--info-bg)",
+    "--tone-edge": "var(--info-border)",
+    "--tone-soft": "color-mix(in srgb, var(--info) 13%, var(--card))",
+  } as CSSProperties,
+  amber: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--warning)",
+    "--tone-bg": "var(--warning-bg)",
+    "--tone-edge": "var(--warning-border)",
+    "--tone-soft": "color-mix(in srgb, var(--warning) 14%, var(--card))",
+  } as CSSProperties,
+  purple: {
+    "--tone": "var(--chart-4)",
+    "--tone-solid": "var(--chart-4)",
+    "--tone-bg": "color-mix(in srgb, var(--chart-4) 11%, var(--card))",
+    "--tone-edge": "color-mix(in srgb, var(--chart-4) 30%, var(--border))",
+    "--tone-soft": "color-mix(in srgb, var(--chart-4) 14%, var(--card))",
+  } as CSSProperties,
+  orange: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--chart-3)",
+    "--tone-bg": "color-mix(in srgb, var(--chart-3) 12%, var(--card))",
+    "--tone-edge": "color-mix(in srgb, var(--chart-3) 32%, var(--border))",
+    "--tone-soft": "color-mix(in srgb, var(--chart-3) 15%, var(--card))",
+  } as CSSProperties,
+  red: {
+    "--tone": "var(--destructive-foreground)",
+    "--tone-solid": "var(--destructive)",
+    "--tone-bg": "var(--destructive-bg)",
+    "--tone-edge": "var(--destructive-border)",
+    "--tone-soft": "color-mix(in srgb, var(--destructive) 13%, var(--card))",
+  } as CSSProperties,
+};
+
+function MembershipKpiTile({
+  tone,
+  label,
+  value,
+  badge,
+  cue,
+  icon: Icon,
+  active = false,
+  onClick,
+}: {
+  tone: SemanticTone;
+  label: string;
+  value: number;
+  badge: string;
+  cue: string;
+  icon: typeof Layers;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      style={{
+        ...TONE_VARS[tone],
+        background: "linear-gradient(135deg, var(--tone-bg) 0%, var(--card) 86%)",
+        borderColor: active ? "var(--tone-solid)" : "var(--tone-edge)",
+      }}
+      className={`group relative isolate overflow-hidden flex flex-col justify-between gap-2 min-w-0 w-full rounded-[14px] border p-2.5 sm:p-3.5 lg:px-4 lg:py-3.5 text-left shadow-[var(--shadow-card)] transition-all duration-150 ease-out motion-reduce:transition-none sm:hover:-translate-y-0.5 hover:shadow-[var(--shadow-elevated)] active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+        active ? "ring-1 ring-inset ring-[var(--tone-solid)]" : ""
+      }`}
+    >
+      {/* Top accent line */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 inset-x-3.5 h-[2px] opacity-85"
+        style={{
+          background: "linear-gradient(90deg, var(--tone-solid), transparent 82%)",
+        }}
+      />
+      {/* Subtle decorative corner ring */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-7 -bottom-10 w-24 h-24 rounded-full border opacity-[0.22] -z-10"
+        style={{
+          borderColor: "var(--tone-edge)",
+          boxShadow: "0 0 0 12px color-mix(in srgb, var(--tone-edge) 18%, transparent)",
+        }}
+      />
+
+      <div className="flex items-start justify-between gap-1.5 min-w-0">
+        <span className="text-[12px] sm:text-[13px] font-semibold text-text-secondary leading-snug line-clamp-2 sm:truncate">
+          {label}
+        </span>
+        <span
+          className="hidden min-[360px]:inline-flex w-6 h-6 sm:w-[30px] sm:h-[30px] rounded-[7px] sm:rounded-[8px] border items-center justify-center shrink-0"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="w-3.5 h-3.5" />
+        </span>
+      </div>
+
+      <div className="text-[clamp(18px,5.2vw,22px)] sm:text-[24px] font-bold tracking-tight text-foreground leading-[1.12] tabular-nums [overflow-wrap:anywhere]">
+        {value.toLocaleString("en-IN")}
+      </div>
+
+      <div className="flex items-center justify-between gap-1.5 min-w-0 flex-wrap">
+        <span
+          className="inline-flex items-center max-w-full rounded-full border px-1.5 sm:px-2 py-0.5 text-[11.5px] sm:text-[12px] font-semibold leading-tight truncate tabular-nums"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+        >
+          {badge}
+        </span>
+        <span
+          className="hidden sm:inline-flex items-center gap-0.5 text-[12px] font-semibold shrink-0 transition-transform duration-150 motion-reduce:transition-none group-hover:translate-x-0.5"
+          style={{ color: "var(--tone)" }}
+        >
+          <span>{cue}</span>
+          <ChevronRight className="w-3 h-3" aria-hidden="true" />
+        </span>
+      </div>
+    </button>
+  );
+}
+
 function getInitialFilterTab(
   initialTab: MembershipsClientProps["initialTab"]
 ): MembershipFilterTab {
@@ -129,6 +272,7 @@ function getInitialFilterTab(
 
 export function MembershipsClient({
   gymId,
+  gymName,
   memberships,
   unassignedMembers = [],
   plans,
@@ -136,9 +280,12 @@ export function MembershipsClient({
   branches = [],
   membersList = [],
   canManagePlans = true,
-  offers = [], canManageOffers = false, offersUnavailable = false,
+  offers = [],
+  canManageOffers = false,
+  offersUnavailable = false,
   canManageMembers = true,
   selectedBranchId,
+  branchName,
   initialTab = "active",
 }: MembershipsClientProps) {
   const router = useRouter();
@@ -178,6 +325,8 @@ export function MembershipsClient({
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [manageModalOpen, setManageModalOpen] = useState(false);
   const [bulkAssignModalOpen, setBulkAssignModalOpen] = useState(false);
+  const [createPlanModalOpen, setCreatePlanModalOpen] = useState(false);
+  const [createOfferModalOpen, setCreateOfferModalOpen] = useState(false);
   const [targetMembership, setTargetMembership] =
     useState<MembershipItem | null>(null);
   const [renewTargetMembership, setRenewTargetMembership] =
@@ -191,6 +340,9 @@ export function MembershipsClient({
   } | null>(null);
 
   const isMultiBranch = branches.length > 1;
+  const scopeLabel =
+    branchName || (isMultiBranch ? "All branches" : branches[0]?.name || "All branches");
+  const headerSubtitle = gymName ? `${gymName} · ${scopeLabel}` : scopeLabel;
 
   function handleSwitchView(mode: MainViewMode) {
     setViewMode(mode);
@@ -420,34 +572,110 @@ export function MembershipsClient({
     });
   }
 
-  // Compute SVG donut ring segments using semantic --chart-1..6 colors
-  const donutSegments = useMemo(() => {
-    if (totalPlanSubscribers === 0) return [];
-    const radius = 56;
-    const circumference = 2 * Math.PI * radius;
-    let offset = 0;
+  const expiringByPlan = useMemo(() => {
+    const counts: Record<string, number> = {};
+    memberships.forEach((m) => {
+      if (m.planId && m.status === "active" && !m.isUpcoming && m.isExpiringSoon) {
+        counts[m.planId] = (counts[m.planId] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [memberships]);
 
-    return visiblePlans
-      .map((plan, idx) => ({ plan, color: CHART_COLOR_VARS[idx % CHART_COLOR_VARS.length] }))
-      .filter(({ plan }) => plan.activeSubscribersCount > 0)
-      .map(({ plan, color }) => {
-        const fraction = plan.activeSubscribersCount / totalPlanSubscribers;
-        const length = fraction * circumference;
-        const segment = {
-          id: plan.id,
-          name: plan.name,
-          count: plan.activeSubscribersCount,
-          color,
-          dasharray: `${length} ${circumference - length}`,
-          dashoffset: -offset,
-        };
-        offset += length;
-        return segment;
+  const popularityPlans = useMemo(() => {
+    return [...visiblePlans].sort(
+      (a, b) => b.activeSubscribersCount - a.activeSubscribersCount || a.name.localeCompare(b.name)
+    );
+  }, [visiblePlans]);
+
+  const attentionItems = useMemo(() => {
+    const items: Array<{
+      key: MembershipFilterTab;
+      label: string;
+      subtitle: string;
+      count: number;
+      icon: typeof Clock;
+      tone: SemanticTone;
+    }> = [];
+
+    if (stats.expiring > 0) {
+      items.push({
+        key: "expiring",
+        label: "Expiring soon",
+        subtitle: "Renew before membership ends",
+        count: stats.expiring,
+        icon: Clock,
+        tone: "amber",
       });
-  }, [visiblePlans, totalPlanSubscribers]);
+    }
+    if (unassignedMembers.length > 0) {
+      items.push({
+        key: "unassigned",
+        label: "Awaiting a plan",
+        subtitle: "Active members without a plan",
+        count: unassignedMembers.length,
+        icon: Users,
+        tone: "orange",
+      });
+    }
+    if (stats.trial > 0) {
+      items.push({
+        key: "trial",
+        label: "Active trials",
+        subtitle: "Follow up to convert to paid",
+        count: stats.trial,
+        icon: Clock,
+        tone: "blue",
+      });
+    }
+    if (stats.pendingPayment > 0) {
+      items.push({
+        key: "pending",
+        label: "Pending dues",
+        subtitle: "Members with unpaid balance",
+        count: stats.pendingPayment,
+        icon: AlertTriangle,
+        tone: "red",
+      });
+    }
+    if (stats.expired > 0) {
+      items.push({
+        key: "expired",
+        label: "Expired plans",
+        subtitle: "Ready for renewal outreach",
+        count: stats.expired,
+        icon: XCircle,
+        tone: "red",
+      });
+    }
+
+    return items;
+  }, [stats, unassignedMembers.length]);
+
+  const showExpiredKpi =
+    stats.expired > 0 || (unassignedMembers.length === 0 && stats.trial === 0);
+  const kpiCount =
+    3 +
+    (unassignedMembers.length > 0 ? 1 : 0) +
+    (stats.trial > 0 ? 1 : 0) +
+    (showExpiredKpi ? 1 : 0);
+  const kpiGridClass =
+    kpiCount === 4
+      ? "grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3"
+      : "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5 sm:gap-3";
+
+  const branchFilteredPlans = useMemo(() => {
+    if (!selectedBranchId) return detailedPlans;
+    return detailedPlans.filter((p) => p.branchId === selectedBranchId);
+  }, [detailedPlans, selectedBranchId]);
+
+  const hasAvailablePlansInScope = useMemo(
+    () => branchFilteredPlans.some((p) => p.isActive),
+    [branchFilteredPlans]
+  );
 
   return (
-    <div className="space-y-4 text-foreground">
+    <div className="space-y-4 sm:space-y-5 text-foreground">
       {notification && (
         <div
           role="status"
@@ -468,61 +696,115 @@ export function MembershipsClient({
         </div>
       )}
 
-      {/* PAGE HEADER & PILLTABS */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <Layers className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+      {/* PAGE HEADER & SEGMENTED SWITCHER */}
+      <div className="space-y-3.5">
+        <div className="flex flex-wrap items-start sm:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight">
               Memberships
             </h1>
+            <p className="text-[12.5px] sm:text-[13px] text-muted-foreground truncate">
+              {headerSubtitle}
+            </p>
           </div>
 
-          {canManageMembers && viewMode === "overview" && (
-            <div className="flex items-center gap-2 flex-wrap">
-              {unassignedMembers.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {viewMode === "overview" && canManageMembers && (
+              <>
+                {unassignedMembers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkAssignModalOpen(true)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>Bulk assign ({unassignedMembers.length})</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => setBulkAssignModalOpen(true)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+                  onClick={() => {
+                    if (availablePlansCount === 0 && canManagePlans) {
+                      handleSwitchView("plans");
+                      setCreatePlanModalOpen(true);
+                      return;
+                    }
+                    setPreselectedMemberId(undefined);
+                    setAssignModalOpen(true);
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-[var(--shadow-card)]"
                 >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>Bulk assign ({unassignedMembers.length})</span>
+                  {availablePlansCount === 0 && canManagePlans ? (
+                    <>
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Create plan</span>
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Assign plan</span>
+                    </>
+                  )}
                 </button>
-              )}
+              </>
+            )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setPreselectedMemberId(undefined);
-                  setAssignModalOpen(true);
-                }}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>Assign plan</span>
-              </button>
-            </div>
-          )}
+            {viewMode === "plans" && (
+              <>
+                {canManageOffers && !offersUnavailable && (
+                  <button
+                    type="button"
+                    disabled={!hasAvailablePlansInScope}
+                    title={
+                      !hasAvailablePlansInScope
+                        ? "Create an available plan first"
+                        : undefined
+                    }
+                    onClick={() => setCreateOfferModalOpen(true)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Create offer</span>
+                  </button>
+                )}
+
+                {canManagePlans && (
+                  <button
+                    type="button"
+                    onClick={() => setCreatePlanModalOpen(true)}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-[var(--shadow-card)]"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Create plan</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         <nav
           role="tablist"
           aria-label="Membership sections"
-          className="inline-flex max-w-full p-1 rounded-[var(--radius)] border border-border bg-muted gap-1"
+          className="flex sm:inline-flex w-full sm:w-auto p-1 rounded-[var(--radius)] border border-border bg-muted gap-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={viewMode === "overview"}
             onClick={() => handleSwitchView("overview")}
-            className={`min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`flex-1 sm:flex-none min-h-[38px] px-2 sm:px-4 py-1.5 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               viewMode === "overview"
-                ? "bg-card text-foreground shadow-[var(--shadow-card)]"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                : "text-muted-foreground border border-transparent hover:text-foreground"
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <BarChart3
+              className={`w-3.5 h-3.5 shrink-0 ${
+                viewMode === "overview" ? "text-primary" : ""
+              }`}
+            />
             <span>Overview</span>
           </button>
 
@@ -531,14 +813,18 @@ export function MembershipsClient({
             role="tab"
             aria-selected={viewMode === "plans"}
             onClick={() => handleSwitchView("plans")}
-            className={`min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`flex-1 sm:flex-none min-h-[38px] px-2 sm:px-4 py-1.5 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
               viewMode === "plans"
-                ? "bg-card text-foreground shadow-[var(--shadow-card)]"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                : "text-muted-foreground border border-transparent hover:text-foreground"
             }`}
           >
-            <Tag className="w-3.5 h-3.5 shrink-0" />
-            <span>Plans &amp; Offers</span>
+            <Tag
+              className={`w-3.5 h-3.5 shrink-0 ${
+                viewMode === "plans" ? "text-primary" : ""
+              }`}
+            />
+            <span>Plans &amp; offers</span>
           </button>
         </nav>
       </div>
@@ -555,345 +841,610 @@ export function MembershipsClient({
           offers={offers}
           canManageOffers={canManageOffers}
           offersUnavailable={offersUnavailable}
+          expiringByPlan={expiringByPlan}
+          hideHeaderActions
+          externalCreatePlanOpen={createPlanModalOpen}
+          onExternalCreatePlanClose={() => setCreatePlanModalOpen(false)}
+          externalCreateOfferOpen={createOfferModalOpen}
+          onExternalCreateOfferClose={() => setCreateOfferModalOpen(false)}
         />
       )}
 
       {/* TAB 1: OVERVIEW */}
       {viewMode === "overview" && (
-        <div className="space-y-4">
-          {/* Compact Responsive KPIs (B-Inline mobile, Stacked desktop; conditional Trial & Unassigned) */}
-          <KpiGrid ariaLabel="Membership overview metrics">
-            <KpiCard
-              solid
-              density="responsive"
-              label="Membership plans"
-              value={availablePlansCount}
-              variant="slate"
-              icon={<Layers />}
-              onClick={() => handleSwitchView("plans")}
-            />
-            <KpiCard
-              solid
-              density="responsive"
+        <div className="space-y-4 sm:space-y-5">
+          {/* KPI Row (4-up desktop / 2x2 mobile, matching Dashboard visual system) */}
+          <section aria-label="Membership overview metrics" className={kpiGridClass}>
+            <MembershipKpiTile
+              tone="green"
               label="Active"
               value={stats.active}
-              variant="green"
-              icon={<CheckCircle2 />}
+              badge={stats.active > 0 ? "Valid plans" : "No active yet"}
+              cue="Filter"
+              icon={CheckCircle2}
               active={filterTab === "active"}
               onClick={() => handleKpiFilterToggle("active")}
             />
-            {stats.trial > 0 && (
-              <KpiCard
-                solid
-                density="responsive"
-                label="Trial"
-                value={stats.trial}
-                variant="blue"
-                icon={<Clock />}
-                active={filterTab === "trial"}
-                onClick={() => handleKpiFilterToggle("trial")}
-              />
-            )}
-            <KpiCard
-              solid
-              density="responsive"
+            <MembershipKpiTile
+              tone="amber"
               label="Expiring soon"
               value={stats.expiring}
-              variant="amber"
-              icon={<AlertTriangle />}
+              badge={stats.expiring > 0 ? "Needs renewal" : "None due"}
+              cue="Follow up"
+              icon={Clock}
               active={filterTab === "expiring"}
               onClick={() => handleKpiFilterToggle("expiring")}
             />
-            <KpiCard
-              solid
-              density="responsive"
-              label="Expired"
-              value={stats.expired}
-              variant="red"
-              icon={<XCircle />}
-              active={filterTab === "expired"}
-              onClick={() => handleKpiFilterToggle("expired")}
-            />
             {unassignedMembers.length > 0 && (
-              <KpiCard
-                solid
-                density="responsive"
+              <MembershipKpiTile
+                tone="orange"
                 label="Unassigned"
                 value={unassignedMembers.length}
-                variant="slate"
-                icon={<UserCheck />}
+                badge="Awaiting plan"
+                cue="Assign"
+                icon={UserCheck}
                 active={filterTab === "unassigned"}
                 onClick={() => handleKpiFilterToggle("unassigned")}
               />
             )}
-          </KpiGrid>
+            {stats.trial > 0 && (
+              <MembershipKpiTile
+                tone="blue"
+                label="Trial"
+                value={stats.trial}
+                badge="Active trials"
+                cue="View"
+                icon={Clock}
+                active={filterTab === "trial"}
+                onClick={() => handleKpiFilterToggle("trial")}
+              />
+            )}
+            {showExpiredKpi && (
+              <MembershipKpiTile
+                tone="red"
+                label="Expired"
+                value={stats.expired}
+                badge={stats.expired > 0 ? "Past expiry" : "None expired"}
+                cue="Review"
+                icon={XCircle}
+                active={filterTab === "expired"}
+                onClick={() => handleKpiFilterToggle("expired")}
+              />
+            )}
+            <MembershipKpiTile
+              tone="purple"
+              label="Active plans"
+              value={availablePlansCount}
+              badge={
+                availablePlansCount > 0
+                  ? `${visiblePlans.length} in view`
+                  : "No plans yet"
+              }
+              cue="Manage"
+              icon={Layers}
+              onClick={() => handleSwitchView("plans")}
+            />
+          </section>
 
-          {visiblePlans.length === 0 ? (
-            <section className="rounded-[var(--radius)] border border-border bg-card p-6 text-center shadow-[var(--shadow-card)] space-y-2.5">
-              <Layers className="w-7 h-7 text-muted-foreground mx-auto" />
-              <div className="space-y-1">
-                <h2 className="text-base font-bold text-foreground">
-                  No membership plans
+          {/* 2-Column Split: Plan popularity (7fr) | Requires attention (5fr) — ALWAYS visible */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
+            {/* Plan popularity */}
+            <section
+              aria-label="Plan popularity"
+              className="lg:col-span-7 min-w-0 rounded-[14px] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground truncate">
+                  Plan popularity
                 </h2>
-                <p className="text-xs text-muted-foreground">
-                  Create a membership plan to organize member packages and offers.
-                </p>
+                <span className="text-[12.5px] text-muted-foreground tabular-nums shrink-0">
+                  {totalPlanSubscribers} active{" "}
+                  {totalPlanSubscribers === 1 ? "member" : "members"}
+                </span>
               </div>
-              {canManagePlans && (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchView("plans")}
-                  className="min-h-[38px] px-4 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Tag className="w-3.5 h-3.5" />
-                  <span>Plans &amp; Offers</span>
-                </button>
-              )}
-            </section>
-          ) : (
-            <>
-              {/* Option B Split: Plan Distribution Donut + Active Offers */}
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3 items-start">
-                {/* Plan Distribution */}
-                <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                      Plan distribution
-                    </h2>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {totalPlanSubscribers} active{" "}
-                      {totalPlanSubscribers === 1 ? "member" : "members"}
-                    </span>
+
+              {visiblePlans.length === 0 ? (
+                <div className="space-y-3 flex-1 flex flex-col justify-center">
+                  <div
+                    aria-hidden="true"
+                    className="h-[14px] w-full rounded-[7px] bg-muted border border-border/70"
+                  />
+                  <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-[13.5px] font-semibold text-foreground">
+                        No membership plans yet
+                      </p>
+                      <p className="text-[12.5px] text-muted-foreground">
+                        Distribution will appear once you create plans and assign members.
+                      </p>
+                    </div>
+                    {canManagePlans && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSwitchView("plans");
+                          setCreatePlanModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0 self-start sm:self-center"
+                      >
+                        <span>Create first plan</span>
+                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 flex-1 flex flex-col justify-between">
+                  {/* Proportional horizontal segmented track */}
+                  <div
+                    className="flex h-[14px] w-full gap-1 rounded-[7px] bg-muted p-[2px] border border-border/70 overflow-hidden"
+                    role="img"
+                    aria-label={
+                      popularityPlans
+                        .map((p) => `${p.name}: ${p.activeSubscribersCount} active`)
+                        .join(", ") || "No active subscribers"
+                    }
+                  >
+                    {totalPlanSubscribers > 0 &&
+                      popularityPlans
+                        .filter((p) => p.activeSubscribersCount > 0)
+                        .map((plan) => {
+                          const originalIdx = visiblePlans.findIndex(
+                            (vp) => vp.id === plan.id
+                          );
+                          const color =
+                            CHART_COLOR_VARS[
+                              Math.max(0, originalIdx) % CHART_COLOR_VARS.length
+                            ];
+                          return (
+                            <div
+                              key={plan.id}
+                              style={{
+                                flexGrow: plan.activeSubscribersCount,
+                                flexBasis: 0,
+                                backgroundColor: color,
+                              }}
+                              title={`${plan.name}: ${plan.activeSubscribersCount}`}
+                              className="h-full rounded-[5px] transition-opacity hover:opacity-85 min-w-[6px]"
+                            />
+                          );
+                        })}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-[140px_minmax(0,1fr)] gap-4 items-center">
-                    <div
-                      className="relative w-[132px] h-[132px] mx-auto"
-                      role="img"
-                      aria-label={
-                        visiblePlans
-                          .map(
-                            (p) => `${p.name}: ${p.activeSubscribersCount}`
-                          )
-                          .join(", ") || "No active memberships"
-                      }
-                    >
-                      <svg
-                        viewBox="0 0 140 140"
-                        className="w-full h-full -rotate-90"
-                      >
-                        <circle
-                          cx="70"
-                          cy="70"
-                          r="56"
-                          fill="none"
-                          stroke="var(--muted)"
-                          strokeWidth="20"
-                        />
-                        {donutSegments.map((seg) => (
-                          <circle
-                            key={seg.id}
-                            cx="70"
-                            cy="70"
-                            r="56"
-                            fill="none"
-                            stroke={seg.color}
-                            strokeWidth="20"
-                            strokeDasharray={seg.dasharray}
-                            strokeDashoffset={seg.dashoffset}
-                          />
-                        ))}
-                      </svg>
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                        <span className="text-xl font-bold text-foreground tabular-nums leading-none">
-                          {totalPlanSubscribers}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground mt-0.5">
-                          Current
-                        </span>
-                      </div>
-                    </div>
+                  {totalPlanSubscribers === 0 && (
+                    <p className="text-[12.5px] text-muted-foreground">
+                      No active subscribers yet. Assign a plan to start tracking share.
+                    </p>
+                  )}
 
-                    <div className="space-y-2 min-w-0">
-                      {visiblePlans.map((plan, idx) => {
-                        const swatchColor =
-                          CHART_COLOR_VARS[idx % CHART_COLOR_VARS.length];
-                        const pct =
-                          totalPlanSubscribers > 0
-                            ? Math.round(
-                                (plan.activeSubscribersCount /
-                                  totalPlanSubscribers) *
-                                  100
-                              )
-                            : 0;
-                        return (
-                          <div
-                            key={plan.id}
-                            className="flex items-center gap-2 text-xs"
-                          >
+                  {/* Legend rows */}
+                  <div className="divide-y divide-divider">
+                    {popularityPlans.map((plan) => {
+                      const originalIdx = visiblePlans.findIndex(
+                        (vp) => vp.id === plan.id
+                      );
+                      const swatchColor =
+                        CHART_COLOR_VARS[
+                          Math.max(0, originalIdx) % CHART_COLOR_VARS.length
+                        ];
+                      const pct =
+                        totalPlanSubscribers > 0
+                          ? (plan.activeSubscribersCount / totalPlanSubscribers) * 100
+                          : 0;
+                      const isSelected = selectedPlanFilterId === plan.id;
+
+                      return (
+                        <button
+                          key={plan.id}
+                          type="button"
+                          onClick={() => handleViewPlanMembers(plan.id)}
+                          aria-pressed={isSelected}
+                          className={`w-full py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-3 text-left text-[12.5px] transition-colors cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            isSelected
+                              ? "bg-hover/80 px-2 -mx-2"
+                              : "hover:bg-hover/50 px-1.5 -mx-1.5"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
                             <span
                               className="w-2.5 h-2.5 rounded-[3px] shrink-0"
                               style={{ backgroundColor: swatchColor }}
                               aria-hidden="true"
                             />
-                            <span className="flex-1 min-w-0 text-foreground font-medium break-words">
+                            <span className="font-semibold text-foreground truncate">
                               {plan.name}
                             </span>
-                            <span className="font-bold text-foreground tabular-nums shrink-0">
+                            {!plan.isActive && (
+                              <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-muted text-muted-foreground border border-border shrink-0">
+                                Archived
+                              </span>
+                            )}
+                          </span>
+
+                          <span className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                            <span className="text-muted-foreground hidden sm:inline">
+                              {plan.activeSubscribersCount}{" "}
+                              {plan.activeSubscribersCount === 1 ? "member" : "members"}
+                            </span>
+                            <span className="text-muted-foreground sm:hidden">
                               {plan.activeSubscribersCount}
                             </span>
-                            <span className="text-muted-foreground tabular-nums shrink-0 w-9 text-right">
-                              {pct}%
+                            <span className="font-bold text-foreground w-12 text-right">
+                              {pct.toFixed(1)}%
                             </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </section>
-
-                {/* Active Offers Overview */}
-                <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                      Active offers
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchView("plans")}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-accent-foreground hover:underline cursor-pointer"
-                    >
-                      <span>{offersUnavailable ? "Unavailable" : liveOffers.length + " running"}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {offersUnavailable ? <p role="alert">Unable to load shared offers.</p> : liveOffers.length === 0 ? (
-                    <p className="text-xs text-muted-foreground py-2">
-                      No active offers right now.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-divider">
-                      {liveOffers.slice(0, 4).map((offer) => (
-                        <div
-                          key={offer.id}
-                          className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-lg bg-accent text-accent-foreground border border-border flex items-center justify-center shrink-0">
-                              <Tag className="w-3.5 h-3.5" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-foreground truncate">
-                                {offer.title}
-                              </p>
-                              <p className="text-[11px] text-muted-foreground truncate">
-                                {offer.applicablePlanNames?.length
-                                  ? offer.applicablePlanNames.join(", ")
-                                  : "All plans"}
-                                {offer.validUntil
-                                  ? ` · Ends ${formatDisplayDate(offer.validUntil)}`
-                                  : ""}
-                              </p>
-                            </div>
-                          </div>
-
-                          <span className="text-xs font-bold text-success-foreground tabular-nums shrink-0">
-                            {offer.discountType === "percentage"
-                              ? `${offer.discountValue}% off`
-                              : `₹${offer.discountValue.toLocaleString("en-IN")} off`}
                           </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Requires attention (Dashboard-matching tinted action rows / compact empty state) */}
+            <section
+              aria-label="Requires attention"
+              className="lg:col-span-5 min-w-0 rounded-[14px] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col gap-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 mb-0.5">
+                <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground truncate">
+                  Requires attention
+                </h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    visiblePlans.length === 0
+                      ? handleSwitchView("plans")
+                      : recordsSectionRef.current?.scrollIntoView({
+                          behavior: "smooth",
+                          block: "start",
+                        })
+                  }
+                  className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                >
+                  <span>{visiblePlans.length === 0 ? "Plans & offers" : "View records"}</span>
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
 
-              {/* Current Plans List (Option B) */}
-              <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-2">
-                <div className="flex items-center justify-between gap-2 pb-1">
-                  <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                    Current plans
-                  </h2>
-                  <span className="text-xs text-muted-foreground">
-                    {visiblePlans.length}{" "}
-                    {visiblePlans.length === 1 ? "plan" : "plans"} shown
+              {attentionItems.length === 0 ? (
+                <div className="flex-1 rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-5 flex flex-col items-center justify-center text-center gap-1.5">
+                  <span className="w-9 h-9 rounded-full bg-success-bg text-success-foreground border border-success-border inline-flex items-center justify-center">
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   </span>
+                  <p className="text-[14px] font-semibold text-foreground">
+                    All caught up
+                  </p>
+                  <p className="text-[12.5px] text-muted-foreground max-w-[260px]">
+                    No expiring plans, unassigned members, or pending dues.
+                  </p>
                 </div>
-
-                <div className="divide-y divide-divider">
-                  {visiblePlans.map((plan, idx) => {
-                    const iconColor =
-                      CHART_COLOR_VARS[idx % CHART_COLOR_VARS.length];
-                    const isSelectedPlan = selectedPlanFilterId === plan.id;
+              ) : (
+                <div className="flex flex-col gap-2 flex-1">
+                  {attentionItems.map((item) => {
+                    const Icon = item.icon;
+                    const isSelected = filterTab === item.key;
 
                     return (
-                      <div
-                        key={plan.id}
-                        className="py-2.5 first:pt-1 last:pb-0 grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.4fr)_minmax(100px,0.8fr)_auto] items-center gap-2.5"
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => handleKpiFilterToggle(item.key)}
+                        aria-pressed={isSelected}
+                        style={{
+                          ...TONE_VARS[item.tone],
+                          background:
+                            "linear-gradient(125deg, var(--tone-bg) 0%, var(--card) 100%)",
+                          borderColor: isSelected
+                            ? "var(--tone-solid)"
+                            : "var(--tone-edge)",
+                        }}
+                        className="group flex items-center gap-2.5 min-h-[52px] w-full px-3 py-2 rounded-[10px] border text-left transition-all duration-150 motion-reduce:transition-none hover:translate-x-[1px] hover:shadow-[var(--shadow-card)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="w-8 h-8 rounded-lg bg-accent border border-border flex items-center justify-center shrink-0"
-                            style={{ color: iconColor }}
-                            aria-hidden="true"
-                          >
-                            <Layers className="w-4 h-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <h3 className="text-xs sm:text-sm font-bold text-foreground break-words">
-                                {plan.name}
-                              </h3>
-                              {!plan.isActive && (
-                                <span className="px-1.5 py-0.5 rounded-[5px] text-[10px] font-semibold bg-muted text-muted-foreground border border-border">
-                                  Archived
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-muted-foreground truncate">
-                              {plan.durationDays} days ·{" "}
-                              {plan.activeSubscribersCount}{" "}
-                              {plan.activeSubscribersCount === 1
-                                ? "member"
-                                : "members"}
-                            </p>
-                          </div>
+                        <span
+                          className="w-8 h-8 rounded-[8px] border inline-flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: "var(--tone-soft)",
+                            borderColor: "var(--tone-edge)",
+                            color: "var(--tone)",
+                          }}
+                          aria-hidden="true"
+                        >
+                          <Icon className="w-4 h-4" />
+                        </span>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13.5px] font-semibold text-foreground leading-snug truncate">
+                            {item.label}
+                          </p>
+                          <p className="text-[12px] text-text-secondary leading-snug truncate">
+                            {item.subtitle}
+                          </p>
                         </div>
 
-                        <div className="text-right sm:text-left">
-                          <div className="text-sm sm:text-base font-bold text-foreground tabular-nums">
-                            ₹{plan.price.toLocaleString("en-IN")}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground">
-                            Plan price
-                          </div>
-                        </div>
-
-                        <div className="col-span-2 sm:col-span-1 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => handleViewPlanMembers(plan.id)}
-                            aria-pressed={isSelectedPlan}
-                            className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                              isSelectedPlan
-                                ? "bg-primary text-primary-foreground"
-                                : "text-accent-foreground hover:bg-hover"
-                            }`}
-                          >
-                            <Users className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {isSelectedPlan ? "Showing members" : "View members"}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
+                        <span
+                          className="text-[17px] font-bold tabular-nums shrink-0 pl-1"
+                          style={{ color: "var(--tone)" }}
+                        >
+                          {item.count}
+                        </span>
+                        <ChevronRight
+                          className="w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform duration-150 motion-reduce:transition-none group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </button>
                     );
                   })}
                 </div>
-              </section>
-            </>
+              )}
+            </section>
+          </div>
+
+          {/* Unassigned members quick-assign queue (when present) */}
+          {unassignedMembers.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground">
+                  Unassigned members{" "}
+                  <span className="text-muted-foreground font-semibold tabular-nums">
+                    · {unassignedMembers.length}
+                  </span>
+                </h2>
+
+                <button
+                  type="button"
+                  onClick={() => handleKpiFilterToggle("unassigned")}
+                  className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                >
+                  <span>View all</span>
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {unassignedMembers.slice(0, 3).map((member) => (
+                  <div
+                    key={member.id}
+                    className="rounded-[14px] border border-border bg-card p-3.5 shadow-[var(--shadow-card)] flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-9 h-9 rounded-[10px] bg-info-bg text-info-foreground border border-info-border text-xs font-bold flex items-center justify-center shrink-0"
+                        aria-hidden="true"
+                      >
+                        {getInitials(member.fullName)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-foreground truncate">
+                          {member.fullName}
+                        </p>
+                        <p className="text-[12px] text-muted-foreground truncate">
+                          {isMultiBranch && member.branchName
+                            ? member.branchName
+                            : member.phone || "Needs a plan"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {canManageMembers && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (availablePlansCount === 0 && canManagePlans) {
+                            handleSwitchView("plans");
+                            setCreatePlanModalOpen(true);
+                            return;
+                          }
+                          setPreselectedMemberId(member.id);
+                          setAssignModalOpen(true);
+                        }}
+                        className="min-h-[34px] px-3 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                      >
+                        {availablePlansCount === 0 && canManagePlans
+                          ? "Add plan"
+                          : "Assign"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Plan performance list — ALWAYS visible */}
+          <section aria-label="Plan performance" className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground">
+                Plan performance
+              </h2>
+              <span className="text-[12.5px] text-muted-foreground truncate">
+                {scopeLabel}
+              </span>
+            </div>
+
+            {visiblePlans.length === 0 ? (
+              <div className="rounded-[14px] border border-border bg-card p-3 sm:p-4 shadow-[var(--shadow-card)]">
+                <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-9 h-9 rounded-[10px] border border-border bg-card text-muted-foreground inline-flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      <Layers className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-foreground">
+                        No plans configured for {scopeLabel}
+                      </p>
+                      <p className="text-[12.5px] text-muted-foreground">
+                        Add Monthly, Quarterly, or Annual plans to compare active members, expiries, and pricing.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchView("plans")}
+                    className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0 self-start sm:self-center"
+                  >
+                    <span>Plans &amp; offers</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-[14px] border border-border bg-card px-4 py-1 shadow-[var(--shadow-card)] divide-y divide-divider">
+                {popularityPlans.map((plan) => {
+                  const originalIdx = visiblePlans.findIndex(
+                    (vp) => vp.id === plan.id
+                  );
+                  const iconColor =
+                    CHART_COLOR_VARS[
+                      Math.max(0, originalIdx) % CHART_COLOR_VARS.length
+                    ];
+                  const expiringCount = expiringByPlan[plan.id] || 0;
+                  const isSelectedPlan = selectedPlanFilterId === plan.id;
+
+                  return (
+                    <button
+                      key={plan.id}
+                      type="button"
+                      onClick={() => handleViewPlanMembers(plan.id)}
+                      aria-pressed={isSelectedPlan}
+                      className={`w-full py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        isSelectedPlan
+                          ? "bg-hover/80 px-2 -mx-2"
+                          : "hover:bg-hover/50 px-1 -mx-1"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-9 h-9 rounded-[10px] border flex items-center justify-center shrink-0"
+                          style={{
+                            color: iconColor,
+                            backgroundColor: `color-mix(in srgb, ${iconColor} 12%, var(--card))`,
+                            borderColor: `color-mix(in srgb, ${iconColor} 28%, var(--border))`,
+                          }}
+                          aria-hidden="true"
+                        >
+                          <Layers className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[13.5px] font-bold text-foreground truncate">
+                              {plan.name}
+                            </span>
+                            {!plan.isActive && (
+                              <span className="px-1.5 py-0.5 rounded-[5px] text-[11px] font-semibold bg-muted text-muted-foreground border border-border shrink-0">
+                                Archived
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[12px] text-muted-foreground truncate tabular-nums">
+                            {plan.durationDays} days · {plan.activeSubscribersCount}{" "}
+                            active
+                            {expiringCount > 0 ? (
+                              <span className="sm:hidden text-warning-foreground font-semibold">
+                                {" "}
+                                · {expiringCount} expiring
+                              </span>
+                            ) : null}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+                        {expiringCount > 0 ? (
+                          <span className="hidden sm:inline text-[12.5px] font-medium text-warning-foreground tabular-nums whitespace-nowrap">
+                            {expiringCount} expiring
+                          </span>
+                        ) : (
+                          <span className="hidden sm:inline text-[12.5px] text-muted-foreground tabular-nums whitespace-nowrap">
+                            0 expiring
+                          </span>
+                        )}
+                        <span className="text-[14px] font-bold text-foreground tabular-nums whitespace-nowrap">
+                          ₹{plan.price.toLocaleString("en-IN")}
+                        </span>
+                        <ChevronRight
+                          className={`w-4 h-4 shrink-0 transition-transform ${
+                            isSelectedPlan
+                              ? "text-primary translate-x-0.5"
+                              : "text-muted-foreground"
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Compact Active Offers indicator (only when live offers exist or load failed) */}
+          {(offersUnavailable || liveOffers.length > 0) && (
+            <section className="rounded-[14px] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[14.5px] font-bold tracking-[-0.015em] text-foreground">
+                  Active offers
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchView("plans")}
+                  className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                >
+                  <span>
+                    {offersUnavailable
+                      ? "Manage offers"
+                      : `${liveOffers.length} running`}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              {offersUnavailable ? (
+                <p
+                  role="alert"
+                  className="text-xs font-semibold text-destructive-foreground"
+                >
+                  Unable to load shared offers.
+                </p>
+              ) : (
+                <div className="divide-y divide-divider">
+                  {liveOffers.slice(0, 3).map((offer) => (
+                    <div
+                      key={offer.id}
+                      className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-accent text-accent-foreground border border-border flex items-center justify-center shrink-0">
+                          <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-foreground truncate">
+                            {offer.title}
+                          </p>
+                          <p className="text-[12px] text-muted-foreground truncate">
+                            {offer.applicablePlanNames?.length
+                              ? offer.applicablePlanNames.join(", ")
+                              : "All plans"}
+                            {offer.validUntil
+                              ? ` · Ends ${formatDisplayDate(offer.validUntil)}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="text-[13px] font-bold text-success-foreground tabular-nums shrink-0">
+                        {offer.discountType === "percentage"
+                          ? `${offer.discountValue}% off`
+                          : `₹${offer.discountValue.toLocaleString("en-IN")} off`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
 
           {/* Plan-Specific & Filterable Member Records (Shared ExpandableMemberCard) */}
@@ -999,8 +1550,35 @@ export function MembershipsClient({
             )}
 
             {paginatedRecords.length === 0 ? (
-              <div className="rounded-[var(--radius)] border border-border bg-card p-8 text-center text-xs text-muted-foreground">
-                No membership records match your filters.
+              <div className="rounded-[14px] border border-border bg-card p-3 sm:p-4 shadow-[var(--shadow-card)]">
+                <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-center sm:text-left">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-[13.5px] font-semibold text-foreground">
+                      {stats.total + unassignedMembers.length === 0
+                        ? "No membership records yet"
+                        : "No membership records match your filters"}
+                    </p>
+                    <p className="text-[12.5px] text-muted-foreground">
+                      {stats.total + unassignedMembers.length === 0
+                        ? "Assign a plan to a member to view contracts and renewal status here."
+                        : "Try clearing your search or selecting a different status filter."}
+                    </p>
+                  </div>
+                  {(selectedPlanObject || filterTab !== "all" || searchTerm.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchTerm("");
+                        setFilterTab("all");
+                        setSelectedPlanFilterId(null);
+                        setCurrentPage(1);
+                      }}
+                      className="text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0 self-center"
+                    >
+                      Reset filters
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <MemberCardGrid>

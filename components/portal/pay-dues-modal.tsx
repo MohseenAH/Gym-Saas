@@ -41,8 +41,8 @@ export function PayDuesModal({
           <div className="bg-card text-card-foreground rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-150 text-center">
             <div className="flex items-center justify-between pb-3 border-b border-border text-left">
               <div>
-                <h3 className="text-sm font-bold text-card-foreground">Pay Membership Dues</h3>
-                <p className="text-[11px] text-muted-foreground">{gymName}</p>
+                <h3 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">Pay Membership Dues</h3>
+                <p className="text-sm font-normal text-muted-foreground">{gymName}</p>
               </div>
               <button
                 type="button"
@@ -56,14 +56,14 @@ export function PayDuesModal({
             <div className="py-6 space-y-4">
               {hasConfirmedDue && (
                 <div>
-                  <div className="text-xs text-muted-foreground uppercase font-bold tracking-wider">
-                    Balance Due
+                  <div className="text-sm font-medium text-muted-foreground">
+                    Balance due
                   </div>
-                  <div className="text-3xl font-black text-foreground mt-1">
+                  <div className="text-3xl font-bold text-foreground tabular-nums mt-1">
                     ₹{safeAmount.toFixed(2)}
                   </div>
                   {planName && (
-                    <div className="mt-2 inline-block px-3 py-1 bg-muted rounded-full text-[11px] font-bold text-foreground">
+                    <div className="mt-2 inline-block px-3 py-1 bg-muted rounded-full text-xs font-semibold text-foreground">
                       {planName}
                     </div>
                   )}
@@ -74,10 +74,10 @@ export function PayDuesModal({
                 <div className="w-9 h-9 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl flex items-center justify-center mx-auto">
                   <Info className="w-4 h-4" />
                 </div>
-                <p className="text-xs font-bold text-foreground">
+                <p className="text-sm font-semibold text-foreground">
                   Online UPI Claims Temporarily Unavailable
                 </p>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   {hasConfirmedDue
                     ? "Please pay your dues directly at the gym front desk. Staff will verify and update your receipt immediately."
                     : !isBalanceKnown

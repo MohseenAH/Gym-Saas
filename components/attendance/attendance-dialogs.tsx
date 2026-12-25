@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   AlertTriangle,
   Calendar,
@@ -11,7 +11,6 @@ import {
   ShieldAlert,
   Trash2,
   UserCheck,
-  X,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { formatDisplayDate, formatMemberCode, getInitials } from "@/lib/member-form-utils";
@@ -79,12 +78,12 @@ export function UndoCheckInDialog({
       icon={<AlertTriangle className="w-4 h-4 text-destructive-foreground" />}
       maxWidthClass="md:max-w-[460px]"
       footer={
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="min-h-[44px] px-4 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            className="h-11 md:h-10 px-4 rounded-[10px] border border-border bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -92,7 +91,7 @@ export function UndoCheckInDialog({
             type="button"
             onClick={onConfirm}
             disabled={isSubmitting}
-            className="min-h-[44px] px-4 rounded-xl bg-destructive hover:bg-destructive/90 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+            className="h-11 md:h-10 px-4 rounded-[10px] bg-destructive hover:bg-destructive/90 text-white text-sm font-semibold shadow-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.98] cursor-pointer disabled:opacity-60"
           >
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -104,63 +103,61 @@ export function UndoCheckInDialog({
         </div>
       }
     >
-      <div className="space-y-4">
-        <div className="rounded-xl border border-border bg-muted p-3.5 space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-accent text-accent-foreground border border-border font-bold text-xs flex items-center justify-center shrink-0">
+      <div className="space-y-3.5">
+        <div className="rounded-[11px] border border-border bg-card-elevated divide-y divide-border/70 overflow-hidden">
+          <div className="px-3.5 py-3 flex items-center gap-3 bg-muted/35">
+            <div className="w-9 h-9 rounded-[9px] bg-accent text-accent-foreground border border-border/80 font-bold text-xs flex items-center justify-center shrink-0">
               {getInitials(target.memberName)}
             </div>
             <div className="min-w-0">
               <p className="text-sm font-bold text-foreground truncate">
                 {target.memberName}
               </p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Checked-in member
               </p>
             </div>
           </div>
 
-          <div className="pt-2.5 border-t border-divider space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                <Calendar className="w-3.5 h-3.5" />
-                Check-In Date
-              </span>
-              <span className="font-semibold text-foreground">
-                {formatShortWeekdayDateIST(target.checkInDate)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                <Clock className="w-3.5 h-3.5" />
-                Check-In Time
-              </span>
-              <span className="font-semibold text-foreground tabular-nums">
-                {formatAttendanceTimeIST(target.checkInTime)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                <MapPin className="w-3.5 h-3.5" />
-                Branch
-              </span>
-              <span className="font-semibold text-foreground truncate">
-                {target.branchName}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                <UserCheck className="w-3.5 h-3.5" />
-                Recorded By
-              </span>
-              <span className="font-semibold text-foreground truncate">
-                {target.verifiedByName}
-              </span>
-            </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              Check-in date
+            </span>
+            <span className="font-semibold text-foreground text-right tabular-nums">
+              {formatShortWeekdayDateIST(target.checkInDate)}
+            </span>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              Check-in time
+            </span>
+            <span className="font-semibold text-foreground text-right tabular-nums">
+              {formatAttendanceTimeIST(target.checkInTime)}
+            </span>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              Branch
+            </span>
+            <span className="font-semibold text-foreground text-right truncate min-w-0">
+              {target.branchName}
+            </span>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
+              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              Recorded by
+            </span>
+            <span className="font-semibold text-foreground text-right truncate min-w-0">
+              {target.verifiedByName}
+            </span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-destructive-border bg-destructive-bg p-3 flex items-start gap-2.5 text-xs text-destructive-foreground">
+        <div className="rounded-[11px] border border-destructive-border bg-destructive-bg p-3 flex items-start gap-2.5 text-xs text-destructive-foreground">
           <Trash2 className="w-4 h-4 shrink-0 mt-0.5" />
           <p className="leading-relaxed">
             This will permanently remove the attendance record for{" "}
@@ -175,7 +172,7 @@ export function UndoCheckInDialog({
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs font-medium text-destructive-foreground"
+            className="rounded-[11px] border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs font-medium text-destructive-foreground"
           >
             {error}
           </div>
@@ -195,75 +192,55 @@ export function QrComingSoonDialog({
   isOpen: boolean;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/65 backdrop-blur-xs"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="qr-coming-soon-title"
-        className="w-full sm:max-w-md bg-card text-card-foreground border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-      >
-        <div className="p-6 text-center space-y-4">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close dialog"
-              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-primary/15 border border-primary/25 text-primary flex items-center justify-center">
-            <QrCode className="w-7 h-7" />
-          </div>
-
-          <div className="space-y-2">
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-primary/15 text-primary border border-primary/25">
-              Coming Soon
-            </span>
-            <h2
-              id="qr-coming-soon-title"
-              className="text-lg font-bold text-foreground"
-            >
-              Dynamic QR Attendance
-            </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed max-w-xs mx-auto">
-              QR-based attendance will be available with the future GymApra
-              member portal app.
-            </p>
-          </div>
-
+    <ResponsiveMemberDialog
+      isOpen={isOpen}
+      onRequestClose={onClose}
+      title="Dynamic QR Attendance"
+      subtitle="Upcoming member self check-in"
+      icon={<QrCode className="w-4 h-4" />}
+      maxWidthClass="md:max-w-[440px]"
+      footer={
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[44px] px-4 rounded-xl bg-primary text-primary-foreground font-bold text-sm hover:opacity-90 transition-opacity cursor-pointer"
+            className="w-full sm:w-auto h-11 md:h-10 px-5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-sm shadow-xs transition-colors cursor-pointer"
           >
             Got It
           </button>
         </div>
+      }
+    >
+      <div className="py-2 text-center space-y-3.5">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-info-bg border border-info-border text-info-foreground flex items-center justify-center">
+          <QrCode className="w-7 h-7" />
+        </div>
+
+        <div className="space-y-2">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-[0.04em] bg-info-bg text-info-foreground border border-info-border">
+            Coming Soon
+          </span>
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed max-w-xs mx-auto">
+            QR-based attendance will be available with the future GymApra
+            member portal app.
+          </p>
+        </div>
+
+        <div className="rounded-[11px] border border-border bg-card-elevated divide-y divide-border/70 text-left text-sm">
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <span className="text-muted-foreground font-medium">Current flow</span>
+            <span className="font-semibold text-foreground">Reception Check-In</span>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <span className="text-muted-foreground font-medium">Availability</span>
+            <span className="font-semibold text-foreground">Member Portal Release</span>
+          </div>
+        </div>
       </div>
-    </div>
+    </ResponsiveMemberDialog>
   );
 }
 
@@ -312,12 +289,12 @@ export function GraceOverrideDialog({
       icon={<ShieldAlert className="w-4 h-4" />}
       maxWidthClass="md:max-w-[520px]"
       footer={
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="min-h-[44px] px-4 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            className="h-11 md:h-10 px-4 rounded-[10px] border border-border bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -325,7 +302,7 @@ export function GraceOverrideDialog({
             type="button"
             onClick={() => onConfirm(composedReason)}
             disabled={isSubmitting}
-            className="min-h-[44px] px-4 rounded-xl bg-primary text-primary-foreground text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+            className="h-11 md:h-10 px-4 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold shadow-xs inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.98] cursor-pointer disabled:opacity-60"
           >
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -337,16 +314,16 @@ export function GraceOverrideDialog({
         </div>
       }
     >
-      <div className="space-y-4">
-        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 flex items-start gap-2.5 text-xs">
-          <AlertTriangle className="w-4 h-4 text-amber-600 [.dark_&]:text-amber-400 shrink-0 mt-0.5" />
+      <div className="space-y-3.5">
+        <div className="rounded-[11px] border border-warning-border bg-warning-bg p-3.5 flex items-start gap-2.5 text-xs">
+          <AlertTriangle className="w-4 h-4 text-warning-foreground shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <p className="font-bold text-amber-800 [.dark_&]:text-amber-300">
+            <p className="font-bold text-warning-foreground">
               {member.isExpired
                 ? "Membership expired"
                 : "No Active Membership"}
             </p>
-            <p className="text-amber-700/90 [.dark_&]:text-amber-200/80">
+            <p className="text-warning-foreground/90 leading-relaxed">
               {isExpiredWithDate && member.planEndDate
                 ? `This member's membership ended on ${formatDisplayDate(member.planEndDate)}${
                     overdueDays ? ` (${overdueDays} day${overdueDays === 1 ? "" : "s"} ago)` : ""
@@ -356,48 +333,76 @@ export function GraceOverrideDialog({
           </div>
         </div>
 
-        <div className="rounded-xl border border-border bg-muted/35 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-primary/15 text-primary font-bold text-xs flex items-center justify-center shrink-0">
+        <div className="rounded-[11px] border border-border bg-card-elevated divide-y divide-border/70 overflow-hidden">
+          <div className="px-3.5 py-3 flex items-center gap-3 bg-muted/35">
+            <div className="w-9 h-9 rounded-[9px] bg-accent text-accent-foreground border border-border/80 font-bold text-xs flex items-center justify-center shrink-0">
               {getInitials(member.fullName)}
             </div>
             <div className="min-w-0">
               <p className="text-sm font-bold text-foreground truncate">
                 {member.fullName}
               </p>
-              <p className="text-[11px] font-mono text-muted-foreground">
+              <p className="text-xs font-mono text-muted-foreground">
                 {formatMemberCode(member.id)}
               </p>
             </div>
           </div>
 
-          <div className="space-y-1 sm:border-l sm:border-border/80 sm:pl-3">
-            <p className="text-foreground font-semibold truncate">
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+            <span className="text-muted-foreground font-medium shrink-0">
+              Current plan
+            </span>
+            <span className="font-semibold text-foreground text-right truncate min-w-0">
               {member.planName || "No active plan"}
-            </p>
-            <p className="text-muted-foreground">
+            </span>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+            <span className="text-muted-foreground font-medium shrink-0">
+              Validity
+            </span>
+            <span className="font-semibold text-foreground text-right tabular-nums">
               {member.planEndDate
-                ? `Ended: ${formatDisplayDate(member.planEndDate)}`
+                ? `Ended ${formatDisplayDate(member.planEndDate)}`
                 : "Validity unavailable"}
-            </p>
+            </span>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+            <span className="text-muted-foreground font-medium shrink-0">
+              Status
+            </span>
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                member.isExpired || overdueDays
+                  ? "bg-warning-bg text-warning-foreground border-warning-border"
+                  : "bg-muted text-foreground border-border"
+              }`}
+            >
+              {overdueDays
+                ? `${overdueDays} day${overdueDays === 1 ? "" : "s"} overdue`
+                : member.status}
+            </span>
           </div>
         </div>
 
         <div className="space-y-2">
           <label
             htmlFor="override-reason-select"
-            className="block text-xs font-bold text-foreground"
+            className="block text-sm font-medium text-foreground"
           >
-            Override Reason
+            Override reason
           </label>
           <select
             id="override-reason-select"
             value={selectedReason}
             onChange={(e) => setSelectedReason(e.target.value)}
-            className="w-full h-11 px-3 rounded-xl border border-border bg-card text-foreground text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/40"
+            className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-foreground text-base md:text-sm font-normal focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring transition-colors cursor-pointer"
           >
             {OVERRIDE_PRESET_REASONS.map((reason) => (
-              <option key={reason} value={reason}>
+              <option
+                key={reason}
+                value={reason}
+                className="bg-card text-foreground"
+              >
                 {reason}
               </option>
             ))}
@@ -409,9 +414,9 @@ export function GraceOverrideDialog({
             rows={3}
             maxLength={200}
             placeholder="Add a short note (optional)"
-            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
+            className="w-full rounded-[10px] border border-input bg-input-bg px-3 py-2.5 text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring transition-colors resize-none"
           />
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
               Confirms today&apos;s override check-in for reception staff. The reason is saved with this check-in.
             </span>
@@ -420,7 +425,10 @@ export function GraceOverrideDialog({
         </div>
 
         {error && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-700 [.dark_&]:text-rose-300">
+          <div
+            role="alert"
+            className="rounded-[11px] border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs font-medium text-destructive-foreground"
+          >
             {error}
           </div>
         )}

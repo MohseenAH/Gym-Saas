@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   AlertCircle,
   UserPlus,
+  Mail,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 
@@ -36,11 +37,15 @@ interface ModalProps {
 
 type InvitableStaffRole = Exclude<StaffRole, "owner">;
 
-const ROLE_OPTIONS: readonly { value: InvitableStaffRole; label: string }[] = [
-  { value: "trainer", label: "Trainer" },
-  { value: "staff", label: "Front Desk Staff" },
-  { value: "manager", label: "Manager" },
-  { value: "partner", label: "Partner" },
+const ROLE_OPTIONS: readonly {
+  value: InvitableStaffRole;
+  label: string;
+  description: string;
+}[] = [
+  { value: "trainer", label: "Trainer", description: "Training & coaching" },
+  { value: "staff", label: "Front Desk Staff", description: "Front desk operations" },
+  { value: "manager", label: "Manager", description: "Operations & team lead" },
+  { value: "partner", label: "Partner", description: "Workspace partner access" },
 ];
 
 function InviteStaffModalInner({
@@ -221,6 +226,16 @@ function InviteStaffModalInner({
     }
   }
 
+  const selectedRoleOption =
+    ROLE_OPTIONS.find((opt) => opt.value === role) || ROLE_OPTIONS[0];
+  const selectedBranchNames = useMemo(
+    () =>
+      branches
+        .filter((b) => selectedBranches.includes(b.id))
+        .map((b) => b.name),
+    [branches, selectedBranches]
+  );
+
   const formId = "invite-staff-form";
 
   return (
@@ -234,23 +249,25 @@ function InviteStaffModalInner({
           : "Generate an invitation link to add a new staff member."
       }
       icon={<UserPlus className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[480px]"
+      maxWidthClass="md:max-w-[780px]"
       footer={
         generatedLinks ? (
-          <button
-            type="button"
-            onClick={handleDone}
-            className="w-full h-11 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer"
-          >
-            Done
-          </button>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleDone}
+              className="w-full sm:w-auto min-h-[44px] md:min-h-0 md:h-10 px-5 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
         ) : (
           <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
             <button
               type="button"
               disabled={loading}
               onClick={handleDone}
-              className="h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
@@ -258,7 +275,7 @@ function InviteStaffModalInner({
               type="submit"
               form={formId}
               disabled={loading || assignableRoles.length === 0}
-              className="h-11 w-full sm:w-auto px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] cursor-pointer"
+              className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-sm shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] cursor-pointer"
             >
               {loading ? (
                 <>
@@ -279,7 +296,7 @@ function InviteStaffModalInner({
       {error && (
         <div
           role="alert"
-          className="p-3 rounded-xl bg-destructive/10 border border-destructive/25 text-destructive text-xs sm:text-sm font-medium flex items-start gap-2"
+          className="p-3 rounded-[11px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs sm:text-sm font-medium flex items-start gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{error}</span>
@@ -287,188 +304,332 @@ function InviteStaffModalInner({
       )}
 
       {!generatedLinks ? (
-        /* 09-D: Simplified Invite Staff Form */
-        <form id={formId} onSubmit={handleGenerate} className="space-y-3.5">
-          <label className="block text-xs font-semibold text-foreground">
-            Staff sign-in email
-            <input id="invite-staff-email" type="email" required value={email}
-              onChange={event => setEmail(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2" />
-          </label>
-          {/* Phone Number (Mandatory) */}
-          <div className="min-w-0">
-            <label
-              htmlFor="invite-staff-phone"
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Phone Number <span className="text-destructive">*</span>
-            </label>
-            <div className="relative">
-              <Phone className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="invite-staff-phone"
-                type="tel"
-                inputMode="tel"
-                required
-                value={phone}
-                onChange={(e) => handlePhoneChange(e.target.value)}
-                placeholder="+91 98765 43210"
-                aria-invalid={Boolean(fieldErrors.phone)}
-                className="w-full h-11 pl-10 pr-3.5 rounded-xl border border-border bg-background text-foreground placeholder:text-muted-foreground text-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-              />
-            </div>
-            {fieldErrors.phone && (
-              <p className="mt-1 text-xs font-medium text-destructive">
-                {fieldErrors.phone}
-              </p>
-            )}
-          </div>
-
-          {/* WhatsApp Number + "Same as phone" Checkbox */}
-          <div className="min-w-0">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
+        /* Desktop 2-column Invite Staff Form */
+        <form
+          id={formId}
+          onSubmit={handleGenerate}
+          className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(260px,0.9fr)] gap-5 items-start"
+        >
+          {/* Left Column — Contact Details & Role Selection */}
+          <div className="min-w-0 space-y-4">
+            {/* Staff sign-in email (Full Width) */}
+            <div className="min-w-0 space-y-1.5">
               <label
-                htmlFor="invite-staff-whatsapp"
-                className="block text-xs font-semibold text-foreground"
+                htmlFor="invite-staff-email"
+                className="block text-sm font-medium text-foreground"
               >
-                WhatsApp Number
+                Staff sign-in email{" "}
+                <span className="ml-0.5 text-destructive-foreground">*</span>
               </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
+              <div className="relative flex items-center">
+                <Mail className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
                 <input
-                  type="checkbox"
-                  checked={sameAsPhone}
-                  onChange={(e) => handleSameAsPhoneChange(e.target.checked)}
-                  className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
+                  id="invite-staff-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="name@yourgym.com"
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                 />
-                <span>Same as phone</span>
-              </label>
+              </div>
             </div>
-            <div className="relative">
-              <WhatsAppIcon className="w-4 h-4 text-success-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="invite-staff-whatsapp"
-                type="tel"
-                inputMode="tel"
-                readOnly={sameAsPhone}
-                value={effectiveWhatsapp}
-                onChange={(e) => {
-                  setWhatsapp(e.target.value);
-                  if (fieldErrors.whatsapp) {
-                    setFieldErrors((prev) => ({ ...prev, whatsapp: undefined }));
+
+            {/* Phone + WhatsApp */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-start">
+              {/* Phone Number (Mandatory) */}
+              <div className="min-w-0 space-y-1.5">
+                <label
+                  htmlFor="invite-staff-phone"
+                  className="block text-sm font-medium text-foreground"
+                >
+                  Phone number{" "}
+                  <span className="ml-0.5 text-destructive-foreground">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <Phone className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                  <input
+                    id="invite-staff-phone"
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => handlePhoneChange(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    aria-invalid={Boolean(fieldErrors.phone)}
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                  />
+                </div>
+                {fieldErrors.phone && (
+                  <p className="text-xs font-medium text-destructive-foreground">
+                    {fieldErrors.phone}
+                  </p>
+                )}
+              </div>
+
+              {/* WhatsApp Number + "Same as phone" Checkbox */}
+              <div className="min-w-0 space-y-1.5">
+                <label
+                  htmlFor="invite-staff-whatsapp"
+                  className="block text-sm font-medium text-foreground"
+                >
+                  WhatsApp number
+                </label>
+                <div className="relative flex items-center">
+                  <WhatsAppIcon className="w-4 h-4 text-success-foreground absolute left-3 pointer-events-none" />
+                  <input
+                    id="invite-staff-whatsapp"
+                    type="tel"
+                    inputMode="tel"
+                    readOnly={sameAsPhone}
+                    value={effectiveWhatsapp}
+                    onChange={(e) => {
+                      setWhatsapp(e.target.value);
+                      if (fieldErrors.whatsapp) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          whatsapp: undefined,
+                        }));
+                      }
+                    }}
+                    aria-readonly={sameAsPhone}
+                    aria-invalid={Boolean(fieldErrors.whatsapp)}
+                    placeholder={
+                      sameAsPhone ? "Same number as phone" : "+91 98765 43210"
+                    }
+                    className={`w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border text-base md:text-sm font-normal transition-colors placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring ${
+                      sameAsPhone
+                        ? "bg-disabled-bg border-border text-disabled-text cursor-not-allowed"
+                        : "bg-input-bg border-input text-foreground"
+                    }`}
+                  />
+                </div>
+                <label className="min-h-[44px] md:min-h-0 md:h-8 inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sameAsPhone}
+                    onChange={(e) => handleSameAsPhoneChange(e.target.checked)}
+                    className="h-4 w-4 rounded border-input accent-primary cursor-pointer"
+                  />
+                  <span>Same as phone</span>
+                </label>
+                {fieldErrors.whatsapp ? (
+                  <p className="text-xs font-medium text-destructive-foreground">
+                    {fieldErrors.whatsapp}
+                  </p>
+                ) : !sameAsPhone ? (
+                  <p className="text-xs leading-snug text-muted-foreground">
+                    Used for sharing this invitation link via WhatsApp.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Role Assignment — Tactile Radio Option Cards */}
+            <fieldset className="min-w-0 space-y-1.5">
+              <legend className="block text-sm font-medium text-foreground">
+                Role assignment{" "}
+                <span className="ml-0.5 text-destructive-foreground">*</span>
+              </legend>
+              {assignableRoles.length === 0 ? (
+                <div className="rounded-[10px] border border-border bg-card-elevated px-3 py-2.5 text-xs text-muted-foreground">
+                  Your current role cannot assign staff invitations.
+                </div>
+              ) : (
+                <div
+                  className={
+                    assignableRoles.length === 1
+                      ? "grid grid-cols-1 gap-1.5"
+                      : "grid grid-cols-1 sm:grid-cols-2 gap-1.5"
                   }
-                }}
-                aria-readonly={sameAsPhone}
-                aria-invalid={Boolean(fieldErrors.whatsapp)}
-                placeholder={
-                  sameAsPhone
-                    ? "Will use the same number as phone"
-                    : "+91 98765 43210"
-                }
-                className={`w-full h-11 pl-10 pr-3.5 rounded-xl border border-border text-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all placeholder:text-muted-foreground ${
-                  sameAsPhone
-                    ? "bg-muted/50 text-muted-foreground cursor-not-allowed"
-                    : "bg-background text-foreground"
-                }`}
-              />
-            </div>
-            {fieldErrors.whatsapp ? (
-              <p className="mt-1 text-xs font-medium text-destructive">
-                {fieldErrors.whatsapp}
-              </p>
-            ) : !sameAsPhone ? (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Used for sharing this invitation link via WhatsApp.
-              </p>
-            ) : null}
+                >
+                  {assignableRoles.map((opt) => {
+                    const selected = role === opt.value;
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`min-h-[44px] px-3 py-2 rounded-[10px] border flex items-center gap-2.5 cursor-pointer transition-colors ${
+                          selected
+                            ? "bg-accent border-primary text-foreground"
+                            : "bg-card-elevated border-border text-foreground hover:bg-hover"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="invite-staff-role"
+                          value={opt.value}
+                          checked={selected}
+                          onChange={() => setRole(opt.value)}
+                          className="w-4 h-4 accent-primary shrink-0 cursor-pointer"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-semibold leading-tight truncate">
+                            {opt.label}
+                          </div>
+                          <div className="text-xs leading-snug text-muted-foreground truncate">
+                            {opt.description}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </fieldset>
           </div>
 
-          {/* Role Assignment */}
-          <div className="min-w-0">
-            <label
-              htmlFor="invite-staff-role"
-              className="block text-xs font-semibold text-foreground mb-1.5"
-            >
-              Role Assignment <span className="text-destructive">*</span>
-            </label>
-            <div className="relative">
-              <ShieldCheck className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                id="invite-staff-role"
-                value={role}
-                onChange={(e) => setRole(e.target.value as InvitableStaffRole)}
-                className="w-full h-11 pl-10 pr-3.5 rounded-xl border border-border bg-background text-foreground text-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all cursor-pointer"
-              >
-                {assignableRoles.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Branch Assignment (Authorized Branches) */}
-          {branches.length > 1 && (
-            <div className="min-w-0">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-foreground inline-flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-muted-foreground" />
-                  Branch Assignment <span className="text-destructive">*</span>
+          {/* Right Column — Invite Preview / Access & Branches Card */}
+          <aside className="min-w-0 rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">Invite preview</span>
+              </span>
+              {assignableRoles.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-primary/30 text-[11px] font-semibold shrink-0">
+                  {selectedRoleOption.label}
                 </span>
-                <span className="text-[11px] text-muted-foreground">
-                  {selectedBranches.length} selected
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto border border-border rounded-xl p-2.5 bg-muted/20">
-                {branches.map((b) => {
-                  const checked = selectedBranches.includes(b.id);
-                  return (
-                    <label
-                      key={b.id}
-                      className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                        checked
-                          ? "bg-primary/10 text-foreground"
-                          : "text-muted-foreground hover:bg-muted/50"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => handleToggleBranch(b.id)}
-                        className="h-4 w-4 rounded border-border accent-primary cursor-pointer shrink-0"
-                      />
-                      <span className="truncate">{b.name}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              {fieldErrors.branches && (
-                <p className="mt-1 text-xs font-medium text-destructive">
-                  {fieldErrors.branches}
-                </p>
               )}
             </div>
-          )}
+
+            <div className="space-y-2 text-xs sm:text-sm">
+              <div className="min-w-0">
+                <div className="text-xs text-muted-foreground">Email</div>
+                <div
+                  className={`font-semibold truncate ${
+                    email.trim() ? "text-foreground" : "text-muted-foreground"
+                  }`}
+                >
+                  {email.trim() || "Not entered yet"}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                <div className="min-w-0">
+                  <div className="text-xs text-muted-foreground">
+                    Phone{sameAsPhone ? " & WhatsApp" : ""}
+                  </div>
+                  <div
+                    className={`font-medium tabular-nums truncate ${
+                      phone.trim() ? "text-foreground" : "text-muted-foreground"
+                    }`}
+                  >
+                    {phone.trim() || "Not entered yet"}
+                  </div>
+                </div>
+                {!sameAsPhone && (
+                  <div className="min-w-0">
+                    <div className="text-xs text-muted-foreground">
+                      WhatsApp
+                    </div>
+                    <div
+                      className={`font-medium tabular-nums truncate ${
+                        whatsapp.trim()
+                          ? "text-foreground"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {whatsapp.trim() || "Not entered yet"}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {assignableRoles.length > 0 && (
+                <div className="pt-1 text-xs leading-snug text-muted-foreground">
+                  Access level:{" "}
+                  <span className="font-semibold text-foreground">
+                    {selectedRoleOption.label}
+                  </span>{" "}
+                  — {selectedRoleOption.description}.
+                </div>
+              )}
+            </div>
+
+            <hr className="border-divider" />
+
+            {/* Branch Assignment (Authorized Branches) */}
+            {branches.length > 1 ? (
+              <div className="min-w-0 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
+                    <Building2 className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate">
+                      Branch assignment{" "}
+                      <span className="ml-0.5 text-destructive-foreground">*</span>
+                    </span>
+                  </span>
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums shrink-0">
+                    {selectedBranches.length} selected
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:thin] [scrollbar-color:var(--border-strong)_transparent]">
+                  {branches.map((b) => {
+                    const checked = selectedBranches.includes(b.id);
+                    return (
+                      <label
+                        key={b.id}
+                        className={`flex items-center gap-2.5 min-h-[44px] md:min-h-[38px] px-2.5 py-1.5 rounded-[10px] border text-xs md:text-sm font-medium cursor-pointer transition-colors ${
+                          checked
+                            ? "bg-accent text-foreground border-primary/40"
+                            : "bg-card border-border text-muted-foreground hover:bg-hover hover:text-foreground"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleToggleBranch(b.id)}
+                          className="h-4 w-4 rounded border-input accent-primary cursor-pointer shrink-0"
+                        />
+                        <span className="truncate">{b.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {fieldErrors.branches && (
+                  <p className="text-xs font-medium text-destructive-foreground">
+                    {fieldErrors.branches}
+                  </p>
+                )}
+              </div>
+            ) : branches.length === 1 ? (
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                  <span>Assigned branch</span>
+                </div>
+                <div className="rounded-[10px] border border-border bg-card px-2.5 py-2 text-xs sm:text-sm font-semibold text-foreground truncate">
+                  {selectedBranchNames[0] || branches[0].name}
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs leading-snug text-muted-foreground">
+                No branches configured for this workspace yet.
+              </div>
+            )}
+
+            <p className="pt-2 border-t border-divider text-xs leading-snug text-muted-foreground">
+              A secure invitation link will be generated to share with this team member.
+            </p>
+          </aside>
         </form>
       ) : (
         /* 09-E: Invitation Link Generated Success State */
-        <div className="py-3 text-center space-y-4">
-          <div className="mx-auto w-14 h-14 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+        <div className="py-2 text-center space-y-4 max-w-md mx-auto">
+          <div className="mx-auto w-14 h-14 rounded-full bg-success-bg text-success-foreground border border-success-border flex items-center justify-center">
             <CheckCircle2 className="w-7 h-7" />
           </div>
 
           <div className="space-y-1">
-            <h3 className="text-base sm:text-lg font-bold text-foreground">
+            <h3 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
               Invitation Link Generated!
             </h3>
-            <p className="text-xs sm:text-sm text-muted-foreground">
+            <p className="text-sm font-normal text-muted-foreground">
               The staff invitation link is ready to share.
             </p>
           </div>
 
           {/* Link Box (truncated visually, copies complete URL) */}
-          <div className="flex items-center gap-2 p-2.5 rounded-xl border border-border bg-muted/40 text-left">
-            <Link2 className="w-4 h-4 text-muted-foreground shrink-0 ml-1" />
+          <div className="flex items-center gap-2 p-2 pl-3 rounded-[11px] border border-border bg-card-elevated text-left">
+            <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
             <span className="flex-1 min-w-0 text-xs font-mono text-foreground truncate select-all">
               {generatedLinks.inviteUrl}
             </span>
@@ -476,10 +637,10 @@ function InviteStaffModalInner({
               type="button"
               onClick={handleCopy}
               aria-label="Copy invitation URL"
-              className="w-9 h-9 rounded-lg bg-card border border-border hover:bg-muted text-foreground flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="w-10 h-10 md:w-9 md:h-9 rounded-[8px] bg-card border border-border hover:bg-hover text-foreground flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               {copied ? (
-                <Check className="w-4 h-4 text-emerald-500" />
+                <Check className="w-4 h-4 text-success" />
               ) : (
                 <Copy className="w-4 h-4" />
               )}
@@ -491,7 +652,7 @@ function InviteStaffModalInner({
             <button
               type="button"
               onClick={handleCopy}
-              className="w-full h-11 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-sm shadow-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              className="w-full min-h-[44px] md:min-h-0 md:h-10 px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-sm shadow-xs flex items-center justify-center gap-2 transition-colors active:scale-[0.98] cursor-pointer"
             >
               {copied ? (
                 <>
@@ -510,7 +671,7 @@ function InviteStaffModalInner({
               href={generatedLinks.whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm shadow-xs transition-colors"
+              className="w-full min-h-[44px] md:min-h-0 md:h-10 flex items-center justify-center gap-2 px-4 py-2 rounded-[10px] bg-[#15803D] hover:bg-[#166534] text-white font-semibold text-sm shadow-xs transition-colors"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Send via WhatsApp</span>

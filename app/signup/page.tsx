@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useActionState, useEffect, useRef, useState } from "react";
+import React, { useActionState, useRef, useState } from "react";
+import { useEmailCooldown } from "@/lib/auth/use-email-cooldown";
 import Link from "next/link";
 import { Building2, Loader2, Lock, Mail, Phone, User } from "lucide-react";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
@@ -17,15 +18,13 @@ import {
   AuthPasswordInput,
 } from "@/components/auth/auth-primitives";
 
-const RESEND_COOLDOWN_SECONDS = 60;
-
 export default function SignupPage() {
   const [dismissedVerification, setDismissedVerification] = useState(false);
   const resendLock = useRef(false);
   const [resending, setResending] = useState(false);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [cooldownSeconds, startCooldown] = useEmailCooldown();
   const [resendFeedback, setResendFeedback] = useState<{
-    tone: "success" | "warning" | "danger";
+    tone: "warning" | "danger";
     message: string;
   } | null>(null);
 
@@ -35,7 +34,7 @@ export default function SignupPage() {
   >(async (_prevState, formData) => {
     const result = await signupOwnerAction(formData);
     if (result && result.success && result.requiresEmailVerification) {
-      setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
+      startCooldown();
     }
     return result;
   }, null);
@@ -45,29 +44,16 @@ export default function SignupPage() {
       ? state.email
       : null;
 
-  useEffect(() => {
-    if (cooldownSeconds <= 0) {
-      return;
-    }
-    const timer = setInterval(() => {
-      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [cooldownSeconds]);
-
   const handleResend = async () => {
     if (!pendingEmail || resendLock.current || resending || cooldownSeconds > 0) {
       return;
     }
     resendLock.current = true;
     setResending(true);
-    setCooldownSeconds(RESEND_COOLDOWN_SECONDS);
     setResendFeedback(null);
     try {
       const res = await resendVerificationEmailAction(pendingEmail);
-      if (res.success) {
-        setResendFeedback({ tone: "success", message: res.message });
-      } else {
+      if (!res.success) {
         setResendFeedback({
           tone: res.errorCode === "rate_limited" ? "warning" : "danger",
           message: res.error,
@@ -79,6 +65,7 @@ export default function SignupPage() {
         message: "Something went wrong. Please refresh the page and try again.",
       });
     } finally {
+      startCooldown();
       resendLock.current = false;
       setResending(false);
     }
@@ -197,7 +184,7 @@ export default function SignupPage() {
             <div className="space-y-1">
               <label
                 htmlFor="fullName"
-                className="block text-[12.5px] font-medium text-text-secondary"
+                className="block text-sm font-medium text-foreground"
               >
                 Full name
               </label>
@@ -217,7 +204,7 @@ export default function SignupPage() {
             <div className="space-y-1">
               <label
                 htmlFor="gymName"
-                className="block text-[12.5px] font-medium text-text-secondary"
+                className="block text-sm font-medium text-foreground"
               >
                 Gym or business name
               </label>
@@ -239,7 +226,7 @@ export default function SignupPage() {
           <div className="space-y-1">
             <label
               htmlFor="phone"
-              className="block text-[12.5px] font-medium text-text-secondary"
+              className="block text-sm font-medium text-foreground"
             >
               Phone number
             </label>
@@ -264,7 +251,7 @@ export default function SignupPage() {
                   autoComplete="tel"
                   placeholder="98765 43210"
                   disabled={isPending}
-                  className="h-full w-full bg-transparent pl-9 pr-3.5 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/80 focus:outline-none disabled:bg-disabled-bg disabled:text-disabled-text disabled:cursor-not-allowed"
+                  className="h-full w-full bg-transparent pl-9 pr-3.5 text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-none disabled:bg-disabled-bg disabled:text-disabled-text disabled:cursor-not-allowed"
                 />
               </div>
             </div>
@@ -274,7 +261,7 @@ export default function SignupPage() {
           <div className="space-y-1">
             <label
               htmlFor="email"
-              className="block text-[12.5px] font-medium text-text-secondary"
+              className="block text-sm font-medium text-foreground"
             >
               Email address
             </label>
@@ -295,7 +282,7 @@ export default function SignupPage() {
           <div className="space-y-1">
             <label
               htmlFor="password"
-              className="block text-[12.5px] font-medium text-text-secondary"
+              className="block text-sm font-medium text-foreground"
             >
               Password
             </label>

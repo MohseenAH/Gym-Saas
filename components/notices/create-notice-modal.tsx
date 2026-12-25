@@ -203,7 +203,7 @@ function NoticeFormBody({
         {error && (
           <div
             role="alert"
-            className="p-3 bg-destructive-bg border border-destructive-border text-destructive-foreground rounded-xl text-xs font-semibold"
+            className="p-3 bg-destructive-bg border border-destructive-border text-destructive-foreground rounded-xl text-xs font-medium"
           >
             {error}
           </div>
@@ -212,9 +212,9 @@ function NoticeFormBody({
         <div>
           <label
             htmlFor={`${formId}-title`}
-            className="block text-xs font-semibold text-foreground mb-1.5"
+            className="block text-sm font-medium text-foreground mb-1.5"
           >
-            Announcement Title
+            Announcement title
           </label>
           <input
             id={`${formId}-title`}
@@ -225,16 +225,16 @@ function NoticeFormBody({
             placeholder="e.g. Gym Maintenance Hours this Sunday"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+            className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
 
         <div>
           <label
             htmlFor={`${formId}-content`}
-            className="block text-xs font-semibold text-foreground mb-1.5"
+            className="block text-sm font-medium text-foreground mb-1.5"
           >
-            Message Details
+            Message details
           </label>
           <textarea
             id={`${formId}-content`}
@@ -245,7 +245,7 @@ function NoticeFormBody({
             placeholder="Write message details for members..."
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            className="w-full p-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+            className="w-full p-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
 
@@ -253,9 +253,9 @@ function NoticeFormBody({
           <div>
             <label
               htmlFor={`${formId}-priority`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
+              className="block text-sm font-medium text-foreground mb-1.5"
             >
-              Priority Level
+              Priority level
             </label>
             <select
               id={`${formId}-priority`}
@@ -263,7 +263,7 @@ function NoticeFormBody({
               onChange={(e) =>
                 setPriority(e.target.value as "normal" | "important" | "urgent")
               }
-              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="normal">Normal (Informational)</option>
               <option value="important">Important (Highlighted)</option>
@@ -274,15 +274,15 @@ function NoticeFormBody({
           <div>
             <label
               htmlFor={`${formId}-branch`}
-              className="block text-xs font-semibold text-foreground mb-1.5"
+              className="block text-sm font-medium text-foreground mb-1.5"
             >
-              Target Branch
+              Target branch
             </label>
             <select
               id={`${formId}-branch`}
               value={branchId}
               onChange={(e) => setBranchId(e.target.value)}
-              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               {allowGymWide && (
                 <option value="">All Branches (Gym-Wide)</option>
@@ -299,9 +299,12 @@ function NoticeFormBody({
         <div>
           <label
             htmlFor={`${formId}-expires`}
-            className="block text-xs font-semibold text-foreground mb-1.5"
+            className="block text-sm font-medium text-foreground mb-1.5"
           >
-            Expiry Date (Optional, IST end of day)
+            Expiry date{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              (optional, IST end of day)
+            </span>
           </label>
           <input
             id={`${formId}-expires`}
@@ -309,7 +312,7 @@ function NoticeFormBody({
             min={todayIST}
             value={expiresAt}
             onChange={(e) => setExpiresAt(e.target.value)}
-            className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring font-medium"
+            className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
           <p className="text-xs text-muted-foreground mt-1">
             After expiry, members no longer see the announcement on their portal.

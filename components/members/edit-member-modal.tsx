@@ -362,18 +362,18 @@ function EditMemberForm({
       : "bg-warning-bg text-warning-foreground border-warning-border";
 
   const footerContent = (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center text-xs text-muted-foreground">
         <span role="status">
           {isDirty ? "Unsaved changes" : "No unsaved changes"}
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5">
         <button
           type="button"
           onClick={handleRequestClose}
           disabled={isSubmitting}
-          className="min-h-[44px] w-full px-4 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+          className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
         >
           Cancel
         </button>
@@ -381,7 +381,7 @@ function EditMemberForm({
           type="submit"
           form="edit-member-form"
           disabled={isSubmitting || !isDirty}
-          className="min-h-[44px] w-full px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{isSubmitting ? "Saving..." : "Save Changes"}</span>
@@ -412,7 +412,7 @@ function EditMemberForm({
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs sm:text-sm text-destructive-foreground flex items-start gap-2"
+            className="rounded-[10px] border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs font-medium text-destructive-foreground flex items-start gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{error}</span>
@@ -420,7 +420,7 @@ function EditMemberForm({
         )}
 
         {/* Member Identity & Photo Summary Bar (no visible internal ID) */}
-        <div className="rounded-lg border border-border bg-card-elevated px-3.5 py-2.5 space-y-2">
+        <div className="rounded-[11px] border border-border bg-card-elevated px-3.5 py-2.5 space-y-2">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3 min-w-0">
               {avatarUrl ? (
@@ -439,7 +439,7 @@ function EditMemberForm({
                 <p className="text-sm sm:text-base font-bold text-foreground [overflow-wrap:anywhere] leading-tight">
                   {fullName.trim() || member.fullName}
                 </p>
-                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   {joiningDate
                     ? `Joined ${formatDisplayDate(joiningDate)}`
                     : member.importedAt
@@ -464,7 +464,7 @@ function EditMemberForm({
                 type="button"
                 disabled={avatarUploading || isSubmitting}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[34px] px-2.5 py-1 rounded-md border border-border bg-card hover:bg-hover text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] md:min-h-0 md:h-8 px-2.5 py-1 rounded-[8px] border border-border bg-card hover:bg-hover text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {avatarUploading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -479,13 +479,13 @@ function EditMemberForm({
                   disabled={avatarUploading || isSubmitting}
                   onClick={handleRemovePhoto}
                   aria-label="Remove profile photo"
-                  className="min-h-[34px] px-2 py-1 rounded-md border border-border bg-card hover:bg-hover text-xs font-semibold text-destructive-foreground inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 md:h-8 md:w-8 px-2 py-1 rounded-[8px] border border-border bg-card hover:bg-hover text-xs font-semibold text-destructive-foreground inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}
               <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border shrink-0 ${badgeToneClass}`}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-xs font-semibold border shrink-0 ${badgeToneClass}`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
@@ -499,7 +499,7 @@ function EditMemberForm({
           {avatarError && (
             <div
               role="alert"
-              className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-1.5 text-[11px] text-warning-foreground font-medium"
+              className="rounded-[8px] border border-warning-border bg-warning-bg px-2.5 py-1.5 text-xs text-warning-foreground font-medium"
             >
               {avatarError}
             </div>
@@ -518,10 +518,10 @@ function EditMemberForm({
             aria-selected={activeTab === "personal"}
             aria-controls="edit-panel-personal"
             onClick={() => setActiveTab("personal")}
-            className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-3 py-2 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === "personal"
                 ? "bg-accent text-accent-foreground border-primary"
-                : "bg-card text-muted-foreground border-border hover:bg-hover"
+                : "bg-card-elevated text-muted-foreground border-border hover:bg-hover"
             }`}
           >
             Personal details
@@ -532,10 +532,10 @@ function EditMemberForm({
             aria-selected={activeTab === "additional"}
             aria-controls="edit-panel-additional"
             onClick={() => setActiveTab("additional")}
-            className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-3 py-2 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === "additional"
                 ? "bg-accent text-accent-foreground border-primary"
-                : "bg-card text-muted-foreground border-border hover:bg-hover"
+                : "bg-card-elevated text-muted-foreground border-border hover:bg-hover"
             }`}
           >
             Additional info
@@ -543,28 +543,29 @@ function EditMemberForm({
         </div>
 
         {/* Mobile Tabbed / Desktop Two-Column Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5 items-start">
           {/* Left Column: Personal Details + Account Status */}
           <section
             id="edit-panel-personal"
             className={
               activeTab === "personal"
-                ? "space-y-3 min-w-0"
-                : "hidden md:block space-y-3 min-w-0"
+                ? "space-y-3.5 min-w-0"
+                : "hidden md:block space-y-3.5 min-w-0"
             }
           >
-            <div className="flex items-center gap-2 pb-1.5 border-b border-divider">
-              <User className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
-              <h3 className="text-sm font-bold text-foreground">Personal details</h3>
-            </div>
+            <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-3.5">
+              <div className="flex items-center gap-2 pb-1.5 border-b border-divider">
+                <User className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-foreground">Personal details</h3>
+              </div>
 
             {/* Full Name */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="edit-member-full-name"
-                className="block text-xs font-semibold text-foreground"
+                className="block text-sm font-medium text-foreground"
               >
-                Full Name <span className="text-destructive-foreground">*</span>
+                Full name<span className="ml-0.5 text-destructive-foreground">*</span>
               </label>
               <input
                 id="edit-member-full-name"
@@ -577,17 +578,17 @@ function EditMemberForm({
                   if (error) setError(null);
                 }}
                 placeholder="Enter full name"
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
               />
             </div>
 
             {/* Phone Number */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="edit-member-phone"
-                className="block text-xs font-semibold text-foreground"
+                className="block text-sm font-medium text-foreground"
               >
-                Phone Number <span className="text-destructive-foreground">*</span>
+                Phone number<span className="ml-0.5 text-destructive-foreground">*</span>
               </label>
               <CountryPhoneInput
                 id="edit-member-phone"
@@ -604,8 +605,8 @@ function EditMemberForm({
             </div>
 
             {/* WhatsApp Toggle & Optional Number */}
-            <div className="space-y-1.5">
-              <label className="min-h-[40px] inline-flex items-center gap-2.5 cursor-pointer select-none">
+            <div className="space-y-2">
+              <label className="min-h-[44px] md:min-h-0 md:h-9 inline-flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={sameAsPhone}
@@ -626,13 +627,13 @@ function EditMemberForm({
               </label>
 
               {!sameAsPhone && (
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <label
                     htmlFor="edit-member-whatsapp"
-                    className="block text-xs font-semibold text-foreground"
+                    className="block text-sm font-medium text-foreground"
                   >
-                    WhatsApp Number{" "}
-                    <span className="font-normal text-muted-foreground">(optional)</span>
+                    WhatsApp number{" "}
+                    <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                   </label>
                   <CountryPhoneInput
                     id="edit-member-whatsapp"
@@ -642,7 +643,7 @@ function EditMemberForm({
                     onChange={setWhatsappLocal}
                   />
                   {hasIndependentWhatsappMismatch && (
-                    <p className="text-[11px] leading-snug text-warning-foreground">
+                    <p className="text-xs leading-snug text-warning-foreground">
                       Separate WhatsApp persistence awaits a DB schema update; links
                       currently use Phone Number.
                     </p>
@@ -652,13 +653,13 @@ function EditMemberForm({
             </div>
 
             {/* Email */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="edit-member-email"
-                className="block text-xs font-semibold text-foreground"
+                className="block text-sm font-medium text-foreground"
               >
-                Email Address{" "}
-                <span className="font-normal text-muted-foreground">(optional)</span>
+                Email address{" "}
+                <span className="text-xs font-normal text-muted-foreground">(optional)</span>
               </label>
               <div className="relative flex items-center">
                 <Mail className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
@@ -671,17 +672,17 @@ function EditMemberForm({
                     if (error) setError(null);
                   }}
                   placeholder="Enter email address"
-                  className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                 />
               </div>
             </div>
 
             {/* Branch selector (only when multiple branches exist) */}
             {branches.length > 1 && (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="edit-member-branch"
-                  className="block text-xs font-semibold text-foreground"
+                  className="block text-sm font-medium text-foreground"
                 >
                   Branch
                 </label>
@@ -691,7 +692,7 @@ function EditMemberForm({
                     id="edit-member-branch"
                     value={branchId}
                     onChange={(e) => setBranchId(e.target.value)}
-                    className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
                   >
                     {branches.map((b) => (
                       <option key={b.id} value={b.id} className="bg-card text-foreground">
@@ -704,13 +705,13 @@ function EditMemberForm({
             )}
 
             {/* Joining Date */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="edit-member-joining-date"
-                className="block text-xs font-semibold text-foreground"
+                className="block text-sm font-medium text-foreground"
               >
-                Joining Date{" "}
-                <span className="font-normal text-muted-foreground">(optional)</span>
+                Joining date{" "}
+                <span className="text-xs font-normal text-muted-foreground">(optional)</span>
               </label>
               <div className="relative flex items-center">
                 <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
@@ -723,7 +724,7 @@ function EditMemberForm({
                     setJoiningDate(e.target.value);
                     if (error) setError(null);
                   }}
-                  className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                 />
               </div>
             </div>
@@ -731,8 +732,8 @@ function EditMemberForm({
             {/* Account Status */}
             <div className="space-y-2 pt-2 border-t border-divider">
               <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
-                <span className="text-xs font-semibold text-foreground">
+                <Activity className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                <span className="text-sm font-semibold text-foreground">
                   Member account status
                 </span>
               </div>
@@ -751,7 +752,7 @@ function EditMemberForm({
                       role="radio"
                       aria-checked={selected}
                       onClick={() => setStatus(opt.id)}
-                      className={`min-h-[42px] flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-[44px] md:min-h-0 md:h-10 flex items-center justify-center gap-1.5 px-2 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
                         selected
                           ? opt.activeClass
                           : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
@@ -769,13 +770,14 @@ function EditMemberForm({
                 })}
               </div>
 
-              <div className="rounded-lg bg-muted border border-border px-3 py-2 flex items-start gap-2 text-[11px] sm:text-xs text-muted-foreground">
+              <div className="rounded-[10px] bg-card border border-border px-3 py-2 flex items-start gap-2 text-xs text-muted-foreground">
                 <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   Updating profile or account status never alters existing memberships or
                   payment records.
                 </span>
               </div>
+            </div>
             </div>
           </section>
 
@@ -784,24 +786,25 @@ function EditMemberForm({
             id="edit-panel-additional"
             className={
               activeTab === "additional"
-                ? "space-y-3 min-w-0 md:border-l md:border-divider md:pl-6"
-                : "hidden md:block space-y-3 min-w-0 md:border-l md:border-divider md:pl-6"
+                ? "space-y-3.5 min-w-0 md:border-l md:border-divider md:pl-5"
+                : "hidden md:block space-y-3.5 min-w-0 md:border-l md:border-divider md:pl-5"
             }
           >
-            <div className="flex items-center gap-2 pb-1.5 border-b border-divider">
-              <Info className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
-              <h3 className="text-sm font-bold text-foreground">Additional information</h3>
-            </div>
+            <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-3.5">
+              <div className="flex items-center gap-2 pb-1.5 border-b border-divider">
+                <Info className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-foreground">Additional information</h3>
+              </div>
 
             {/* Medical / Physical Notes backed by public.members.notes */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="edit-member-notes"
-                className="block text-xs font-semibold text-foreground"
+                className="block text-sm font-medium text-foreground"
               >
-                Medical / Physical Notes{" "}
-                <span className="font-normal text-muted-foreground">
-                  (Saved to member profile)
+                Medical / physical notes{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  (saved to member profile)
                 </span>
               </label>
               <textarea
@@ -811,23 +814,23 @@ function EditMemberForm({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Injuries, allergies, morning batch preference..."
-                className="w-full px-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-y"
+                className="w-full px-3 py-2 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring resize-y transition-colors"
               />
             </div>
 
             {/* Optional Member Profile Details */}
-            <div className="space-y-3 pt-2 border-t border-divider">
+            <div className="space-y-3.5 pt-2 border-t border-divider">
               {member.extendedProfileSupported === false && (
-                <div className="rounded-lg border border-info-border bg-info-bg px-3 py-2 text-[11px] text-info-foreground">
+                <div className="rounded-[10px] border border-info-border bg-info-bg px-3 py-2 text-xs text-info-foreground">
                   Gender, Date of Birth, Address, and Emergency Contact require the
                   pending database migration before they can be persisted.
                 </div>
               )}
 
-              <div className="space-y-1">
-                <span className="block text-xs font-semibold text-foreground">
+              <div className="space-y-1.5">
+                <span className="block text-sm font-medium text-foreground">
                   Gender{" "}
-                  <span className="font-normal text-muted-foreground">(optional)</span>
+                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                 </span>
                 <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Gender">
                   {MEMBER_GENDER_OPTIONS.map((opt) => {
@@ -840,7 +843,7 @@ function EditMemberForm({
                         onClick={() =>
                           setGender((prev) => (prev === opt.value ? null : opt.value))
                         }
-                        className={`min-h-[40px] px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
                           selected
                             ? "bg-accent text-accent-foreground border-primary"
                             : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
@@ -853,17 +856,17 @@ function EditMemberForm({
                 </div>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="edit-member-dob"
-                    className="text-xs font-semibold text-foreground"
+                    className="text-sm font-medium text-foreground"
                   >
-                    Date of Birth{" "}
-                    <span className="font-normal text-muted-foreground">(optional)</span>
+                    Date of birth{" "}
+                    <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                   </label>
                   {computedAge !== null && (
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
+                    <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
                       Age {computedAge} yrs
                     </span>
                   )}
@@ -879,18 +882,18 @@ function EditMemberForm({
                       setDateOfBirth(e.target.value);
                       if (error) setError(null);
                     }}
-                    className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label
                   htmlFor="edit-member-address"
-                  className="block text-xs font-semibold text-foreground"
+                  className="block text-sm font-medium text-foreground"
                 >
                   Address{" "}
-                  <span className="font-normal text-muted-foreground">(optional)</span>
+                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                 </label>
                 <div className="relative">
                   <MapPin className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
@@ -901,17 +904,17 @@ function EditMemberForm({
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="Residential address or locality"
-                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-input bg-input-bg text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-y"
+                    className="w-full pl-9 pr-3 py-2 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring resize-y transition-colors"
                   />
                 </div>
               </div>
 
-              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
-                <span className="block text-xs font-semibold text-foreground">
-                  Emergency Contact{" "}
-                  <span className="font-normal text-muted-foreground">(optional)</span>
+              <div className="rounded-[10px] border border-border bg-card p-3 space-y-2">
+                <span className="block text-sm font-medium text-foreground">
+                  Emergency contact{" "}
+                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-2.5">
                   <input
                     id="edit-member-emergency-name"
                     type="text"
@@ -920,7 +923,7 @@ function EditMemberForm({
                     onChange={(e) => setEmergencyContactName(e.target.value)}
                     placeholder="Contact name"
                     aria-label="Emergency contact name"
-                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                   />
                   <input
                     id="edit-member-emergency-phone"
@@ -934,10 +937,11 @@ function EditMemberForm({
                     }}
                     placeholder="Contact phone"
                     aria-label="Emergency contact phone"
-                    className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-input bg-input-bg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                   />
                 </div>
               </div>
+            </div>
             </div>
           </section>
         </div>

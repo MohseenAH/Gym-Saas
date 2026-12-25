@@ -2,11 +2,22 @@ import { createClient, getCachedUser } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, LogOut, MapPin, ShieldCheck, User } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  LogOut,
+  MapPin,
+  RefreshCw,
+  ShieldCheck,
+  User,
+} from "lucide-react";
 import { logoutAction } from "@/lib/actions/auth";
-import { GymApraLogo } from "@/components/ui/gymapra-logo";
-
 import { loadWorkspaceAccess } from "@/lib/auth/redirect";
+import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
+import {
+  AuthBanner,
+  AuthIconBadge,
+} from "@/components/auth/auth-primitives";
 
 const THUMBNAIL_IMAGES = [
   "/images/gym-thumb-1.jpg",
@@ -14,7 +25,9 @@ const THUMBNAIL_IMAGES = [
   "/images/gym-thumb-3.jpg",
 ];
 
-export default async function SelectWorkspacePage({ searchParams }: {
+export default async function SelectWorkspacePage({
+  searchParams,
+}: {
   searchParams: Promise<{ notice?: string }>;
 }) {
   const user = await getCachedUser();
@@ -26,260 +39,259 @@ export default async function SelectWorkspacePage({ searchParams }: {
   const supabase = await createClient();
 
   const { notice } = await searchParams;
-  const access = notice === "unavailable" || notice === "denied"
-    ? null
-    : await loadWorkspaceAccess(supabase, user.id).catch(() => null);
+  const access =
+    notice === "unavailable" || notice === "denied"
+      ? null
+      : await loadWorkspaceAccess(supabase, user.id).catch(() => null);
+
   if (!access || access.destination.type === "suspended") {
-    const denied = notice === "denied" || access?.destination.type === "suspended";
+    const denied =
+      notice === "denied" || access?.destination.type === "suspended";
+
     return (
-      <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
-        <p role="alert">{denied
-          ? "Gym access is unavailable. Contact your gym owner or support."
-          : "We couldn’t verify your gym access. Please try again."}</p>
-        <a className="text-primary underline" href="/select-workspace">Check access again</a>
-        <form action={logoutAction}><button type="submit">Sign out</button></form>
-      </main>
+      <AuthSplitLayout
+        imageSrc="/images/auth-gym-interior.jpg"
+        anchorText="Access needs attention."
+        anchorSubtext="We could not open a gym workspace for this account right now."
+        title={denied ? "Access unavailable" : "Unable to verify access"}
+        subtitle={
+          user.email ? `Signed in as ${user.email}` : "Check your workspace access"
+        }
+      >
+        <AuthIconBadge tone={denied ? "danger" : "warning"}>
+          <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+        </AuthIconBadge>
+
+        <AuthBanner tone={denied ? "danger" : "warning"}>
+          {denied
+            ? "Gym access is unavailable. Contact your gym owner or support."
+            : "We couldn’t verify your gym access. Please try again."}
+        </AuthBanner>
+
+        <div className="space-y-2.5">
+          <a
+            href="/select-workspace"
+            className="h-[44px] w-full rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Check access again</span>
+          </a>
+
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              className="h-[42px] w-full rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
+          </form>
+        </div>
+      </AuthSplitLayout>
     );
   }
-  const { destination, staffRoles, validMemberPortals, inactiveReceiptPortals } = access;
+
+  const {
+    destination,
+    staffRoles,
+    validMemberPortals,
+    inactiveReceiptPortals,
+  } = access;
   if (destination.type !== "selector") redirect(destination.path);
 
   let thumbCounter = 0;
 
   return (
-    <div className="min-h-screen bg-[#DCEAF7] relative flex flex-col items-center justify-center p-0 sm:p-4 md:p-6 lg:p-8 selection:bg-[#2563EB] selection:text-white">
-      {/* Desktop Photographic Backdrop (lg+) */}
-      <div className="hidden lg:block absolute inset-0 z-0 overflow-hidden">
-        <Image
-          src="/images/auth-gym-interior.jpg"
-          alt="Gym interior backdrop"
-          fill
-          priority
-          sizes="100vw"
-          className="object-cover object-center filter blur-[1px]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-br from-[#10243E]/92 via-[#10243E]/85 to-[#0B1528]/95" />
-      </div>
+    <AuthSplitLayout
+      imageSrc="/images/auth-gym-interior.jpg"
+      anchorText="Run every branch. Zero friction."
+      anchorSubtext="Switch cleanly between your gym dashboards and member portals."
+      title="Choose your workspace"
+      subtitle={
+        user.email
+          ? `Select where you want to continue. Signed in as ${user.email}`
+          : "Select where you want to continue."
+      }
+      cardWidth="wide"
+    >
+      <div className="space-y-2.5">
+        {/* Staff & Admin Workspaces */}
+        {staffRoles.map((item) => {
+          const thumb =
+            THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
+          const isOwner = item.role.toLowerCase() === "owner";
+          const roleLabel = isOwner
+            ? "Owner"
+            : `${item.role.charAt(0).toUpperCase() + item.role.slice(1)}`;
 
-      {/* Mobile Photographic Header (< lg) */}
-      <div className="relative h-40 sm:h-44 w-full lg:hidden overflow-hidden flex flex-col justify-between p-4 sm:p-5 shrink-0">
-        <Image
-          src="/images/auth-gym-interior.jpg"
-          alt="Gym interior backdrop"
-          fill
-          priority
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#10243E]/90 via-[#10243E]/75 to-[#10243E]/95" />
-
-        <div className="relative z-10">
-          <GymApraLogo variant="white" size="sm" />
-        </div>
-
-        <div className="relative z-10 pb-2">
-          <h1 className="text-lg sm:text-xl font-black text-white tracking-tight leading-tight">
-            Choose your workspace
-          </h1>
-          <p className="text-[11px] sm:text-xs text-blue-100/90 mt-0.5 font-normal">
-            Select where you want to continue.
-          </p>
-        </div>
-
-        {/* 3D Wave Transition into White Card */}
-        <svg
-          className="absolute bottom-0 left-0 w-full h-8 sm:h-9 pointer-events-none z-10"
-          viewBox="0 0 500 80"
-          preserveAspectRatio="none"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            d="M0,35 C150,75 350,5 500,45 L500,80 L0,80 Z"
-            fill="rgba(56, 189, 248, 0.45)"
-          />
-          <path
-            d="M0,50 C180,20 320,65 500,40 L500,80 L0,80 Z"
-            fill="rgba(37, 99, 235, 0.75)"
-          />
-          <path
-            d="M0,62 C160,35 340,70 500,55 L500,80 L0,80 Z"
-            fill="#FFFFFF"
-          />
-        </svg>
-      </div>
-
-      {/* Main Selection Card Container */}
-      <div className="w-full max-w-[440px] bg-white rounded-t-2xl sm:rounded-2xl -mt-3.5 lg:mt-0 p-4 sm:p-6 border-0 sm:border sm:border-[#B8D0E6]/80 shadow-xl relative z-10 flex-1 sm:flex-initial flex flex-col my-auto">
-        {/* Desktop Header */}
-        <div className="hidden lg:block mb-4">
-          <div className="mb-3">
-            <GymApraLogo variant="dark" size="sm" />
-          </div>
-          <h1 className="text-xl font-black text-[#10243E] tracking-tight">
-            Choose your workspace
-          </h1>
-          <p className="text-xs text-[#64748B] mt-0.5">
-            Select where you want to continue. Logged in as{" "}
-            <span className="font-semibold text-[#10243E]">{user.email}</span>
-          </p>
-        </div>
-
-        {/* Workspaces List */}
-        <div className="space-y-2.5 flex-1">
-          {/* Staff & Admin Workspaces */}
-          {staffRoles.map((item) => {
-            const thumb = THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
-            const isOwner = item.role.toLowerCase() === "owner";
-            const roleLabel = isOwner
-              ? "Owner"
-              : `${item.role.charAt(0).toUpperCase() + item.role.slice(1)}`;
-
-            return (
-              <Link
-                key={item.gym_id}
-                href={`/app/${item.gym_id}/dashboard`}
-                className="group flex items-center justify-between p-3 rounded-xl border border-[#B8D0E6]/70 bg-white hover:border-[#2563EB] hover:bg-blue-50/20 transition-all shadow-2xs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-[#B8D0E6]/60">
-                    <Image
-                      src={thumb}
-                      alt={item.gyms?.name || "Gym workspace"}
-                      fill
-                      sizes="44px"
-                      className="object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-[#2563EB] block">
-                      Gym Dashboard
-                    </span>
-                    <h3 className="font-bold text-[#10243E] text-xs sm:text-sm group-hover:text-[#2563EB] transition-colors truncate">
-                      {item.gyms?.name || "Gym Workspace"}
-                    </h3>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B] truncate">
-                        <MapPin className="w-3 h-3 text-[#94A3B8] shrink-0" aria-hidden="true" />
+          return (
+            <Link
+              key={item.gym_id}
+              href={`/app/${item.gym_id}/dashboard`}
+              className="group flex items-center justify-between gap-2.5 p-3 rounded-xl border border-border bg-card hover:border-border-strong hover:bg-hover/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative w-11 h-11 rounded-[10px] overflow-hidden shrink-0 border border-border bg-muted">
+                  <Image
+                    src={thumb}
+                    alt={item.gyms?.name || "Gym workspace"}
+                    fill
+                    sizes="44px"
+                    className="object-cover group-hover:scale-105 transition-transform duration-200 motion-reduce:transition-none"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-info-foreground block leading-tight">
+                    Gym Dashboard
+                  </span>
+                  <h2 className="font-semibold text-foreground text-sm truncate mt-0.5">
+                    {item.gyms?.name || "Gym Workspace"}
+                  </h2>
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    <span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground truncate max-w-[180px]">
+                      <MapPin
+                        className="w-3 h-3 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
                         {item.gyms?.address || "Main Branch"}
                       </span>
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#2563EB] border border-blue-200/60 shrink-0">
-                        {isOwner ? (
-                          <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <User className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        )}
-                        <span>{roleLabel}</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="w-3.5 h-3.5 text-[#94A3B8] group-hover:text-[#2563EB] group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
-              </Link>
-            );
-          })}
-
-          {/* Member Portals */}
-          {validMemberPortals.map((m) => {
-            const thumb = THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
-            const gymId = m.branches?.gym_id;
-            const gymName = m.branches?.gyms?.name || "Gym";
-            const branchName = m.branches?.name || "Main Branch";
-
-            return (
-              <Link
-                key={m.id}
-                href={`/portal/${gymId}/dashboard`}
-                className="group flex items-center justify-between p-3 rounded-xl border border-[#B8D0E6]/70 bg-white hover:border-emerald-500 hover:bg-emerald-50/20 transition-all shadow-2xs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-[#B8D0E6]/60">
-                    <Image
-                      src={thumb}
-                      alt={gymName}
-                      fill
-                      sizes="44px"
-                      className="object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-600 block">
-                      Member Portal
                     </span>
-                    <h3 className="font-bold text-[#10243E] text-xs sm:text-sm group-hover:text-emerald-600 transition-colors truncate">
-                      {gymName}
-                    </h3>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B] truncate">
-                        <MapPin className="w-3 h-3 text-[#94A3B8] shrink-0" aria-hidden="true" />
-                        {branchName}
-                      </span>
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 shrink-0">
-                        <User className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>Member</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="w-3.5 h-3.5 text-[#94A3B8] group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
-              </Link>
-            );
-          })}
-
-          {/* Inactive Member Receipt-Only Archives */}
-          {inactiveReceiptPortals.map((w) => {
-            const thumb = THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
-            return (
-              <Link
-                key={`receipt-${w.gym_id}`}
-                href={`/portal/${w.gym_id}/payments`}
-                className="group flex items-center justify-between p-3 rounded-xl border border-[#B8D0E6]/70 bg-white hover:border-amber-500 hover:bg-amber-50/20 transition-all shadow-2xs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-[#B8D0E6]/60">
-                    <Image
-                      src={thumb}
-                      alt={w.gym_name || "Gym"}
-                      fill
-                      sizes="44px"
-                      className="object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-amber-600 block">
-                      Receipt History Only
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-info-bg text-info-foreground border border-info-border shrink-0">
+                      {isOwner ? (
+                        <ShieldCheck
+                          className="w-3 h-3 shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <User
+                          className="w-3 h-3 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{roleLabel}</span>
                     </span>
-                    <h3 className="font-bold text-[#10243E] text-xs sm:text-sm group-hover:text-amber-600 transition-colors truncate">
-                      {w.gym_name || "Gym"}
-                    </h3>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60 shrink-0">
-                        <User className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>Inactive · Receipts Only</span>
-                      </span>
-                    </div>
                   </div>
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 text-[#94A3B8] group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
-              </Link>
-            );
-          })}
+              </div>
+              <ArrowRight
+                className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all motion-reduce:transition-none shrink-0"
+                aria-hidden="true"
+              />
+            </Link>
+          );
+        })}
 
-        </div>
+        {/* Member Portals */}
+        {validMemberPortals.map((m) => {
+          const thumb =
+            THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
+          const gymId = m.branches?.gym_id;
+          const gymName = m.branches?.gyms?.name || "Gym";
+          const branchName = m.branches?.name || "Main Branch";
 
-        {/* Footer Actions */}
-        <div className="mt-4 pt-3.5 border-t border-[#B8D0E6]/50 flex items-center justify-between">
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B] hover:text-[#10243E] px-2.5 py-1 rounded-lg border border-[#B8D0E6] hover:bg-slate-50 transition-colors cursor-pointer"
+          return (
+            <Link
+              key={m.id}
+              href={`/portal/${gymId}/dashboard`}
+              className="group flex items-center justify-between gap-2.5 p-3 rounded-xl border border-border bg-card hover:border-success-border hover:bg-hover/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <LogOut className="w-3 h-3" /> Sign out
-            </button>
-          </form>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative w-11 h-11 rounded-[10px] overflow-hidden shrink-0 border border-border bg-muted">
+                  <Image
+                    src={thumb}
+                    alt={gymName}
+                    fill
+                    sizes="44px"
+                    className="object-cover group-hover:scale-105 transition-transform duration-200 motion-reduce:transition-none"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-success-foreground block leading-tight">
+                    Member Portal
+                  </span>
+                  <h2 className="font-semibold text-foreground text-sm truncate mt-0.5">
+                    {gymName}
+                  </h2>
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    <span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground truncate max-w-[180px]">
+                      <MapPin
+                        className="w-3 h-3 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{branchName}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-success-bg text-success-foreground border border-success-border shrink-0">
+                      <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Member</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <ArrowRight
+                className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all motion-reduce:transition-none shrink-0"
+                aria-hidden="true"
+              />
+            </Link>
+          );
+        })}
 
-        </div>
+        {/* Inactive Member Receipt-Only Archives */}
+        {inactiveReceiptPortals.map((w) => {
+          const thumb =
+            THUMBNAIL_IMAGES[thumbCounter++ % THUMBNAIL_IMAGES.length];
+          return (
+            <Link
+              key={`receipt-${w.gym_id}`}
+              href={`/portal/${w.gym_id}/payments`}
+              className="group flex items-center justify-between gap-2.5 p-3 rounded-xl border border-border bg-card hover:border-warning-border hover:bg-hover/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative w-11 h-11 rounded-[10px] overflow-hidden shrink-0 border border-border bg-muted">
+                  <Image
+                    src={thumb}
+                    alt={w.gym_name || "Gym"}
+                    fill
+                    sizes="44px"
+                    className="object-cover group-hover:scale-105 transition-transform duration-200 motion-reduce:transition-none"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-warning-foreground block leading-tight">
+                    Receipt History Only
+                  </span>
+                  <h2 className="font-semibold text-foreground text-sm truncate mt-0.5">
+                    {w.gym_name || "Gym"}
+                  </h2>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border shrink-0">
+                      <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Inactive · Receipts Only</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <ArrowRight
+                className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all motion-reduce:transition-none shrink-0"
+                aria-hidden="true"
+              />
+            </Link>
+          );
+        })}
       </div>
-    </div>
+
+      {/* Footer Logout Action */}
+      <div className="mt-5 pt-4 border-t border-border flex items-center justify-between">
+        <form action={logoutAction}>
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] border border-border-strong bg-card hover:bg-hover text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </form>
+      </div>
+    </AuthSplitLayout>
   );
 }

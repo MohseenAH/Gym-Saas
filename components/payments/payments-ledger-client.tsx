@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, startTransition } from "react";
+import { useState, useMemo, startTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,27 +8,22 @@ import {
   Banknote,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
-  CreditCard,
   FileText,
-  Landmark,
   MoreVertical,
   Plus,
-  QrCode,
   Receipt,
   Search,
   ShieldCheck,
-  User,
+  Smartphone,
   Wallet,
   X,
   XCircle,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
-import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
 import {
   RecordPaymentModal,
@@ -84,7 +79,8 @@ interface PaymentsLedgerClientProps {
   branches: { id: string; name: string }[];
 }
 
-export type TabType = "all" | "confirmed" | "pending" | "rejected";
+export type TabType = "history" | "verification";
+export type HistoryStatusFilter = "all" | "confirmed" | "rejected";
 export type MethodFilterType =
   | "all"
   | "cash"
@@ -102,32 +98,31 @@ export type DateFilterType =
   | "custom"
   | "all";
 
-const METHOD_DONUT_BUCKETS: {
-  id: MethodFilterType;
-  label: string;
-  color: string;
-  match: (m: string) => boolean;
-}[] = [
-  { id: "upi", label: "UPI", color: "var(--chart-1)", match: (m) => m === "upi" },
-  {
-    id: "cash",
-    label: "Cash",
-    color: "var(--chart-2)",
-    match: (m) => m === "cash",
-  },
-  {
-    id: "card",
-    label: "Card",
-    color: "var(--chart-4)",
-    match: (m) => m === "card",
-  },
-  {
-    id: "bank_transfer",
-    label: "Bank transfer",
-    color: "var(--chart-5)",
-    match: (m) => m === "bank_transfer",
-  },
-];
+type SemanticTone = "green" | "amber" | "blue";
+
+const TONE_VARS: Record<SemanticTone, CSSProperties> = {
+  green: {
+    "--tone": "var(--success-foreground)",
+    "--tone-solid": "var(--success)",
+    "--tone-bg": "var(--success-bg)",
+    "--tone-edge": "var(--success-border)",
+    "--tone-soft": "color-mix(in srgb, var(--success) 13%, var(--card))",
+  } as CSSProperties,
+  amber: {
+    "--tone": "var(--warning-foreground)",
+    "--tone-solid": "var(--warning)",
+    "--tone-bg": "var(--warning-bg)",
+    "--tone-edge": "var(--warning-border)",
+    "--tone-soft": "color-mix(in srgb, var(--warning) 14%, var(--card))",
+  } as CSSProperties,
+  blue: {
+    "--tone": "var(--info-foreground)",
+    "--tone-solid": "var(--info)",
+    "--tone-bg": "var(--info-bg)",
+    "--tone-edge": "var(--info-border)",
+    "--tone-soft": "color-mix(in srgb, var(--info) 13%, var(--card))",
+  } as CSSProperties,
+};
 
 function formatMethodLabel(method: string): string {
   switch (method) {
@@ -136,7 +131,7 @@ function formatMethodLabel(method: string): string {
     case "cash":
       return "Cash";
     case "bank_transfer":
-      return "Bank transfer";
+      return "Bank";
     case "card":
       return "Card";
     case "cheque":
@@ -151,6 +146,11 @@ function getInitials(name: string): string {
   if (parts.length === 0) return "M";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function getShortReceiptRef(p: PaymentLedgerItem): string {
+  if (p.utr) return `UTR ${p.utr}`;
+  return `PAY-${p.id.slice(0, 8).toUpperCase()}`;
 }
 
 function getDateBounds(
@@ -201,6 +201,99 @@ function getDateBounds(
   return { start: null, end: null, label: "All time" };
 }
 
+function isConfirmedStatus(status: string): boolean {
+  return status === "paid" || status === "partial";
+}
+
+function PaymentKpiTile({
+  tone,
+  label,
+  amount,
+  count,
+  icon: Icon,
+  active,
+  onClick,
+}: {
+  tone: SemanticTone;
+  label: string;
+  amount: number;
+  count: number;
+  icon: typeof Wallet;
+  active: boolean;
+  onClick: () => void;
+}) {
+  const badgeText = `${count} ${count === 1 ? "payment" : "payments"}`;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      style={{
+        ...TONE_VARS[tone],
+        background: "linear-gradient(135deg, var(--tone-bg) 0%, var(--card) 86%)",
+        borderColor: active ? "var(--tone-solid)" : "var(--tone-edge)",
+      }}
+      className={`group relative isolate overflow-hidden flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0 w-full rounded-[12px] sm:rounded-[14px] border px-2 py-2 sm:px-3.5 sm:py-3 lg:px-4 lg:py-3.5 text-left shadow-[var(--shadow-card)] transition-all duration-150 ease-out motion-reduce:transition-none sm:hover:-translate-y-0.5 hover:shadow-[var(--shadow-elevated)] active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+        active ? "ring-1 ring-inset ring-[var(--tone-solid)]" : ""
+      }`}
+    >
+      {/* Top accent line */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 inset-x-2.5 sm:inset-x-3.5 h-[2px] opacity-85"
+        style={{
+          background:
+            "linear-gradient(90deg, var(--tone-solid), transparent 82%)",
+        }}
+      />
+      {/* Subtle decorative corner ring */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-7 -bottom-10 w-24 h-24 rounded-full border opacity-[0.22] -z-10"
+        style={{
+          borderColor: "var(--tone-edge)",
+          boxShadow:
+            "0 0 0 12px color-mix(in srgb, var(--tone-edge) 18%, transparent)",
+        }}
+      />
+
+      <div className="flex items-start justify-between gap-1 min-w-0">
+        <span className="text-[11px] min-[390px]:text-[12px] sm:text-[13px] font-semibold text-text-secondary leading-tight truncate">
+          {label}
+        </span>
+        <span
+          className="hidden sm:inline-flex w-[30px] h-[30px] rounded-[8px] border items-center justify-center shrink-0"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+          aria-hidden="true"
+        >
+          <Icon className="w-4 h-4" />
+        </span>
+      </div>
+
+      <div className="text-[clamp(13.5px,4.3vw,19px)] sm:text-[24px] lg:text-[26px] font-bold tracking-[-0.03em] text-foreground leading-[1.12] tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
+        ₹{amount.toLocaleString("en-IN")}
+      </div>
+
+      <div className="flex items-center min-w-0">
+        <span
+          className="inline-flex items-center max-w-full rounded-full border px-1.5 sm:px-2 py-[2px] text-[10px] min-[390px]:text-[10.5px] sm:text-[11.5px] font-semibold leading-tight truncate tabular-nums -ml-[1px]"
+          style={{
+            backgroundColor: "var(--tone-soft)",
+            borderColor: "var(--tone-edge)",
+            color: "var(--tone)",
+          }}
+        >
+          {badgeText}
+        </span>
+      </div>
+    </button>
+  );
+}
+
 export function PaymentsLedgerClient({
   gymId,
   gymName,
@@ -227,7 +320,8 @@ export function PaymentsLedgerClient({
     });
   }, [initialPayments, statusOverrides]);
 
-  const [activeTab, setActiveTab] = useState<TabType>("all");
+  const [activeTab, setActiveTab] = useState<TabType>("history");
+  const [statusFilter, setStatusFilter] = useState<HistoryStatusFilter>("all");
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<MethodFilterType>("all");
   const [dateFilter, setDateFilter] = useState<DateFilterType>("this_month");
@@ -236,7 +330,6 @@ export function PaymentsLedgerClient({
   const [appliedFrom, setAppliedFrom] = useState(() => `${todayStr.slice(0, 8)}01`);
   const [appliedTo, setAppliedTo] = useState(todayStr);
   const [rangeError, setRangeError] = useState<string | null>(null);
-  const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -257,7 +350,7 @@ export function PaymentsLedgerClient({
   const confirmedUtrSet = useMemo(() => {
     const set = new Set<string>();
     paymentsList.forEach((p) => {
-      if ((p.paymentStatus === "paid" || p.paymentStatus === "partial") && p.utr) {
+      if (isConfirmedStatus(p.paymentStatus) && p.utr) {
         set.add(p.utr.toLowerCase().trim());
       }
     });
@@ -277,70 +370,59 @@ export function PaymentsLedgerClient({
     });
   }, [paymentsList, dateBounds]);
 
-  // Confirmed payments only for financial totals and charts
+  // Confirmed payments only for KPI totals
   const confirmedInPeriod = useMemo(
+    () => dateFilteredPayments.filter((p) => isConfirmedStatus(p.paymentStatus)),
+    [dateFilteredPayments]
+  );
+
+  const pendingInPeriod = useMemo(
+    () => dateFilteredPayments.filter((p) => p.paymentStatus === "pending"),
+    [dateFilteredPayments]
+  );
+
+  const rejectedCount = useMemo(
     () =>
-      dateFilteredPayments.filter(
-        (p) => p.paymentStatus === "paid" || p.paymentStatus === "partial"
-      ),
+      dateFilteredPayments.filter((p) => p.paymentStatus === "rejected").length,
     [dateFilteredPayments]
   );
 
   const kpiData = useMemo(() => {
-    const pending = dateFilteredPayments.filter(
-      (p) => p.paymentStatus === "pending"
-    );
-
     let confirmedRevenue = 0;
     let cashTotal = 0;
+    let cashCount = 0;
     let digitalTotal = 0;
+    let digitalCount = 0;
 
     confirmedInPeriod.forEach((p) => {
       confirmedRevenue += p.amount;
       if (p.paymentMethod === "cash") {
         cashTotal += p.amount;
+        cashCount += 1;
       } else {
         digitalTotal += p.amount;
+        digitalCount += 1;
       }
     });
-
-    const pendingAmount = pending.reduce((sum, p) => sum + p.amount, 0);
 
     return {
       confirmedRevenue: Math.round(confirmedRevenue * 100) / 100,
       confirmedCount: confirmedInPeriod.length,
       cashTotal: Math.round(cashTotal * 100) / 100,
-      cashCount: confirmedInPeriod.filter((p) => p.paymentMethod === "cash").length,
+      cashCount,
       digitalTotal: Math.round(digitalTotal * 100) / 100,
-      digitalCount: confirmedInPeriod.filter((p) => p.paymentMethod !== "cash")
-        .length,
-      pendingAmount: Math.round(pendingAmount * 100) / 100,
-      pendingCount: pending.length,
+      digitalCount,
     };
-  }, [dateFilteredPayments, confirmedInPeriod]);
+  }, [confirmedInPeriod]);
 
-  const tabCounts = useMemo(() => {
-    return {
-      all: dateFilteredPayments.length,
-      confirmed: confirmedInPeriod.length,
-      pending: dateFilteredPayments.filter((p) => p.paymentStatus === "pending")
-        .length,
-      rejected: dateFilteredPayments.filter(
-        (p) => p.paymentStatus === "rejected"
-      ).length,
-    };
-  }, [dateFilteredPayments, confirmedInPeriod]);
-
-  const tabFilteredPayments = useMemo(() => {
+  const filteredPayments = useMemo(() => {
     const q = search.trim().toLowerCase();
     return dateFilteredPayments.filter((p) => {
-      if (activeTab === "confirmed") {
-        if (p.paymentStatus !== "paid" && p.paymentStatus !== "partial")
-          return false;
-      } else if (activeTab === "pending") {
-        if (p.paymentStatus !== "pending") return false;
-      } else if (activeTab === "rejected") {
-        if (p.paymentStatus !== "rejected") return false;
+      if (statusFilter === "confirmed" && !isConfirmedStatus(p.paymentStatus)) {
+        return false;
+      }
+      if (statusFilter === "rejected" && p.paymentStatus !== "rejected") {
+        return false;
       }
 
       if (methodFilter === "cash" && p.paymentMethod !== "cash") return false;
@@ -358,102 +440,37 @@ export function PaymentsLedgerClient({
       return (
         p.memberName.toLowerCase().includes(q) ||
         p.memberPhone.includes(q) ||
+        p.id.toLowerCase().includes(q) ||
         (p.utr ? p.utr.toLowerCase().includes(q) : false) ||
         (p.notes ? p.notes.toLowerCase().includes(q) : false)
       );
     });
-  }, [dateFilteredPayments, activeTab, methodFilter, search]);
+  }, [dateFilteredPayments, statusFilter, methodFilter, search]);
+
+  const filteredConfirmedTotal = useMemo(() => {
+    const total = filteredPayments
+      .filter((p) => isConfirmedStatus(p.paymentStatus))
+      .reduce((sum, p) => sum + p.amount, 0);
+    return Math.round(total * 100) / 100;
+  }, [filteredPayments]);
+
+  const hasUnconfirmedInFiltered = useMemo(
+    () => filteredPayments.some((p) => !isConfirmedStatus(p.paymentStatus)),
+    [filteredPayments]
+  );
+
+  const hasActiveFilters =
+    methodFilter !== "all" || statusFilter !== "all" || search.trim().length > 0;
 
   const totalPages = Math.max(
     1,
-    Math.ceil(tabFilteredPayments.length / rowsPerPage)
+    Math.ceil(filteredPayments.length / rowsPerPage)
   );
   const safePage = Math.min(currentPage, totalPages);
   const paginatedPayments = useMemo(() => {
     const start = (safePage - 1) * rowsPerPage;
-    return tabFilteredPayments.slice(start, start + rowsPerPage);
-  }, [tabFilteredPayments, safePage, rowsPerPage]);
-
-  // Collection Trend Bar Chart Buckets (up to 7 buckets in selected period)
-  const trendBuckets = useMemo(() => {
-    const startStr =
-      dateBounds.start ||
-      (confirmedInPeriod.length > 0
-        ? confirmedInPeriod.reduce(
-            (min, p) => (p.paymentDate < min ? p.paymentDate : min),
-            confirmedInPeriod[0].paymentDate
-          )
-        : shiftISTDateString(todayStr, -29));
-    const endStr = dateBounds.end || todayStr;
-    const startMs = Date.parse(`${startStr}T00:00:00Z`);
-    const endMs = Date.parse(`${endStr}T00:00:00Z`);
-    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
-      return [];
-    }
-    const dayCount = Math.round((endMs - startMs) / 86400000) + 1;
-    const bucketCount = dayCount <= 7 ? dayCount : Math.min(6, Math.ceil(dayCount / 7));
-    const bucketSize = Math.max(1, Math.ceil(dayCount / bucketCount));
-
-    const buckets: { start: string; end: string; value: number; shortLabel: string }[] = [];
-    for (let i = 0; i < bucketCount; i++) {
-      const bStart = shiftISTDateString(startStr, i * bucketSize);
-      if (bStart > endStr) break;
-      const candidateEnd = shiftISTDateString(bStart, bucketSize - 1);
-      const bEnd = candidateEnd > endStr ? endStr : candidateEnd;
-      const value = confirmedInPeriod
-        .filter((p) => p.paymentDate >= bStart && p.paymentDate <= bEnd)
-        .reduce((s, p) => s + p.amount, 0);
-      const shortLabel = formatDisplayDate(bStart).slice(0, 6);
-      buckets.push({
-        start: bStart,
-        end: bEnd,
-        value: Math.round(value * 100) / 100,
-        shortLabel,
-      });
-    }
-    return buckets;
-  }, [dateBounds, confirmedInPeriod, todayStr]);
-
-  const maxBucketValue = useMemo(
-    () => Math.max(1, ...trendBuckets.map((b) => b.value)),
-    [trendBuckets]
-  );
-
-  // Method breakdown donut segments (confirmed payments)
-  const methodSegments = useMemo(() => {
-    const total = kpiData.confirmedRevenue;
-    const radius = 52;
-    const circumference = 2 * Math.PI * radius;
-
-    return METHOD_DONUT_BUCKETS.reduce<
-      {
-        items: (typeof METHOD_DONUT_BUCKETS[number] & {
-          amount: number;
-          dasharray: string;
-          dashoffset: number;
-        })[];
-        offset: number;
-      }
-    >(
-      (acc, b) => {
-        const amount = confirmedInPeriod
-          .filter((p) => b.match(p.paymentMethod))
-          .reduce((s, p) => s + p.amount, 0);
-        const rounded = Math.round(amount * 100) / 100;
-        const frac = total > 0 ? rounded / total : 0;
-        const len = frac * circumference;
-        acc.items.push({
-          ...b,
-          amount: rounded,
-          dasharray: `${len} ${circumference - len}`,
-          dashoffset: -acc.offset,
-        });
-        acc.offset += len;
-        return acc;
-      },
-      { items: [], offset: 0 }
-    ).items;
-  }, [confirmedInPeriod, kpiData.confirmedRevenue]);
+    return filteredPayments.slice(start, start + rowsPerPage);
+  }, [filteredPayments, safePage, rowsPerPage]);
 
   function handleApplyCustomRange() {
     if (!customFrom || !customTo) {
@@ -467,8 +484,28 @@ export function PaymentsLedgerClient({
     setRangeError(null);
     setAppliedFrom(customFrom);
     setAppliedTo(customTo);
-    setSelectedBarIndex(null);
     setCurrentPage(1);
+  }
+
+  function handleKpiClick(target: "all" | "cash" | "digital") {
+    setActiveTab("history");
+    setCurrentPage(1);
+    if (target === "all") {
+      if (statusFilter === "confirmed" && methodFilter === "all") {
+        setStatusFilter("all");
+      } else {
+        setStatusFilter("confirmed");
+        setMethodFilter("all");
+      }
+      return;
+    }
+    if (methodFilter === target && statusFilter === "confirmed") {
+      setMethodFilter("all");
+      setStatusFilter("all");
+    } else {
+      setStatusFilter("confirmed");
+      setMethodFilter(target);
+    }
   }
 
   async function handleApproveFromDrawer() {
@@ -596,17 +633,6 @@ export function PaymentsLedgerClient({
     }
   }
 
-  function handleOpenReviewQueue() {
-    setActiveTab("pending");
-    setCurrentPage(1);
-    const firstPending = dateFilteredPayments.find(
-      (p) => p.paymentStatus === "pending"
-    );
-    if (firstPending) {
-      setDrawerPayment(firstPending);
-    }
-  }
-
   function handleOpenReceipt(p: PaymentLedgerItem) {
     setSelectedReceipt({
       id: p.id,
@@ -657,97 +683,115 @@ export function PaymentsLedgerClient({
   }, [drawerPayment, confirmedUtrSet]);
 
   const startIndex =
-    tabFilteredPayments.length === 0 ? 0 : (safePage - 1) * rowsPerPage + 1;
-  const endIndex = Math.min(
-    safePage * rowsPerPage,
-    tabFilteredPayments.length
-  );
+    filteredPayments.length === 0 ? 0 : (safePage - 1) * rowsPerPage + 1;
+  const endIndex = Math.min(safePage * rowsPerPage, filteredPayments.length);
 
-  function renderStatusBadge(status: string) {
+  function renderMethodPill(method: string) {
+    const isCash = method === "cash";
+    return (
+      <span
+        className={`inline-flex items-center px-2 py-[3px] rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+          isCash
+            ? "bg-warning-bg text-warning-foreground border-warning-border"
+            : "bg-info-bg text-info-foreground border-info-border"
+        }`}
+      >
+        {formatMethodLabel(method)}
+      </span>
+    );
+  }
+
+  function renderNonConfirmedStatus(status: string) {
     if (status === "pending") {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border">
-          <Clock className="w-3 h-3" />
+        <span className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-[5px] text-[10.5px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border whitespace-nowrap">
+          <Clock className="w-2.5 h-2.5 shrink-0" />
           Pending
         </span>
       );
     }
     if (status === "rejected") {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-destructive-bg text-destructive-foreground border border-destructive-border">
-          <XCircle className="w-3 h-3" />
+        <span className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-[5px] text-[10.5px] font-semibold bg-destructive-bg text-destructive-foreground border border-destructive-border whitespace-nowrap">
+          <XCircle className="w-2.5 h-2.5 shrink-0" />
           Rejected
         </span>
       );
     }
     if (status === "refunded") {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-muted text-muted-foreground border border-border">
+        <span className="inline-flex items-center px-1.5 py-[2px] rounded-[5px] text-[10.5px] font-semibold bg-muted text-muted-foreground border border-border whitespace-nowrap">
           Refunded
         </span>
       );
     }
+    if (status === "partial") {
+      return (
+        <span className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-[5px] text-[10.5px] font-semibold bg-success-bg text-success-foreground border border-success-border whitespace-nowrap">
+          <Check className="w-2.5 h-2.5 shrink-0" />
+          Partial
+        </span>
+      );
+    }
+    return null;
+  }
+
+  function renderAvatar(p: PaymentLedgerItem) {
+    if (p.memberAvatarUrl) {
+      return (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={p.memberAvatarUrl}
+          alt={p.memberName}
+          className="w-8 h-8 rounded-[9px] object-cover border border-border shrink-0"
+        />
+      );
+    }
+    const isCash = p.paymentMethod === "cash";
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-semibold bg-success-bg text-success-foreground border border-success-border">
-        <Check className="w-3 h-3" />
-        {status === "partial" ? "Partial" : "Confirmed"}
+      <span
+        className={`w-8 h-8 rounded-[9px] border flex items-center justify-center font-bold text-[11px] shrink-0 ${
+          p.paymentStatus === "rejected"
+            ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
+            : isCash
+              ? "bg-warning-bg text-warning-foreground border-warning-border"
+              : "bg-info-bg text-info-foreground border-info-border"
+        }`}
+        aria-hidden="true"
+      >
+        {getInitials(p.memberName)}
       </span>
     );
   }
 
-  function renderMethodIcon(method: string) {
-    if (method === "upi") return <QrCode className="w-3.5 h-3.5 text-primary" />;
-    if (method === "bank_transfer")
-      return <Landmark className="w-3.5 h-3.5 text-info-foreground" />;
-    if (method === "card")
-      return <CreditCard className="w-3.5 h-3.5 text-[var(--chart-4)]" />;
-    return <Banknote className="w-3.5 h-3.5 text-success-foreground" />;
-  }
-
-  const activeBar =
-    selectedBarIndex !== null ? trendBuckets[selectedBarIndex] : null;
-
   return (
-    <div className="space-y-4 text-foreground">
-      {/* Option B Header: Title + Period Selector + Record Payment (+ Verification Queue if pending) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <Wallet className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
-            Payments
-          </h1>
-        </div>
+    <div className="space-y-3.5 sm:space-y-4 text-foreground">
+      {/* Unified Top Header: Payments left, period selector + Record payment right */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] min-[360px]:flex min-[360px]:items-center min-[360px]:justify-between gap-2 sm:gap-3">
+        <h1 className="col-start-1 row-start-1 text-xl sm:text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight truncate">
+          Payments
+        </h1>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {initialPayments !== null && <select
-            value={dateFilter}
-            onChange={(e) => {
-              setDateFilter(e.target.value as DateFilterType);
-              setSelectedBarIndex(null);
-              setRangeError(null);
-              setCurrentPage(1);
-            }}
-            aria-label="Payment period"
-            className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-          >
-            <option value="today">Today</option>
-            <option value="7d">Last 7 days</option>
-            <option value="this_month">This month</option>
-            <option value="last_month">Last month</option>
-            <option value="this_year">This year</option>
-            <option value="custom">Custom range</option>
-            <option value="all">All time</option>
-          </select>}
-
-          {tabCounts.pending > 0 && (
-            <button
-              type="button"
-              onClick={handleOpenReviewQueue}
-              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+        <div className="contents min-[360px]:flex min-[360px]:items-center gap-1.5 sm:gap-2 shrink-0">
+          {initialPayments !== null && (
+            <select
+              value={dateFilter}
+              onChange={(e) => {
+                setDateFilter(e.target.value as DateFilterType);
+                setRangeError(null);
+                setCurrentPage(1);
+              }}
+              aria-label="Collection period"
+              className="col-span-2 row-start-2 w-full min-[360px]:w-auto h-[36px] sm:h-[39px] px-2.5 sm:px-3 rounded-[9px] border border-border-strong bg-card text-[12px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Verify ({tabCounts.pending})</span>
-            </button>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 days</option>
+              <option value="this_month">This month</option>
+              <option value="last_month">Last month</option>
+              <option value="this_year">This year</option>
+              <option value="custom">Custom range</option>
+              <option value="all">All time</option>
+            </select>
           )}
 
           <RecordPaymentModal
@@ -758,805 +802,750 @@ export function PaymentsLedgerClient({
               <button
                 type="button"
                 onClick={openModal}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="col-start-2 row-start-1 justify-self-end h-[36px] sm:h-[39px] px-2.5 sm:px-3.5 rounded-[9px] bg-primary hover:bg-primary-hover text-primary-foreground text-[12px] sm:text-[13px] font-semibold inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-[var(--shadow-card)]"
               >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>Record payment</span>
+                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="hidden sm:inline">Record payment</span>
+                <span className="sm:hidden">Payment</span>
               </button>
             )}
           />
         </div>
       </div>
 
-      {initialPayments !== null && <>
-      {/* Custom Date Range Panel */}
-      {dateFilter === "custom" && (
-        <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 shadow-[var(--shadow-card)] space-y-2.5">
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
-            <label className="text-xs font-semibold text-foreground grid gap-1">
-              <span>From</span>
-              <input
-                type="date"
-                value={customFrom}
-                max={todayStr}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
-              />
-            </label>
-            <label className="text-xs font-semibold text-foreground grid gap-1">
-              <span>To</span>
-              <input
-                type="date"
-                value={customTo}
-                max={todayStr}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={handleApplyCustomRange}
-              className="min-h-[38px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold cursor-pointer"
-            >
-              Apply
-            </button>
-          </div>
-          {rangeError && (
-            <p role="alert" className="text-xs text-destructive-foreground font-semibold">
-              {rangeError}
-            </p>
-          )}
-        </section>
-      )}
-
-      {/* Global Action Banner */}
-      {actionMessage && (
-        <div
-          role="status"
-          className={`px-3.5 py-2.5 text-xs font-semibold rounded-[var(--radius)] flex items-center justify-between gap-2 border ${
-            actionMessage.type === "success"
-              ? "bg-success-bg text-success-foreground border-success-border"
-              : "bg-destructive-bg text-destructive-foreground border-destructive-border"
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            {actionMessage.type === "success" ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
-            )}
-            <span>{actionMessage.text}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActionMessage(null)}
-            aria-label="Dismiss notification"
-            className="p-1 opacity-75 hover:opacity-100 cursor-pointer shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Compact Solid KPI Grid */}
-      <KpiGrid ariaLabel="Payments summary metrics">
-        <KpiCard
-          solid
-          density="responsive"
-          label="Total collected"
-          value={`₹${kpiData.confirmedRevenue.toLocaleString("en-IN")}`}
-          variant="green"
-          icon={<Wallet />}
-          subtext={`${kpiData.confirmedCount} confirmed · ${dateBounds.label}`}
-          active={activeTab === "confirmed" && methodFilter === "all"}
-          onClick={() => {
-            setActiveTab("confirmed");
-            setMethodFilter("all");
-            setCurrentPage(1);
-          }}
-        />
-        <KpiCard
-          solid
-          density="responsive"
-          label="Cash collected"
-          value={`₹${kpiData.cashTotal.toLocaleString("en-IN")}`}
-          variant="slate"
-          icon={<Banknote />}
-          subtext={`${kpiData.cashCount} records`}
-          active={methodFilter === "cash"}
-          onClick={() => {
-            setActiveTab("confirmed");
-            setMethodFilter((prev) => (prev === "cash" ? "all" : "cash"));
-            setCurrentPage(1);
-          }}
-        />
-        <KpiCard
-          solid
-          density="responsive"
-          label="Digital collected"
-          value={`₹${kpiData.digitalTotal.toLocaleString("en-IN")}`}
-          variant="blue"
-          icon={<QrCode />}
-          subtext={`${kpiData.digitalCount} transfers`}
-          active={methodFilter === "digital"}
-          onClick={() => {
-            setActiveTab("confirmed");
-            setMethodFilter((prev) => (prev === "digital" ? "all" : "digital"));
-            setCurrentPage(1);
-          }}
-        />
-        {kpiData.pendingCount > 0 && (
-          <KpiCard
-            solid
-            density="responsive"
-            label="Pending verification"
-            value={`₹${kpiData.pendingAmount.toLocaleString("en-IN")}`}
-            variant="amber"
-            icon={<Clock />}
-            subtext={`${kpiData.pendingCount} awaiting review`}
-            active={activeTab === "pending"}
-            onClick={() => {
-              setActiveTab((prev) => (prev === "pending" ? "all" : "pending"));
-              setCurrentPage(1);
-            }}
-          />
-        )}
-      </KpiGrid>
-
-      {/* Option B Charts Split: Collection Trend + Collection Methods Donut */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3">
-        {/* Collection Trend */}
-        <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-              Collection trend
-            </h2>
-            <span className="text-xs text-muted-foreground">
-              {dateBounds.label}
-            </span>
-          </div>
-
-          {trendBuckets.length === 0 || kpiData.confirmedRevenue === 0 ? (
-            <div className="h-[132px] flex items-center justify-center text-xs text-muted-foreground border border-dashed border-border rounded-lg">
-              No confirmed collections in this period.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div
-                className="h-[132px] pt-2 border-b border-border grid gap-2 items-end"
-                style={{
-                  gridTemplateColumns: `repeat(${trendBuckets.length}, minmax(0, 1fr))`,
-                }}
-              >
-                {trendBuckets.map((bucket, idx) => {
-                  const pct =
-                    bucket.value > 0
-                      ? Math.max(8, Math.round((bucket.value / maxBucketValue) * 85))
-                      : 2;
-                  const isSelected = selectedBarIndex === idx;
-                  return (
-                    <button
-                      key={bucket.start}
-                      type="button"
-                      onClick={() =>
-                        setSelectedBarIndex((prev) =>
-                          prev === idx ? null : idx
-                        )
-                      }
-                      aria-label={`${formatDisplayDate(
-                        bucket.start
-                      )} – ${formatDisplayDate(
-                        bucket.end
-                      )}: ₹${bucket.value.toLocaleString("en-IN")}`}
-                      className="h-full flex flex-col items-center justify-end gap-1 min-w-0 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-                    >
-                      <span
-                        className={`w-full max-w-[34px] rounded-t-[5px] transition-opacity ${
-                          isSelected ? "opacity-100 ring-2 ring-ring" : "opacity-90 group-hover:opacity-100"
-                        }`}
-                        style={{
-                          height: `${pct}%`,
-                          backgroundColor:
-                            bucket.value > 0
-                              ? "var(--chart-1)"
-                              : "var(--muted)",
-                        }}
-                      />
-                      <span className="text-[10px] text-muted-foreground truncate max-w-full">
-                        {bucket.shortLabel}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {activeBar
-                  ? `${formatDisplayDate(activeBar.start)}${
-                      activeBar.end !== activeBar.start
-                        ? ` – ${formatDisplayDate(activeBar.end)}`
-                        : ""
-                    }: ₹${activeBar.value.toLocaleString("en-IN")}`
-                  : "Select a bar to inspect its collection total."}
-              </p>
-            </div>
-          )}
-        </section>
-
-        {/* Collection Methods Donut */}
-        <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] flex flex-col justify-between gap-3">
-          <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-            Collection methods
-          </h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-[128px_minmax(0,1fr)] gap-3.5 items-center">
-            <div
-              className="relative w-[124px] h-[124px] mx-auto"
-              role="img"
-              aria-label={`Confirmed collections: ₹${kpiData.confirmedRevenue.toLocaleString(
-                "en-IN"
-              )}`}
-            >
-              <svg viewBox="0 0 128 128" className="w-full h-full -rotate-90">
-                <circle
-                  cx="64"
-                  cy="64"
-                  r="52"
-                  fill="none"
-                  stroke="var(--muted)"
-                  strokeWidth="18"
-                />
-                {kpiData.confirmedRevenue > 0 &&
-                  methodSegments.map((seg) => (
-                    <circle
-                      key={seg.id}
-                      cx="64"
-                      cy="64"
-                      r="52"
-                      fill="none"
-                      stroke={seg.color}
-                      strokeWidth="18"
-                      strokeDasharray={seg.dasharray}
-                      strokeDashoffset={seg.dashoffset}
-                    />
-                  ))}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 pointer-events-none">
-                <span className="text-sm font-bold text-foreground tabular-nums truncate max-w-full">
-                  ₹{kpiData.confirmedRevenue.toLocaleString("en-IN")}
-                </span>
-                <span className="text-[10px] text-muted-foreground">
-                  Collected
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1.5 min-w-0">
-              {methodSegments.map((seg) => {
-                const isSelected = methodFilter === seg.id;
-                return (
-                  <button
-                    key={seg.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      setActiveTab("confirmed");
-                      setMethodFilter((prev) =>
-                        prev === seg.id ? "all" : seg.id
-                      );
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-2 transition-colors cursor-pointer ${
-                      isSelected
-                        ? "border-primary bg-selected text-foreground"
-                        : "border-border bg-card hover:bg-hover text-foreground"
-                    }`}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: seg.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 text-left truncate">
-                      {seg.label}
-                    </span>
-                    <strong className="tabular-nums shrink-0">
-                      ₹{seg.amount.toLocaleString("en-IN")}
-                    </strong>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <p className="text-xs text-muted-foreground">
-            Tap a method to filter payment history.
-          </p>
-        </section>
-      </div>
-
-      {/* Payment History Ledger */}
-      <section className="rounded-[var(--radius)] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
-        <div className="p-3.5 sm:p-4 border-b border-border space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                Payment history
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {tabFilteredPayments.length}{" "}
-                {tabFilteredPayments.length === 1 ? "payment" : "payments"} ·{" "}
-                {dateBounds.start && dateBounds.end
-                  ? `${formatDisplayDate(dateBounds.start)} – ${formatDisplayDate(
-                      dateBounds.end
-                    )}`
-                  : "All dates"}
-              </p>
-            </div>
-
-            {(methodFilter !== "all" || activeTab !== "all" || search) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMethodFilter("all");
-                  setActiveTab("all");
-                  setSearch("");
-                  setCurrentPage(1);
-                }}
-                className="text-xs font-semibold text-accent-foreground hover:underline cursor-pointer"
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
-
-          {/* Search + Status + Method Toolbar */}
-          <div className="flex flex-col md:flex-row md:items-center gap-2">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder="Search by member, phone, or UTR..."
-                aria-label="Search payments"
-                className="w-full min-h-[38px] pl-9 pr-8 rounded-lg bg-input-bg border border-input text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              {search && (
+      {initialPayments !== null && (
+        <>
+          {/* Custom Date Range Panel */}
+          {dateFilter === "custom" && (
+            <section className="rounded-[14px] border border-border bg-card p-3.5 shadow-[var(--shadow-card)] space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
+                <label className="text-xs font-semibold text-foreground grid gap-1">
+                  <span>From</span>
+                  <input
+                    type="date"
+                    value={customFrom}
+                    max={todayStr}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-foreground grid gap-1">
+                  <span>To</span>
+                  <input
+                    type="date"
+                    value={customTo}
+                    max={todayStr}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
+                  />
+                </label>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setCurrentPage(1);
-                  }}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  onClick={handleApplyCustomRange}
+                  className="h-[38px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  Apply
                 </button>
+              </div>
+              {rangeError && (
+                <p
+                  role="alert"
+                  className="text-xs text-destructive-foreground font-semibold"
+                >
+                  {rangeError}
+                </p>
               )}
-            </div>
+            </section>
+          )}
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <select
-                value={activeTab}
-                onChange={(e) => {
-                  setActiveTab(e.target.value as TabType);
-                  setCurrentPage(1);
-                }}
-                aria-label="Payment status filter"
-                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-semibold text-foreground"
+          {/* Action Banner */}
+          {actionMessage && (
+            <div
+              role="status"
+              className={`px-3.5 py-2.5 text-xs font-semibold rounded-[12px] flex items-center justify-between gap-2 border ${
+                actionMessage.type === "success"
+                  ? "bg-success-bg text-success-foreground border-success-border"
+                  : "bg-destructive-bg text-destructive-foreground border-destructive-border"
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {actionMessage.type === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{actionMessage.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionMessage(null)}
+                aria-label="Dismiss notification"
+                className="p-1 opacity-75 hover:opacity-100 cursor-pointer shrink-0"
               >
-                <option value="all">All statuses ({tabCounts.all})</option>
-                <option value="confirmed">
-                  Confirmed ({tabCounts.confirmed})
-                </option>
-                <option value="pending">Pending ({tabCounts.pending})</option>
-                <option value="rejected">Rejected ({tabCounts.rejected})</option>
-              </select>
-
-              <select
-                value={methodFilter}
-                onChange={(e) => {
-                  setMethodFilter(e.target.value as MethodFilterType);
-                  setCurrentPage(1);
-                }}
-                aria-label="Payment method filter"
-                className="min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-semibold text-foreground"
-              >
-                <option value="all">All methods</option>
-                <option value="upi">UPI</option>
-                <option value="cash">Cash</option>
-                <option value="card">Card</option>
-                <option value="bank_transfer">Bank transfer</option>
-                <option value="cheque">Cheque</option>
-              </select>
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-          </div>
-        </div>
+          )}
 
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-muted text-muted-foreground font-semibold border-b border-border text-[11px]">
-              <tr>
-                <th className="py-2.5 pl-4 pr-3">Member</th>
-                <th className="py-2.5 px-3">Amount</th>
-                <th className="py-2.5 px-3">Method</th>
-                <th className="py-2.5 px-3">Payment date</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Recorded by</th>
-                <th className="py-2.5 pl-3 pr-4 text-right">Receipt</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider">
-              {paginatedPayments.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="py-10 text-center text-muted-foreground"
-                  >
-                    No payments found for this period.
-                  </td>
-                </tr>
-              ) : (
-                paginatedPayments.map((p) => {
-                  const isPending = p.paymentStatus === "pending";
-                  const isRejected = p.paymentStatus === "rejected";
-                  const cleanPhone = p.memberPhone.replace(/\D/g, "");
-                  const waPhone =
-                    cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-                  const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
-                    `Payment Receipt — ₹${p.amount.toLocaleString(
-                      "en-IN"
-                    )} (${p.paymentStatus.toUpperCase()}) at ${gymName}.`
-                  )}`;
+          {/* 3-Column Tinted KPI Cards (always 3-up, compact on 320px/390px) */}
+          <section
+            aria-label="Payments summary metrics"
+            className="grid grid-cols-3 gap-1.5 sm:gap-3"
+          >
+            <PaymentKpiTile
+              tone="green"
+              label="Total collected"
+              amount={kpiData.confirmedRevenue}
+              count={kpiData.confirmedCount}
+              icon={Wallet}
+              active={
+                activeTab === "history" &&
+                statusFilter === "confirmed" &&
+                methodFilter === "all"
+              }
+              onClick={() => handleKpiClick("all")}
+            />
+            <PaymentKpiTile
+              tone="amber"
+              label="Cash"
+              amount={kpiData.cashTotal}
+              count={kpiData.cashCount}
+              icon={Banknote}
+              active={activeTab === "history" && methodFilter === "cash"}
+              onClick={() => handleKpiClick("cash")}
+            />
+            <PaymentKpiTile
+              tone="blue"
+              label="Digital"
+              amount={kpiData.digitalTotal}
+              count={kpiData.digitalCount}
+              icon={Smartphone}
+              active={activeTab === "history" && methodFilter === "digital"}
+              onClick={() => handleKpiClick("digital")}
+            />
+          </section>
 
-                  return (
-                    <tr key={p.id} className="hover:bg-hover transition-colors">
-                      <td className="py-3 pl-4 pr-3">
+          {/* Segmented Tabs: Payment history | Verification */}
+          <nav
+            role="tablist"
+            aria-label="Payment sections"
+            className="flex sm:inline-flex w-full sm:w-auto p-1 rounded-[var(--radius)] border border-border bg-muted gap-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "history"}
+              onClick={() => setActiveTab("history")}
+              className={`flex-1 sm:flex-none min-h-[38px] px-3 sm:px-4 py-1.5 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === "history"
+                  ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                  : "text-muted-foreground border border-transparent hover:text-foreground"
+              }`}
+            >
+              <Receipt
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  activeTab === "history" ? "text-primary" : ""
+                }`}
+                aria-hidden="true"
+              />
+              <span>Payment history</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "verification"}
+              onClick={() => setActiveTab("verification")}
+              className={`flex-1 sm:flex-none min-h-[38px] px-3 sm:px-4 py-1.5 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === "verification"
+                  ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                  : "text-muted-foreground border border-transparent hover:text-foreground"
+              }`}
+            >
+              <ShieldCheck
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  activeTab === "verification" ? "text-primary" : ""
+                }`}
+                aria-hidden="true"
+              />
+              <span>Verification</span>
+              {pendingInPeriod.length > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-warning-bg text-warning-foreground border border-warning-border text-[10px] font-bold tabular-nums">
+                  {pendingInPeriod.length}
+                </span>
+              )}
+            </button>
+          </nav>
+
+          {/* TAB: VERIFICATION */}
+          {activeTab === "verification" ? (
+            <section className="rounded-[14px] border border-border bg-card p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-4">
+              {pendingInPeriod.length > 0 ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
+                        Pending verification · {pendingInPeriod.length}
+                      </h2>
+                      <p className="text-[12.5px] text-muted-foreground">
+                        Review submitted payment references before confirming receipt of funds.
+                      </p>
+                    </div>
+                    <span className="text-[13px] font-bold text-warning-foreground tabular-nums">
+                      ₹
+                      {pendingInPeriod
+                        .reduce((sum, p) => sum + p.amount, 0)
+                        .toLocaleString("en-IN")}
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-divider rounded-xl border border-border overflow-hidden">
+                    {pendingInPeriod.map((p) => (
+                      <div
+                        key={p.id}
+                        className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-card hover:bg-hover/60 transition-colors"
+                      >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          {p.memberAvatarUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={p.memberAvatarUrl}
-                              alt={p.memberName}
-                              className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
-                            />
-                          ) : (
-                            <span className="w-8 h-8 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center font-bold text-[11px] shrink-0">
-                              {getInitials(p.memberName)}
-                            </span>
-                          )}
+                          {renderAvatar(p)}
                           <div className="min-w-0">
-                            <Link
-                              href={`/app/${gymId}/members/${p.memberId}`}
-                              className="font-semibold text-foreground hover:underline truncate block"
-                            >
-                              {p.memberName}
-                            </Link>
-                            <div className="text-[11px] text-muted-foreground truncate">
-                              {p.planName || "Membership fee"}
-                              {isMultiBranch && p.branchName
-                                ? ` · ${p.branchName}`
-                                : ""}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Link
+                                href={`/app/${gymId}/members/${p.memberId}`}
+                                className="text-[13.5px] font-semibold text-foreground hover:underline truncate"
+                              >
+                                {p.memberName}
+                              </Link>
+                              {renderMethodPill(p.paymentMethod)}
                             </div>
+                            <p className="text-[12px] text-muted-foreground truncate tabular-nums">
+                              {getShortReceiptRef(p)} · {p.branchName} ·{" "}
+                              {formatDisplayDate(p.paymentDate)}
+                            </p>
                           </div>
                         </div>
-                      </td>
 
-                      <td className="py-3 px-3 font-bold text-foreground tabular-nums">
-                        ₹{p.amount.toLocaleString("en-IN")}
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                          {renderMethodIcon(p.paymentMethod)}
-                          <span>{formatMethodLabel(p.paymentMethod)}</span>
-                        </span>
-                        {p.utr && (
-                          <div className="text-[10px] text-muted-foreground font-mono">
-                            UTR {p.utr}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
-                        {formatDisplayDate(p.paymentDate)}
-                      </td>
-
-                      <td className="py-3 px-3">
-                        {renderStatusBadge(p.paymentStatus)}
-                      </td>
-
-                      <td className="py-3 px-3">
-                        {p.recordedByName ? (
-                          <div>
-                            <div className="font-medium text-foreground truncate max-w-[140px]">
-                              {p.recordedByName}
-                            </div>
-                            {p.recordedByRole && (
-                              <div className="text-[11px] text-muted-foreground capitalize">
-                                {p.recordedByRole}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">
-                            {isPending ? "Member submission" : "—"}
+                        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                          <span className="text-[14.5px] font-bold text-foreground tabular-nums">
+                            ₹{p.amount.toLocaleString("en-IN")}
                           </span>
-                        )}
-                      </td>
-
-                      <td className="py-3 pl-3 pr-4 text-right">
-                        <div className="inline-flex items-center gap-1 relative">
                           <button
                             type="button"
-                            onClick={() =>
-                              isPending
-                                ? setDrawerPayment(p)
-                                : handleOpenReceipt(p)
-                            }
-                            className="min-h-[34px] px-2.5 py-1 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            onClick={() => setDrawerPayment(p)}
+                            className="min-h-[34px] px-3 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
                           >
-                            {isPending ? (
-                              <>
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>Verify</span>
-                              </>
-                            ) : (
-                              <>
-                                <Receipt className="w-3.5 h-3.5" />
-                                <span>View</span>
-                              </>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-label="Payment row actions"
-                            onClick={() =>
-                              setOpenMenuId((prev) =>
-                                prev === p.id ? null : p.id
-                              )
-                            }
-                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-hover text-muted-foreground cursor-pointer"
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
-
-                          {openMenuId === p.id && (
-                            <>
-                              <div
-                                className="fixed inset-0 z-20"
-                                onClick={() => setOpenMenuId(null)}
-                              />
-                              <div className="absolute right-0 top-9 w-44 bg-popover text-popover-foreground border border-border rounded-[var(--radius)] shadow-[var(--shadow-popover)] p-1.5 z-30 text-left text-xs font-semibold">
-                                {!isPending && !isRejected && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      handleOpenReceipt(p);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover cursor-pointer"
-                                  >
-                                    <FileText className="w-3.5 h-3.5 text-primary" />
-                                    View Receipt
-                                  </button>
-                                )}
-                                {cleanPhone.length >= 7 && (
-                                  <a
-                                    href={waUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={() => setOpenMenuId(null)}
-                                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover"
-                                  >
-                                    <WhatsAppIcon className="w-3.5 h-3.5 text-success-foreground shrink-0" />
-                                    Share on WhatsApp
-                                  </a>
-                                )}
-                                {p.utr && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      handleCopyUtr(p.utr!);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover cursor-pointer"
-                                  >
-                                    <Copy className="w-3.5 h-3.5 text-muted-foreground" />
-                                    Copy UTR
-                                  </button>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile Expandable Payment Cards */}
-        <div className="md:hidden divide-y divide-divider">
-          {paginatedPayments.length === 0 ? (
-            <div className="p-8 text-center text-xs text-muted-foreground">
-              No payments found for this period.
-            </div>
-          ) : (
-            paginatedPayments.map((p) => {
-              const isPending = p.paymentStatus === "pending";
-              return (
-                <details key={p.id} className="group p-3">
-                  <summary className="list-none cursor-pointer flex items-center gap-2.5 min-w-0 [&::-webkit-details-marker]:hidden">
-                    {p.memberAvatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={p.memberAvatarUrl}
-                        alt={p.memberName}
-                        className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
-                      />
-                    ) : (
-                      <span className="w-8 h-8 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center font-bold text-[11px] shrink-0">
-                        {getInitials(p.memberName)}
-                      </span>
-                    )}
-
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-bold text-foreground truncate">
-                        {p.memberName}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground truncate">
-                        {formatMethodLabel(p.paymentMethod)} ·{" "}
-                        {formatDisplayDate(p.paymentDate)}
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="text-sm font-bold text-foreground tabular-nums">
-                        ₹{p.amount.toLocaleString("en-IN")}
-                      </div>
-                      <div className="mt-0.5">
-                        {renderStatusBadge(p.paymentStatus)}
-                      </div>
-                    </div>
-
-                    <ChevronDown className="w-4 h-4 text-muted-foreground group-open:rotate-180 transition-transform motion-reduce:transition-none shrink-0" />
-                  </summary>
-
-                  <div className="mt-2.5 pt-2.5 border-t border-divider space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                      <span className="truncate">
-                        {p.planName || "Membership fee"}
-                        {isMultiBranch && p.branchName
-                          ? ` · ${p.branchName}`
-                          : ""}
-                      </span>
-                      {p.recordedByName && (
-                        <span className="shrink-0">
-                          By {p.recordedByName}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <Link
-                        href={`/app/${gymId}/members/${p.memberId}`}
-                        className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-semibold inline-flex items-center justify-center gap-1.5"
-                      >
-                        <User className="w-3.5 h-3.5 shrink-0" />
-                        <span>Member profile</span>
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isPending ? setDrawerPayment(p) : handleOpenReceipt(p)
-                        }
-                        className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        {isPending ? (
-                          <>
                             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>Verify</span>
-                          </>
-                        ) : (
-                          <>
-                            <Receipt className="w-3.5 h-3.5 shrink-0" />
-                            <span>Receipt</span>
-                          </>
-                        )}
-                      </button>
+                            <span>Review</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-3.5">
+                  <div className="flex items-start gap-3">
+                    <span
+                      className="w-10 h-10 rounded-[10px] border border-info-border bg-info-bg text-info-foreground inline-flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      <ShieldCheck className="w-5 h-5" />
+                    </span>
+                    <div className="space-y-1 min-w-0">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border border-success-border bg-success-bg text-success-foreground">
+                        All caught up
+                      </span>
+                      <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-foreground">
+                        Payment verification queue
+                      </h2>
+                      <p className="text-[12.5px] text-muted-foreground">
+                        No pending member-submitted payments found for {dateBounds.label.toLowerCase()}.
+                      </p>
                     </div>
                   </div>
-                </details>
-              );
-            })
+
+                  <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-3 text-[12.5px] text-muted-foreground">
+                    When members submit UPI references for review, they appear here so your team can verify receipt of funds before adding them to confirmed collections.
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : (
+            /* TAB: PAYMENT HISTORY */
+            <div className="space-y-3">
+              {/* Search + Payment Method Dropdown on ONE Horizontal Row */}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center">
+                <label className="relative min-w-0 block">
+                  <Search
+                    className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Member or reference"
+                    aria-label="Search by member or reference"
+                    className="w-full h-[42px] pl-9 pr-8 rounded-[10px] bg-card border border-border-strong text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch("");
+                        setCurrentPage(1);
+                      }}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </label>
+
+                <select
+                  value={methodFilter}
+                  onChange={(e) => {
+                    setMethodFilter(e.target.value as MethodFilterType);
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Filter payment method"
+                  className="h-[42px] px-2.5 sm:px-3 rounded-[10px] border border-border-strong bg-card text-[12.5px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  <option value="all">All methods</option>
+                  <option value="digital">Digital</option>
+                  <option value="upi">UPI</option>
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="bank_transfer">Bank</option>
+                  <option value="cheque">Cheque</option>
+                </select>
+              </div>
+
+              {/* Optional compact status strip only when rejected records exist or status filter is active */}
+              {(rejectedCount > 0 || statusFilter !== "all") && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      { id: "all", label: "All records" },
+                      { id: "confirmed", label: "Confirmed" },
+                      ...(rejectedCount > 0 || statusFilter === "rejected"
+                        ? [{ id: "rejected", label: `Rejected (${rejectedCount})` }]
+                        : []),
+                    ] as Array<{ id: HistoryStatusFilter; label: string }>
+                  ).map((chip) => {
+                    const active = statusFilter === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter(chip.id);
+                          setCurrentPage(1);
+                        }}
+                        className={`min-h-[28px] px-2.5 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                          active
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-card text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Payment Ledger Card */}
+              <section className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+                {/* Summary Bar (count + total) */}
+                <div className="px-3.5 sm:px-4 py-2.5 border-b border-border flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[13.5px] font-bold text-foreground tabular-nums truncate">
+                      {filteredPayments.length}{" "}
+                      {filteredPayments.length === 1 ? "payment" : "payments"}
+                    </span>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMethodFilter("all");
+                          setStatusFilter("all");
+                          setSearch("");
+                          setCurrentPage(1);
+                        }}
+                        className="text-[12px] font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-[13px] font-semibold text-muted-foreground tabular-nums shrink-0">
+                    <strong className="text-foreground font-bold">
+                      ₹{filteredConfirmedTotal.toLocaleString("en-IN")}
+                    </strong>
+                    {hasUnconfirmedInFiltered ? " confirmed" : ""}
+                  </span>
+                </div>
+
+                {/* Desktop Table Columns: Member | Branch | Date | Method | Amount | Receipt */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/70 text-muted-foreground font-semibold border-b border-border text-[11px]">
+                      <tr>
+                        <th className="py-2.5 pl-4 pr-3">Member</th>
+                        <th className="py-2.5 px-3">Branch</th>
+                        <th className="py-2.5 px-3">Date</th>
+                        <th className="py-2.5 px-3">Method</th>
+                        <th className="py-2.5 px-3 text-right">Amount</th>
+                        <th className="py-2.5 pl-3 pr-4 text-right">Receipt</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-divider">
+                      {paginatedPayments.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="p-4">
+                            <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-7 text-center space-y-1">
+                              <p className="text-[13.5px] font-semibold text-foreground">
+                                {hasActiveFilters
+                                  ? "No matching payments"
+                                  : `No payments in ${dateBounds.label.toLowerCase()}`}
+                              </p>
+                              <p className="text-[12.5px] text-muted-foreground">
+                                {hasActiveFilters
+                                  ? "Try clearing your search or payment method filter."
+                                  : "Recorded member collections will appear here."}
+                              </p>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        paginatedPayments.map((p) => {
+                          const isPending = p.paymentStatus === "pending";
+                          const isRejected = p.paymentStatus === "rejected";
+                          const cleanPhone = p.memberPhone.replace(/\D/g, "");
+                          const waPhone =
+                            cleanPhone.length === 10
+                              ? `91${cleanPhone}`
+                              : cleanPhone;
+                          const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
+                            `Payment Receipt — ₹${p.amount.toLocaleString(
+                              "en-IN"
+                            )} (${p.paymentStatus.toUpperCase()}) at ${gymName}.`
+                          )}`;
+
+                          return (
+                            <tr
+                              key={p.id}
+                              className="hover:bg-hover/60 transition-colors"
+                            >
+                              <td className="py-3 pl-4 pr-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {renderAvatar(p)}
+                                  <div className="min-w-0">
+                                    <Link
+                                      href={`/app/${gymId}/members/${p.memberId}`}
+                                      className="text-[13px] font-semibold text-foreground hover:underline truncate block"
+                                    >
+                                      {p.memberName}
+                                    </Link>
+                                    <div className="text-[11px] text-muted-foreground truncate tabular-nums">
+                                      {getShortReceiptRef(p)}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="py-3 px-3 text-muted-foreground truncate max-w-[160px]">
+                                {p.branchName}
+                              </td>
+
+                              <td className="py-3 px-3 text-muted-foreground whitespace-nowrap tabular-nums">
+                                {formatDisplayDate(p.paymentDate)}
+                              </td>
+
+                              <td className="py-3 px-3">
+                                <div className="inline-flex items-center gap-1.5 flex-wrap">
+                                  {renderMethodPill(p.paymentMethod)}
+                                  {renderNonConfirmedStatus(p.paymentStatus)}
+                                </div>
+                              </td>
+
+                              <td className="py-3 px-3 text-right font-bold text-[13.5px] text-foreground tabular-nums whitespace-nowrap">
+                                ₹{p.amount.toLocaleString("en-IN")}
+                              </td>
+
+                              <td className="py-3 pl-3 pr-4 text-right">
+                                <div className="inline-flex items-center justify-end gap-1 relative">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      isPending
+                                        ? setDrawerPayment(p)
+                                        : handleOpenReceipt(p)
+                                    }
+                                    aria-label={
+                                      isPending
+                                        ? `Verify payment for ${p.memberName}`
+                                        : `Receipt for ${p.memberName}`
+                                    }
+                                    className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                                      isPending
+                                        ? "border-warning-border bg-warning-bg text-warning-foreground hover:opacity-90"
+                                        : "border-border-strong bg-card hover:bg-hover text-foreground"
+                                    }`}
+                                  >
+                                    {isPending ? (
+                                      <>
+                                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Verify</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Receipt className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Receipt</span>
+                                      </>
+                                    )}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    aria-label="More payment actions"
+                                    onClick={() =>
+                                      setOpenMenuId((prev) =>
+                                        prev === p.id ? null : p.id
+                                      )
+                                    }
+                                    className="h-8 w-8 inline-flex items-center justify-center rounded-lg hover:bg-hover text-muted-foreground cursor-pointer"
+                                  >
+                                    <MoreVertical className="w-4 h-4" />
+                                  </button>
+
+                                  {openMenuId === p.id && (
+                                    <>
+                                      <div
+                                        className="fixed inset-0 z-20"
+                                        onClick={() => setOpenMenuId(null)}
+                                      />
+                                      <div className="absolute right-0 top-9 w-44 bg-popover text-popover-foreground border border-border rounded-[var(--radius)] shadow-[var(--shadow-popover)] p-1.5 z-30 text-left text-xs font-semibold">
+                                        {!isPending && !isRejected && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              handleOpenReceipt(p);
+                                            }}
+                                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover cursor-pointer"
+                                          >
+                                            <FileText className="w-3.5 h-3.5 text-primary" />
+                                            View Receipt
+                                          </button>
+                                        )}
+                                        {cleanPhone.length >= 7 && (
+                                          <a
+                                            href={waUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={() => setOpenMenuId(null)}
+                                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover"
+                                          >
+                                            <WhatsAppIcon className="w-3.5 h-3.5 text-success-foreground shrink-0" />
+                                            Share on WhatsApp
+                                          </a>
+                                        )}
+                                        {p.utr && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              handleCopyUtr(p.utr!);
+                                            }}
+                                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-hover cursor-pointer"
+                                          >
+                                            <Copy className="w-3.5 h-3.5 text-muted-foreground" />
+                                            Copy UTR
+                                          </button>
+                                        )}
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Compact 2-Row Card Layout */}
+                <div className="md:hidden divide-y divide-divider">
+                  {paginatedPayments.length === 0 ? (
+                    <div className="p-3.5">
+                      <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-6 text-center space-y-1">
+                        <p className="text-[13px] font-semibold text-foreground">
+                          {hasActiveFilters
+                            ? "No matching payments"
+                            : `No payments in ${dateBounds.label.toLowerCase()}`}
+                        </p>
+                        <p className="text-[12px] text-muted-foreground">
+                          {hasActiveFilters
+                            ? "Try clearing your search or method filter."
+                            : "Recorded collections will appear here."}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    paginatedPayments.map((p) => {
+                      const isPending = p.paymentStatus === "pending";
+                      return (
+                        <div key={p.id} className="px-3 py-2.5 space-y-1.5">
+                          {/* Row 1: Avatar + Member + Amount + Icon-only Receipt button */}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {renderAvatar(p)}
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                href={`/app/${gymId}/members/${p.memberId}`}
+                                className="text-[13.5px] font-semibold text-foreground hover:underline block truncate leading-tight"
+                              >
+                                {p.memberName}
+                              </Link>
+                              <div className="text-[11.5px] text-muted-foreground truncate mt-0.5 tabular-nums">
+                                {formatDisplayDate(p.paymentDate)}
+                                {isMultiBranch && p.branchName
+                                  ? ` · ${p.branchName}`
+                                  : ""}
+                              </div>
+                            </div>
+
+                            <span className="text-[14px] font-bold text-foreground tabular-nums shrink-0 whitespace-nowrap">
+                              ₹{p.amount.toLocaleString("en-IN")}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                isPending
+                                  ? setDrawerPayment(p)
+                                  : handleOpenReceipt(p)
+                              }
+                              aria-label={
+                                isPending
+                                  ? `Verify payment for ${p.memberName}`
+                                  : `Receipt for ${p.memberName}`
+                              }
+                              title={isPending ? "Verify" : "Receipt"}
+                              className={`h-[34px] w-[34px] rounded-[9px] border inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                                isPending
+                                  ? "border-warning-border bg-warning-bg text-warning-foreground"
+                                  : "border-border-strong bg-card hover:bg-hover text-foreground"
+                              }`}
+                            >
+                              {isPending ? (
+                                <ShieldCheck className="w-4 h-4" />
+                              ) : (
+                                <Receipt className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+
+                          {/* Row 2: Method pill (+ non-confirmed status) + reference */}
+                          <div className="flex items-center justify-between gap-2 pl-[42px] min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                              {renderMethodPill(p.paymentMethod)}
+                              {renderNonConfirmedStatus(p.paymentStatus)}
+                            </div>
+                            <span className="text-[11px] text-muted-foreground truncate tabular-nums">
+                              {getShortReceiptRef(p)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Pagination Footer */}
+                {filteredPayments.length > 0 && (
+                  <div className="px-3.5 sm:px-4 py-2.5 border-t border-divider flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="tabular-nums">
+                      <strong className="text-foreground">
+                        {startIndex}–{endIndex}
+                      </strong>{" "}
+                      of{" "}
+                      <strong className="text-foreground">
+                        {filteredPayments.length}
+                      </strong>
+                    </span>
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() =>
+                          setCurrentPage((p) => Math.max(1, p - 1))
+                        }
+                        aria-label="Previous payments"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card hover:bg-hover disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="px-1 font-semibold text-foreground tabular-nums">
+                        {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() =>
+                          setCurrentPage((p) => Math.min(totalPages, p + 1))
+                        }
+                        aria-label="Next payments"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card hover:bg-hover disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                      <select
+                        value={rowsPerPage}
+                        onChange={(e) => {
+                          setRowsPerPage(Number(e.target.value));
+                          setCurrentPage(1);
+                        }}
+                        aria-label="Rows per page"
+                        className="h-8 px-2 rounded-lg border border-border bg-input-bg text-foreground font-semibold"
+                      >
+                        <option value={10}>10</option>
+                        <option value={25}>25</option>
+                        <option value={50}>50</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
           )}
-        </div>
 
-        {/* Pagination Footer */}
-        {tabFilteredPayments.length > 0 && (
-          <div className="px-3.5 sm:px-4 py-3 border-t border-divider flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-muted-foreground">
-            <div>
-              Showing{" "}
-              <strong className="text-foreground">
-                {startIndex}–{endIndex}
-              </strong>{" "}
-              of{" "}
-              <strong className="text-foreground">
-                {tabFilteredPayments.length}
-              </strong>{" "}
-              records
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={safePage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                aria-label="Previous page"
-                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card hover:bg-hover disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="px-1.5 font-semibold text-foreground tabular-nums">
-                {safePage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                disabled={safePage >= totalPages}
-                onClick={() =>
-                  setCurrentPage((p) => Math.min(totalPages, p + 1))
-                }
-                aria-label="Next page"
-                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card hover:bg-hover disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-              <select
-                value={rowsPerPage}
-                onChange={(e) => {
-                  setRowsPerPage(Number(e.target.value));
-                  setCurrentPage(1);
-                }}
-                aria-label="Rows per page"
-                className="h-8 px-2 rounded-lg border border-border bg-input-bg text-foreground font-semibold"
-              >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-              </select>
-            </div>
-          </div>
-        )}
-      </section>
+          <VerifyPaymentDrawer
+            key={drawerPayment?.id || "closed"}
+            gymId={gymId}
+            payment={drawerPayment}
+            isDuplicateUtr={isDuplicateUtrInDrawer}
+            isVerifying={isVerifying}
+            onClose={() => setDrawerPayment(null)}
+            onApprove={handleApproveFromDrawer}
+            onReject={handleRejectFromDrawer}
+          />
 
-      <VerifyPaymentDrawer
-        key={drawerPayment?.id || "closed"}
-        gymId={gymId}
-        payment={drawerPayment}
-        isDuplicateUtr={isDuplicateUtrInDrawer}
-        isVerifying={isVerifying}
-        onClose={() => setDrawerPayment(null)}
-        onApprove={handleApproveFromDrawer}
-        onReject={handleRejectFromDrawer}
-      />
-
-      {selectedReceipt && (
-        <ReceiptModal
-          receipt={selectedReceipt}
-          isOpen={true}
-          onClose={() => setSelectedReceipt(null)}
-        />
+          {selectedReceipt && (
+            <ReceiptModal
+              receipt={selectedReceipt}
+              isOpen={true}
+              onClose={() => setSelectedReceipt(null)}
+            />
+          )}
+        </>
       )}
-      </>}
     </div>
   );
 }

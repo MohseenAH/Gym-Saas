@@ -309,7 +309,7 @@ export function ResetPasswordClient({
               <div className="space-y-1.5">
                 <label
                   htmlFor="reset-password"
-                  className="block text-[13px] font-medium text-text-secondary"
+                  className="block text-sm font-medium text-foreground"
                 >
                   New password
                 </label>
@@ -342,7 +342,7 @@ export function ResetPasswordClient({
                   <p
                     id="reset-password-error"
                     role="alert"
-                    className="text-xs text-destructive-foreground"
+                    className="text-xs font-medium text-destructive-foreground"
                   >
                     {passwordError}
                   </p>
@@ -352,7 +352,7 @@ export function ResetPasswordClient({
               <div className="space-y-1.5">
                 <label
                   htmlFor="reset-confirm-password"
-                  className="block text-[13px] font-medium text-text-secondary"
+                  className="block text-sm font-medium text-foreground"
                 >
                   Confirm password
                 </label>
@@ -378,7 +378,7 @@ export function ResetPasswordClient({
                   <p
                     id="reset-confirm-error"
                     role="alert"
-                    className="text-xs text-destructive-foreground"
+                    className="text-xs font-medium text-destructive-foreground"
                   >
                     {confirmError}
                   </p>

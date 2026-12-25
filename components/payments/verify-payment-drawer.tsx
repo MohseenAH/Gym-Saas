@@ -72,12 +72,12 @@ function formatISTTime(iso?: string | null): string | null {
 }
 
 function renderMethodIcon(method: string) {
-  if (method === "upi") return <QrCode className="w-3.5 h-3.5 text-primary" />;
+  if (method === "upi") return <QrCode className="w-3.5 h-3.5 text-primary shrink-0" />;
   if (method === "bank_transfer")
-    return <Landmark className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />;
+    return <Landmark className="w-3.5 h-3.5 text-info-foreground shrink-0" />;
   if (method === "card")
-    return <CreditCard className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />;
-  return <Banknote className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />;
+    return <CreditCard className="w-3.5 h-3.5 text-[var(--chart-4)] shrink-0" />;
+  return <Banknote className="w-3.5 h-3.5 text-success-foreground shrink-0" />;
 }
 
 export function VerifyPaymentDrawer({
@@ -137,77 +137,68 @@ export function VerifyPaymentDrawer({
       aria-labelledby="verify-payment-title"
     >
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+        className="fixed inset-0 bg-black/60 backdrop-blur-[2px] animate-in fade-in duration-150 motion-reduce:animate-none"
         onClick={() => {
           if (!isVerifying) onClose();
         }}
       />
 
-      <div className="relative z-10 w-full h-[100dvh] sm:h-full sm:w-[460px] max-w-full bg-background sm:bg-card sm:border-l sm:border-border shadow-2xl flex flex-col text-foreground animate-in slide-in-from-right duration-200">
-        {/* 1. Mobile Sticky Header */}
-        <div className="flex sm:hidden items-center justify-between px-4 py-3 border-b border-border bg-card shrink-0">
-          <button
-            type="button"
-            disabled={isVerifying}
-            onClick={onClose}
-            aria-label="Back to Payments"
-            className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="text-center min-w-0">
-            <h2 className="text-base font-bold text-foreground truncate">
-              Verify Payment
-            </h2>
-            <p className="text-[11px] font-mono text-muted-foreground">
-              #{payment.id.slice(0, 8).toUpperCase()}
-            </p>
-          </div>
-          <div className="w-10" aria-hidden="true" />
-        </div>
-
-        {/* 1. Desktop Header */}
-        <div className="hidden sm:flex px-5 py-4 border-b border-border items-center justify-between bg-card shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-primary/12 text-primary border border-primary/20 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
+      <div className="relative z-10 w-full h-[100dvh] sm:h-full sm:max-w-[460px] md:max-w-[480px] bg-card sm:border-l sm:border-border/90 shadow-[var(--shadow-popover)] flex flex-col text-foreground animate-in slide-in-from-right duration-200 motion-reduce:animate-none">
+        {/* 1. Shared Adaptive Header (mobile back arrow + desktop icon & close) */}
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:px-5 md:py-3.5 border-b border-border/80 bg-card shrink-0">
+          <div className="flex items-center gap-2.5 md:gap-3 min-w-0 flex-1">
+            <button
+              type="button"
+              disabled={isVerifying}
+              onClick={onClose}
+              aria-label="Back to Payments"
+              className="sm:hidden min-h-[44px] min-w-[44px] -ml-1.5 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="hidden sm:flex w-9 h-9 rounded-[10px] bg-accent text-accent-foreground border border-border/80 items-center justify-center shrink-0">
+              <ShieldCheck className="w-[18px] h-[18px]" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 text-center sm:text-left">
               <h2
                 id="verify-payment-title"
-                className="text-base font-bold text-foreground truncate"
+                className="text-base sm:text-lg font-semibold leading-snug tracking-tight text-foreground truncate"
               >
                 Verify Payment
               </h2>
-              <p className="text-xs text-muted-foreground truncate">
+              <p className="sm:hidden text-xs font-mono font-normal text-muted-foreground truncate mt-0.5">
+                #{payment.id.slice(0, 8).toUpperCase()}
+              </p>
+              <p className="hidden sm:block text-sm font-normal leading-snug text-muted-foreground truncate mt-0.5">
                 Review the payment details and approve or reject it.
               </p>
             </div>
           </div>
+          <div className="sm:hidden w-11 shrink-0" aria-hidden="true" />
           <button
             type="button"
             disabled={isVerifying}
             onClick={onClose}
             aria-label="Close verification drawer"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            className="hidden sm:flex min-h-[34px] min-w-[34px] h-[34px] w-[34px] -mr-1 rounded-lg items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Independently Scrollable Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 sm:py-5 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 md:px-5 md:py-4 space-y-3.5 [scrollbar-width:thin] [scrollbar-color:var(--border-strong)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border-strong/80 hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/50">
           {/* Conditional Duplicate UTR Warning */}
           {isDuplicateUtr && (
             <div
               role="alert"
-              className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold space-y-1"
+              className="p-3.5 rounded-[11px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs font-semibold space-y-1"
             >
               <div className="flex items-center gap-1.5 font-bold">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>Duplicate UTR Detected!</span>
               </div>
-              <p className="text-[11px] leading-relaxed">
+              <p className="text-xs font-normal leading-relaxed">
                 UTR <strong>{payment.utr}</strong> already exists on a confirmed
                 payment. Verify your bank statement before approving.
               </p>
@@ -217,7 +208,7 @@ export function VerifyPaymentDrawer({
           {/* 2. Member Identity Card */}
           <Link
             href={`/app/${gymId}/members/${payment.memberId}`}
-            className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-card border border-border hover:border-primary/40 transition-colors group"
+            className="flex items-center justify-between gap-3 p-3.5 rounded-[11px] bg-card-elevated border border-border hover:border-border-strong transition-colors group"
           >
             <div className="flex items-center gap-3 min-w-0">
               {payment.memberAvatarUrl ? (
@@ -225,15 +216,15 @@ export function VerifyPaymentDrawer({
                 <img
                   src={payment.memberAvatarUrl}
                   alt={payment.memberName}
-                  className="w-11 h-11 rounded-full object-cover border border-border shrink-0"
+                  className="w-10 h-10 rounded-full object-cover border border-border shrink-0"
                 />
               ) : (
-                <div className="w-11 h-11 rounded-full bg-primary/12 text-primary border border-primary/20 flex items-center justify-center font-bold text-sm shrink-0">
+                <div className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border/80 flex items-center justify-center font-bold text-sm shrink-0">
                   {getInitials(payment.memberName)}
                 </div>
               )}
               <div className="min-w-0">
-                <div className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                <div className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                   {payment.memberName}
                 </div>
                 <div className="text-xs text-muted-foreground truncate">
@@ -245,25 +236,25 @@ export function VerifyPaymentDrawer({
                 </div>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-0.5 transition-transform shrink-0" />
+            <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-0.5 transition-transform motion-reduce:transition-none shrink-0" />
           </Link>
 
           {/* 3. Payment Amount, Method & Status Summary */}
-          <div className="rounded-2xl bg-primary/6 border border-primary/15 p-3.5 grid grid-cols-3 gap-2 items-center">
+          <div className="rounded-[11px] bg-card-elevated border border-border p-3.5 grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto] gap-2.5 items-center">
             <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground">
                 Amount
               </div>
-              <div className="text-lg font-black text-foreground tabular-nums truncate mt-0.5">
+              <div className="text-base sm:text-lg font-bold text-foreground tabular-nums truncate mt-0.5">
                 ₹{payment.amount.toLocaleString("en-IN")}
               </div>
             </div>
 
             <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground">
                 Method
               </div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground mt-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground mt-1 max-w-full">
                 {renderMethodIcon(payment.paymentMethod)}
                 <span className="truncate">
                   {formatMethodLabel(payment.paymentMethod)}
@@ -272,10 +263,10 @@ export function VerifyPaymentDrawer({
             </div>
 
             <div className="min-w-0 text-right">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs font-medium text-muted-foreground">
                 Status
               </div>
-              <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25">
+              <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border">
                 <Clock className="w-3 h-3 shrink-0" />
                 <span>Pending</span>
               </div>
@@ -283,12 +274,12 @@ export function VerifyPaymentDrawer({
           </div>
 
           {/* 4, 5, 6. Membership, Date, and UTR Details List */}
-          <div className="rounded-2xl border border-border bg-card divide-y divide-border text-xs">
+          <div className="rounded-[11px] border border-border bg-card-elevated divide-y divide-divider text-xs">
             {/* 5. Payment Date */}
             <div className="px-3.5 py-3 flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 text-muted-foreground font-medium">
                 <Calendar className="w-4 h-4 shrink-0" />
-                Payment Date
+                Payment date
               </span>
               <span className="font-semibold text-foreground text-right">
                 {formattedDate}
@@ -298,12 +289,12 @@ export function VerifyPaymentDrawer({
 
             {/* 6. Transaction Reference (UTR) */}
             {payment.utr && (
-              <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+              <div className="px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 text-muted-foreground font-medium shrink-0">
                   <CreditCard className="w-4 h-4 shrink-0" />
-                  Transaction Ref (UTR)
+                  Transaction ref (UTR)
                 </span>
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 ml-auto">
                   <span className="font-mono font-bold text-foreground truncate">
                     {payment.utr}
                   </span>
@@ -311,14 +302,14 @@ export function VerifyPaymentDrawer({
                     type="button"
                     onClick={() => handleCopyUtr(payment.utr!)}
                     aria-label="Copy UTR"
-                    className="h-8 px-2 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    className="min-h-[44px] sm:min-h-[32px] sm:h-8 px-2.5 rounded-[8px] bg-card hover:bg-hover text-foreground font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 border border-border-strong transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {copiedUtr ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <Check className="w-3.5 h-3.5 text-success-foreground" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                    <span className="text-[11px]">
+                    <span className="text-xs">
                       {copiedUtr ? "Copied" : "Copy"}
                     </span>
                   </button>
@@ -341,29 +332,29 @@ export function VerifyPaymentDrawer({
 
           {/* 7. Payment Proof Preview */}
           <div className="space-y-2">
-            <div className="text-xs font-bold text-foreground">
-              Payment Proof
+            <div className="text-sm font-semibold text-foreground">
+              Payment proof
             </div>
             {payment.proofUrl ? (
-              <div className="rounded-2xl border border-border overflow-hidden bg-muted/20 relative">
+              <div className="rounded-[11px] border border-border overflow-hidden bg-card-elevated p-2 relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={payment.proofUrl}
                   alt="Member Payment Proof"
-                  className="w-full max-h-60 object-contain mx-auto bg-black/5 dark:bg-white/5"
+                  className="w-full max-h-60 object-contain mx-auto rounded-[8px] bg-muted/50"
                 />
                 <a
                   href={payment.proofUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="absolute bottom-2.5 right-2.5 h-8 px-3 rounded-lg bg-black/75 hover:bg-black/90 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                  className="absolute bottom-3.5 right-3.5 min-h-[36px] sm:min-h-[32px] h-9 sm:h-8 px-3 rounded-[8px] bg-card/95 hover:bg-card text-foreground border border-border-strong shadow-[var(--shadow-card)] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors backdrop-blur-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   Open
                 </a>
               </div>
             ) : (
-              <div className="p-3.5 rounded-2xl border border-dashed border-border bg-muted/20 text-xs text-muted-foreground">
+              <div className="p-3.5 rounded-[11px] border border-dashed border-border-strong bg-card-elevated text-xs text-muted-foreground">
                 No screenshot attached with this UPI submission.
               </div>
             )}
@@ -372,17 +363,17 @@ export function VerifyPaymentDrawer({
           {/* Notes / Remarks */}
           {payment.notes && (
             <div className="space-y-1.5">
-              <div className="text-xs font-bold text-foreground">
-                Notes / Remarks
+              <div className="text-sm font-semibold text-foreground">
+                Notes
               </div>
-              <div className="p-3 rounded-2xl border border-border bg-muted/30 text-xs text-foreground leading-relaxed break-words">
+              <div className="p-3 rounded-[11px] border border-border bg-card-elevated text-xs text-foreground leading-relaxed break-words">
                 {payment.notes}
               </div>
             </div>
           )}
 
           {/* 8. Verification Checklist */}
-          <label className="flex items-start gap-2.5 p-3.5 rounded-2xl border border-border bg-card cursor-pointer text-xs hover:bg-muted/30 transition-colors">
+          <label className="flex items-start gap-2.5 p-3.5 rounded-[11px] border border-border bg-card-elevated cursor-pointer text-xs hover:bg-hover transition-colors">
             <input
               type="checkbox"
               checked={checklistVerified}
@@ -398,12 +389,15 @@ export function VerifyPaymentDrawer({
 
           {/* Optional Rejection Reason Form */}
           {showRejectInput && (
-            <div className="p-3.5 rounded-2xl bg-rose-500/8 border border-rose-500/25 space-y-2.5 text-xs">
+            <div className="p-3.5 rounded-[11px] bg-destructive-bg border border-destructive-border space-y-2.5 text-xs">
               <label
                 htmlFor="verify-rejection-reason"
-                className="block font-bold text-rose-600 dark:text-rose-400"
+                className="block text-sm font-medium text-destructive-foreground"
               >
-                Rejection Reason (Optional)
+                Rejection reason{" "}
+                <span className="text-xs font-normal text-destructive-foreground/80">
+                  (Optional)
+                </span>
               </label>
               <input
                 id="verify-rejection-reason"
@@ -412,14 +406,14 @@ export function VerifyPaymentDrawer({
                 value={rejectionReason}
                 onChange={(e) => setRejectionReason(e.target.value)}
                 placeholder="e.g. UTR mismatch or not credited"
-                className="w-full h-10 px-3 rounded-xl bg-background border border-rose-500/30 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+                className="w-full h-11 md:h-10 px-3 rounded-[10px] bg-input-bg border border-destructive-border text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring transition-colors"
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   disabled={isVerifying}
                   onClick={() => setShowRejectInput(false)}
-                  className="h-9 px-3.5 rounded-xl font-semibold text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                  className="min-h-[44px] md:min-h-[36px] md:h-9 px-3.5 rounded-[10px] font-semibold text-foreground bg-card border border-border-strong hover:bg-hover cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Cancel
                 </button>
@@ -427,7 +421,7 @@ export function VerifyPaymentDrawer({
                   type="button"
                   disabled={isVerifying}
                   onClick={() => onReject(rejectionReason.trim() || undefined)}
-                  className="h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] md:min-h-[36px] md:h-9 px-3.5 rounded-[10px] bg-destructive hover:opacity-90 text-white border border-destructive-border font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {isVerifying && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Confirm Reject
@@ -437,14 +431,14 @@ export function VerifyPaymentDrawer({
           )}
         </div>
 
-        {/* 9. Safe-Area-Aware Sticky Action Footer */}
-        <div className="shrink-0 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 flex items-center gap-2.5">
+        {/* 9. Safe-Area-Aware Sticky Tinted Action Footer */}
+        <div className="shrink-0 border-t border-border/80 bg-muted/35 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:py-3 flex items-center gap-2.5">
           {!showRejectInput && (
             <button
               type="button"
               disabled={isVerifying}
               onClick={() => setShowRejectInput(true)}
-              className="flex-1 h-11 rounded-xl border border-rose-500/30 bg-rose-500/8 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+              className="flex-1 h-11 md:h-10 rounded-[10px] border border-destructive-border bg-destructive-bg hover:opacity-90 text-destructive-foreground font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <XCircle className="w-4 h-4 shrink-0" />
               Reject
@@ -454,7 +448,7 @@ export function VerifyPaymentDrawer({
             type="button"
             disabled={isVerifying}
             onClick={onApprove}
-            className="flex-[1.8] h-11 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all disabled:opacity-50 active:scale-[0.98]"
+            className="flex-[1.8] h-11 md:h-10 px-3 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-[var(--shadow-card)] transition-all disabled:opacity-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {isVerifying ? (
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />

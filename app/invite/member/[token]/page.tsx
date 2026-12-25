@@ -1,26 +1,33 @@
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
+import { AuthIconBadge } from "@/components/auth/auth-primitives";
 
 export default async function MemberInvitePage() {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-card text-card-foreground rounded-2xl border border-border p-8 text-center shadow-sm">
-        <div className="p-3 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-2xl w-fit mx-auto mb-4">
-          <AlertTriangle className="w-6 h-6" />
-        </div>
-        <h1 className="text-xl font-bold text-foreground mb-2">
-          Member Portal Invites Unavailable
-        </h1>
-        <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-          Member self-claim links are temporarily unavailable while we complete member portal upgrades. Please contact your gym front desk for assistance.
-        </p>
-        <Link
-          href="/login"
-          className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-primary text-primary-foreground font-medium text-sm hover:opacity-90 transition-opacity"
-        >
-          Go to Login
-        </Link>
-      </div>
-    </div>
+    <AuthSplitLayout
+      imageSrc="/images/auth-gym-interior.jpg"
+      anchorText="Your gym. One connected workspace."
+      anchorSubtext="Member portal upgrades are currently underway."
+      title="Member Portal Invites Unavailable"
+      subtitle="Member self-claim links are temporarily unavailable while we complete member portal upgrades."
+    >
+      <AuthIconBadge tone="warning">
+        <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+      </AuthIconBadge>
+
+      <p className="text-[13px] text-muted-foreground leading-relaxed mb-5">
+        Please contact your gym front desk for assistance with your membership
+        or payment receipts.
+      </p>
+
+      <Link
+        href="/login"
+        className="h-[44px] w-full rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
+        <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span>Go to Login</span>
+      </Link>
+    </AuthSplitLayout>
   );
 }

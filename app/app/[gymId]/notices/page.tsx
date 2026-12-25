@@ -1,8 +1,10 @@
+import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 import { hasCapability } from "@/lib/auth/capabilities";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
+import { NOTICES_ENABLED } from "@/lib/navigation/app-nav";
 import { hasNoticeBranchScope } from "@/lib/validations/notices";
 import {
   NoticesBoardClient,
@@ -18,6 +20,11 @@ export default async function NoticesPage({
   params,
   searchParams,
 }: NoticesPageProps) {
+  const { gymId: requestedGymId } = await params;
+  if (!NOTICES_ENABLED) {
+    redirect(`/app/${requestedGymId}/dashboard`);
+  }
+
   const [{ gymId }, resolvedSearchParams, cookieStore, authContext] =
     await Promise.all([
       params,
