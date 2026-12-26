@@ -331,7 +331,7 @@ function OfferFormBody(props: OfferFormModalProps) {
           : "Modify an existing membership offer."
       }
       icon={<Tag className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[720px]"
+      maxWidthClass="md:max-w-[560px]"
       footer={
         <div className="flex items-center justify-between gap-2.5">
           {mode === "edit" ? (
@@ -436,11 +436,8 @@ function OfferFormBody(props: OfferFormModalProps) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(250px,0.85fr)] gap-5 items-start">
-          {/* Left Column: Offer Configuration Controls */}
-          <div className="space-y-4 min-w-0">
-            {/* Section 1: Offer Information */}
-            <section className="space-y-3.5">
+        {/* Section 1: Offer Information */}
+        <section className="space-y-3.5">
               <div className="border-b border-divider pb-1.5">
                 <h3 className="text-sm font-semibold text-foreground">
                   Offer information
@@ -781,127 +778,10 @@ function OfferFormBody(props: OfferFormModalProps) {
                 </div>
               )}
             </div>
-          </div>
 
-          {/* Right Column: Live Offer Summary & Status Card */}
-          <aside className="space-y-3.5 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
-            <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2.5 text-xs sm:text-sm">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-divider">
-                <span className="text-sm font-semibold text-foreground">
-                  Offer summary
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
-                    isActive
-                      ? "bg-success-bg text-success-foreground border-success-border"
-                      : "bg-muted text-muted-foreground border-border"
-                  }`}
-                >
-                  {isActive ? "Active" : "Inactive"}
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-sm font-bold text-foreground [overflow-wrap:anywhere]">
-                  {title.trim() || "Untitled Offer"}
-                </div>
-                <div className="text-base font-bold text-primary tabular-nums">
-                  {discountValue.trim() && !isNaN(parseFloat(discountValue)) && parseFloat(discountValue) > 0
-                    ? discountType === "percentage"
-                      ? `${parseFloat(discountValue)}% OFF`
-                      : `₹${parseFloat(discountValue).toLocaleString("en-IN")} OFF`
-                    : "No discount set"}
-                </div>
-                {discountType === "percentage" &&
-                  maxDiscountAmount.trim() &&
-                  !isNaN(parseFloat(maxDiscountAmount)) &&
-                  parseFloat(maxDiscountAmount) > 0 && (
-                    <div className="text-xs text-muted-foreground tabular-nums">
-                      Capped at ₹{parseFloat(maxDiscountAmount).toLocaleString("en-IN")}
-                    </div>
-                  )}
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-divider">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Plans</span>
-                  <span className="font-semibold text-foreground text-right">
-                    {applyToAllPlans
-                      ? "All Plans"
-                      : `${selectedPlanIds.length} selected`}
-                  </span>
-                </div>
-                {availableBranches.length > 1 && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Branches</span>
-                    <span className="font-semibold text-foreground text-right">
-                      {applyToAllBranches
-                        ? "All Branches"
-                        : `${selectedBranchIds.length} selected`}
-                    </span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Audience</span>
-                  <span className="font-semibold text-foreground text-right">
-                    {targetAudience === "all"
-                      ? "All Members"
-                      : targetAudience === "new_members"
-                      ? "New Members"
-                      : "Renewals Only"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Validity</span>
-                  <span className="font-semibold text-foreground text-right tabular-nums text-xs">
-                    {validFrom || validUntil
-                      ? `${validFrom || "Any"} – ${validUntil || "Any"}`
-                      : "Open-ended"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Usage Limit</span>
-                  <span className="font-semibold text-foreground text-right tabular-nums">
-                    {usageLimit.trim() ? usageLimit.trim() : "Unlimited"}
-                    {editOffer ? ` (${editOffer.usageCount} used)` : ""}
-                  </span>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-divider text-xs text-muted-foreground leading-relaxed">
-                Promotional reference only — offers do not automatically alter membership fees or payment ledgers.
-              </div>
-            </div>
-
-            {mode === "edit" && (
-              <div className="flex items-center justify-between gap-2.5 p-3 rounded-[11px] bg-card-elevated border border-border">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                      isActive ? "bg-success" : "bg-muted-foreground/40"
-                    }`}
-                  />
-                  <span className="text-xs font-semibold text-foreground truncate">
-                    {isActive ? "Active" : "Inactive"}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleToggleStatus}
-                  className={`min-h-[44px] md:min-h-0 md:h-9 text-xs font-semibold px-3 rounded-[8px] border transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 ${
-                    isActive
-                      ? "border-warning-border text-warning-foreground bg-warning-bg hover:opacity-90"
-                      : "border-success-border text-success-foreground bg-success-bg hover:opacity-90"
-                  }`}
-                >
-                  <Power className="w-3.5 h-3.5" />
-                  <span>{isActive ? "Deactivate" : "Activate"}</span>
-                </button>
-              </div>
-            )}
-          </aside>
-        </div>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Promotional reference only — offers do not automatically alter membership fees or payment ledgers.
+        </p>
       </form>
     </ResponsiveMemberDialog>
   );

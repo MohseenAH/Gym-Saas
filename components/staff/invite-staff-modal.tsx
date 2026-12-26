@@ -10,7 +10,6 @@ import {
   Copy,
   Check,
   Phone,
-  ShieldCheck,
   Loader2,
   Link2,
   Building2,
@@ -226,8 +225,6 @@ function InviteStaffModalInner({
     }
   }
 
-  const selectedRoleOption =
-    ROLE_OPTIONS.find((opt) => opt.value === role) || ROLE_OPTIONS[0];
   const selectedBranchNames = useMemo(
     () =>
       branches
@@ -249,7 +246,7 @@ function InviteStaffModalInner({
           : "Generate an invitation link to add a new staff member."
       }
       icon={<UserPlus className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[780px]"
+      maxWidthClass="md:max-w-[540px]"
       footer={
         generatedLinks ? (
           <div className="flex justify-end">
@@ -304,13 +301,13 @@ function InviteStaffModalInner({
       )}
 
       {!generatedLinks ? (
-        /* Desktop 2-column Invite Staff Form */
+        /* Invite Staff Form */
         <form
           id={formId}
           onSubmit={handleGenerate}
-          className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(260px,0.9fr)] gap-5 items-start"
+          className="space-y-4"
         >
-          {/* Left Column — Contact Details & Role Selection */}
+          {/* Contact Details & Role Selection */}
           <div className="min-w-0 space-y-4">
             {/* Staff sign-in email (Full Width) */}
             <div className="min-w-0 space-y-1.5">
@@ -478,138 +475,69 @@ function InviteStaffModalInner({
             </fieldset>
           </div>
 
-          {/* Right Column — Invite Preview / Access & Branches Card */}
-          <aside className="min-w-0 rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">Invite preview</span>
-              </span>
-              {assignableRoles.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-primary/30 text-[11px] font-semibold shrink-0">
-                  {selectedRoleOption.label}
+          {/* Branch Assignment (Authorized Branches) */}
+          {branches.length > 1 ? (
+            <div className="min-w-0 space-y-2 pt-1 border-t border-divider">
+              <div className="flex items-center justify-between gap-2 pt-2">
+                <span className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
+                  <Building2 className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate">
+                    Branch assignment{" "}
+                    <span className="ml-0.5 text-destructive-foreground">*</span>
+                  </span>
                 </span>
-              )}
-            </div>
-
-            <div className="space-y-2 text-xs sm:text-sm">
-              <div className="min-w-0">
-                <div className="text-xs text-muted-foreground">Email</div>
-                <div
-                  className={`font-semibold truncate ${
-                    email.trim() ? "text-foreground" : "text-muted-foreground"
-                  }`}
-                >
-                  {email.trim() || "Not entered yet"}
-                </div>
+                <span className="text-xs font-medium text-muted-foreground tabular-nums shrink-0">
+                  {selectedBranches.length} selected
+                </span>
               </div>
-              <div className="grid grid-cols-1 gap-1.5">
-                <div className="min-w-0">
-                  <div className="text-xs text-muted-foreground">
-                    Phone{sameAsPhone ? " & WhatsApp" : ""}
-                  </div>
-                  <div
-                    className={`font-medium tabular-nums truncate ${
-                      phone.trim() ? "text-foreground" : "text-muted-foreground"
-                    }`}
-                  >
-                    {phone.trim() || "Not entered yet"}
-                  </div>
-                </div>
-                {!sameAsPhone && (
-                  <div className="min-w-0">
-                    <div className="text-xs text-muted-foreground">
-                      WhatsApp
-                    </div>
-                    <div
-                      className={`font-medium tabular-nums truncate ${
-                        whatsapp.trim()
-                          ? "text-foreground"
-                          : "text-muted-foreground"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:thin] [scrollbar-color:var(--border-strong)_transparent]">
+                {branches.map((b) => {
+                  const checked = selectedBranches.includes(b.id);
+                  return (
+                    <label
+                      key={b.id}
+                      className={`flex items-center gap-2.5 min-h-[44px] md:min-h-[38px] px-2.5 py-1.5 rounded-[10px] border text-xs md:text-sm font-medium cursor-pointer transition-colors ${
+                        checked
+                          ? "bg-accent text-foreground border-primary/40"
+                          : "bg-card border-border text-muted-foreground hover:bg-hover hover:text-foreground"
                       }`}
                     >
-                      {whatsapp.trim() || "Not entered yet"}
-                    </div>
-                  </div>
-                )}
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleBranch(b.id)}
+                        className="h-4 w-4 rounded border-input accent-primary cursor-pointer shrink-0"
+                      />
+                      <span className="truncate">{b.name}</span>
+                    </label>
+                  );
+                })}
               </div>
-              {assignableRoles.length > 0 && (
-                <div className="pt-1 text-xs leading-snug text-muted-foreground">
-                  Access level:{" "}
-                  <span className="font-semibold text-foreground">
-                    {selectedRoleOption.label}
-                  </span>{" "}
-                  — {selectedRoleOption.description}.
-                </div>
+              {fieldErrors.branches && (
+                <p className="text-xs font-medium text-destructive-foreground">
+                  {fieldErrors.branches}
+                </p>
               )}
             </div>
+          ) : branches.length === 1 ? (
+            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-border bg-card-elevated px-3 py-2 text-xs sm:text-sm">
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Assigned branch</span>
+              </span>
+              <span className="font-semibold text-foreground truncate">
+                {selectedBranchNames[0] || branches[0].name}
+              </span>
+            </div>
+          ) : (
+            <div className="text-xs leading-snug text-muted-foreground">
+              No branches configured for this workspace yet.
+            </div>
+          )}
 
-            <hr className="border-divider" />
-
-            {/* Branch Assignment (Authorized Branches) */}
-            {branches.length > 1 ? (
-              <div className="min-w-0 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
-                    <Building2 className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate">
-                      Branch assignment{" "}
-                      <span className="ml-0.5 text-destructive-foreground">*</span>
-                    </span>
-                  </span>
-                  <span className="text-xs font-medium text-muted-foreground tabular-nums shrink-0">
-                    {selectedBranches.length} selected
-                  </span>
-                </div>
-                <div className="space-y-1.5 max-h-44 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:thin] [scrollbar-color:var(--border-strong)_transparent]">
-                  {branches.map((b) => {
-                    const checked = selectedBranches.includes(b.id);
-                    return (
-                      <label
-                        key={b.id}
-                        className={`flex items-center gap-2.5 min-h-[44px] md:min-h-[38px] px-2.5 py-1.5 rounded-[10px] border text-xs md:text-sm font-medium cursor-pointer transition-colors ${
-                          checked
-                            ? "bg-accent text-foreground border-primary/40"
-                            : "bg-card border-border text-muted-foreground hover:bg-hover hover:text-foreground"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => handleToggleBranch(b.id)}
-                          className="h-4 w-4 rounded border-input accent-primary cursor-pointer shrink-0"
-                        />
-                        <span className="truncate">{b.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {fieldErrors.branches && (
-                  <p className="text-xs font-medium text-destructive-foreground">
-                    {fieldErrors.branches}
-                  </p>
-                )}
-              </div>
-            ) : branches.length === 1 ? (
-              <div className="space-y-1">
-                <div className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-                  <span>Assigned branch</span>
-                </div>
-                <div className="rounded-[10px] border border-border bg-card px-2.5 py-2 text-xs sm:text-sm font-semibold text-foreground truncate">
-                  {selectedBranchNames[0] || branches[0].name}
-                </div>
-              </div>
-            ) : (
-              <div className="text-xs leading-snug text-muted-foreground">
-                No branches configured for this workspace yet.
-              </div>
-            )}
-
-            <p className="pt-2 border-t border-divider text-xs leading-snug text-muted-foreground">
-              A secure invitation link will be generated to share with this team member.
-            </p>
-          </aside>
+          <p className="text-xs leading-snug text-muted-foreground">
+            A secure invitation link will be generated to share with this team member.
+          </p>
         </form>
       ) : (
         /* 09-E: Invitation Link Generated Success State */

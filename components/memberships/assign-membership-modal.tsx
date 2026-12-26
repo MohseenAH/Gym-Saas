@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Lock,
-  Receipt,
   Search,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
@@ -247,7 +246,7 @@ export function AssignMembershipModal({
       title="Assign Membership"
       subtitle="Give a membership plan to a member."
       icon={<UserPlus className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[760px]"
+      maxWidthClass="md:max-w-[540px]"
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
@@ -284,11 +283,8 @@ export function AssignMembershipModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start">
-          {/* Left Column: Member, Plan & Payment Controls */}
-          <div className="space-y-4 min-w-0">
-            {/* Section 1: Member */}
-            <section className="space-y-2.5">
+        {/* Section 1: Member */}
+        <section className="space-y-2.5">
               <div className="border-b border-divider pb-1.5">
                 <h3 className="text-sm font-semibold text-foreground">
                   Member
@@ -555,117 +551,37 @@ export function AssignMembershipModal({
                   className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                 />
               </div>
-            </section>
-          </div>
 
-          {/* Right Column: Sticky Validity & Payment Reconciliation Card */}
-          <aside className="space-y-3.5 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
-            {selectedMember && (
-              <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2.5">
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center text-xs font-bold shrink-0">
-                      {getInitials(selectedMember.fullName)}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-foreground truncate">
-                        {selectedMember.fullName}
-                      </div>
-                      <div className="text-xs text-muted-foreground truncate">
-                        {selectedMember.phone}
-                        {selectedMember.branchName ? ` · ${selectedMember.branchName}` : ""}
-                      </div>
-                    </div>
+              {/* Compact Inline Payment Summary */}
+              {currentPlan && (
+                <div className="rounded-[10px] border border-border bg-card-elevated px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs">
+                  <div className="flex items-center gap-3 flex-wrap tabular-nums">
+                    <span className="text-muted-foreground">
+                      Price:{" "}
+                      <strong className="text-foreground font-semibold">
+                        ₹{planPrice.toLocaleString("en-IN")}
+                      </strong>
+                    </span>
+                    <span className="text-muted-foreground">
+                      Paid:{" "}
+                      <strong className="text-success-foreground font-semibold">
+                        ₹{numPaid.toLocaleString("en-IN")}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="tabular-nums flex items-center gap-1.5">
+                    <span className="text-muted-foreground">Balance due:</span>
+                    <span
+                      className={`text-sm font-bold ${
+                        balanceDue === 0 ? "text-success-foreground" : "text-warning-foreground"
+                      }`}
+                    >
+                      ₹{balanceDue.toLocaleString("en-IN")}
+                    </span>
                   </div>
                 </div>
-                <div className="pt-2 border-t border-divider flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Status
-                  </span>
-                  <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-success-bg text-success-foreground border border-success-border">
-                    Ready to Assign
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Validity & Plan Preview Card */}
-            {currentPlan && (
-              <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
-                <div className="flex items-center gap-2 pb-1.5 border-b border-divider text-sm font-semibold text-foreground">
-                  <Calendar className="w-3.5 h-3.5 text-primary" />
-                  <span>Validity preview</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Plan</span>
-                  <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
-                    {currentPlan.name}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Duration</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {currentPlan.durationDays} days
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Period</span>
-                  <span className="font-semibold text-foreground text-right tabular-nums text-xs">
-                    {startDate ? formatDate(startDate) : "—"} –{" "}
-                    {calculatedEndDate ? formatDate(calculatedEndDate) : "—"}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Payment Summary Callout Card */}
-            <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-divider">
-                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Receipt className="w-3.5 h-3.5 text-primary" />
-                  <span>Payment summary</span>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
-                    derivedPaymentMode === "full"
-                      ? "bg-success-bg text-success-foreground border-success-border"
-                      : derivedPaymentMode === "partial"
-                      ? "bg-warning-bg text-warning-foreground border-warning-border"
-                      : "bg-accent text-accent-foreground border-primary/25"
-                  }`}
-                >
-                  {derivedPaymentMode === "full"
-                    ? "Full"
-                    : derivedPaymentMode === "partial"
-                    ? "Partial"
-                    : "Pay Later"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Plan Price</span>
-                <span className="font-semibold text-foreground tabular-nums">
-                  ₹{planPrice.toLocaleString("en-IN")}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Amount Paid</span>
-                <span className="font-bold text-success-foreground tabular-nums">
-                  ₹{numPaid.toLocaleString("en-IN")}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                <span className="font-semibold text-foreground">Balance Due</span>
-                <span
-                  className={`text-base font-bold tabular-nums ${
-                    balanceDue === 0 ? "text-success-foreground" : "text-warning-foreground"
-                  }`}
-                >
-                  ₹{balanceDue.toLocaleString("en-IN")}
-                </span>
-              </div>
-            </div>
-          </aside>
-        </div>
+              )}
+            </section>
       </form>
     </ResponsiveMemberDialog>
   );

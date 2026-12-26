@@ -1312,42 +1312,6 @@ export async function bulkImportMembersAction(
 
     const supabase = await createClient();
 
-    // Ensure destination branch has an active plan before RPC call
-    const { data: branchPlans, error: planErr } = await supabase
-      .from("membership_plans")
-      .select("id")
-      .eq("branch_id", branchId)
-      .eq("is_active", true)
-      .limit(1);
-
-    if (planErr) {
-      return {
-        success: false,
-        importedCount: 0,
-        alreadyImportedCount: 0,
-        skippedCount: 0,
-        failedCount: rowsToImport.length,
-        durationMs: Date.now() - startedAt,
-        rowResults: [],
-        failedRows: [],
-        error: `Could not verify destination branch plans: ${planErr.message}`,
-      };
-    }
-
-    if (!branchPlans || branchPlans.length === 0) {
-      return {
-        success: false,
-        importedCount: 0,
-        alreadyImportedCount: 0,
-        skippedCount: 0,
-        failedCount: rowsToImport.length,
-        durationMs: Date.now() - startedAt,
-        rowResults: [],
-        failedRows: [],
-        error: "Create an active membership plan for this branch first.",
-      };
-    }
-
     const uuidRegex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -1413,6 +1377,7 @@ export async function bulkImportMembersAction(
     );
 
     if (rpcError) {
+      const rpcMessage = rpcError.message || "Quick migration database RPC failed.";
       return {
         success: false,
         importedCount: 0,
@@ -1423,7 +1388,10 @@ export async function bulkImportMembersAction(
         payloadBytes,
         rowResults: [],
         failedRows: [],
-        error: rpcError.message || "Quick migration database RPC failed.",
+        error:
+          rpcMessage === "Create an active membership plan for this branch first"
+            ? "Create an active membership plan for this branch first."
+            : rpcMessage,
       };
     }
 

@@ -90,11 +90,30 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     paymentsQuery = paymentsQuery.in("branch_id", branchContext.effectiveBranchIds);
   }
 
+  let membershipsQuery = supabase
+    .from("memberships")
+    .select(
+      "id, member_id, branch_id, start_date, end_date, status, is_imported, agreed_fee, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price)",
+      { count: "exact" }
+    )
+    .eq("gym_id", gymId)
+    .neq("status", "cancelled")
+    .order("start_date", { ascending: true });
+
+  if (branchContext.selectedBranchId) {
+    membershipsQuery = membershipsQuery.eq("branch_id", branchContext.selectedBranchId);
+  } else if (branchContext.effectiveBranchIds.length > 0) {
+    membershipsQuery = membershipsQuery.in("branch_id", branchContext.effectiveBranchIds);
+  }
+
   // Execute all payments queries concurrently in parallel (skip full payments ledger for restricted staff)
-  const [membersRes, paymentsRes, gymDetailsRes, staffUsersRes] = await Promise.all([
+  const [membersRes, paymentsRes, membershipsRes, gymDetailsRes, staffUsersRes] = await Promise.all([
     membersQuery,
     canViewLedger
       ? paymentsQuery
+      : Promise.resolve({ data: [], error: null }),
+    canViewLedger
+      ? membershipsQuery
       : Promise.resolve({ data: [], error: null }),
     supabase
       .from("gyms")
@@ -107,7 +126,11 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       .eq("gym_id", gymId),
   ]);
 
-  const hasLedgerError = Boolean(membersRes.error || !isCompleteRead(paymentsRes));
+  const hasLedgerError = Boolean(
+    membersRes.error ||
+      !isCompleteRead(paymentsRes) ||
+      (canViewLedger && !isCompleteRead(membershipsRes))
+  );
 
   const gym = authContext.gym;
   const gymDetails = gymDetailsRes.data;
@@ -131,25 +154,6 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     is_transferred: boolean;
   }
 
-  const historicalMemberRefMap = new Map<string, HistoricalMemberRef>();
-  if (
-    canViewLedger &&
-    !hasLedgerError &&
-    missingHistoricalMemberIds.length > 0 &&
-    typeof supabase.rpc === "function"
-  ) {
-    const { data: refsData } = await supabase.rpc(
-      "get_historical_financial_member_refs_v1",
-      {
-        p_gym_id: gymId,
-        p_member_ids: missingHistoricalMemberIds,
-      }
-    );
-    for (const ref of (refsData || []) as HistoricalMemberRef[]) {
-      historicalMemberRefMap.set(ref.member_id, ref);
-    }
-  }
-
   const rawAvatarPaths = [
     ...members.map((m) => m.avatar_url),
     ...allPayments.map((p) => {
@@ -158,13 +162,30 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     }),
   ];
 
-  const [gymLogoUrl, avatarSignedMap] = await Promise.all([
+  const shouldFetchHistoricalRefs =
+    canViewLedger &&
+    !hasLedgerError &&
+    missingHistoricalMemberIds.length > 0 &&
+    typeof supabase.rpc === "function";
+
+  const [historicalRefsRes, gymLogoUrl, avatarSignedMap] = await Promise.all([
+    shouldFetchHistoricalRefs
+      ? supabase.rpc("get_historical_financial_member_refs_v1", {
+          p_gym_id: gymId,
+          p_member_ids: missingHistoricalMemberIds,
+        })
+      : Promise.resolve({ data: [] as HistoricalMemberRef[] }),
     resolveSinglePrivateStorageUrl(
       "gym-assets",
       (gymDetails as { logo_url?: string | null } | null)?.logo_url
     ),
     resolvePrivateStorageUrls("member-avatars", rawAvatarPaths),
   ]);
+
+  const historicalMemberRefMap = new Map<string, HistoricalMemberRef>();
+  for (const ref of (historicalRefsRes.data || []) as HistoricalMemberRef[]) {
+    historicalMemberRefMap.set(ref.member_id, ref);
+  }
 
   const verifiedPaidByMembership = new Map<string, number>();
   for (const p of allPayments) {
@@ -189,13 +210,18 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   }
   const ownerId = gym?.accounts?.owner_id;
   if (ownerId && !staffMap.has(ownerId)) {
-    const { data: ownerProf } = await supabase
-      .from("profiles")
-      .select("id, full_name")
-      .eq("id", ownerId)
-      .maybeSingle();
-    if (ownerProf?.full_name) {
-      staffMap.set(ownerId, { name: ownerProf.full_name, role: "owner" });
+    const callerFullName = authContext.profile?.full_name;
+    if (ownerId === authContext.userId && callerFullName) {
+      staffMap.set(ownerId, { name: callerFullName, role: "owner" });
+    } else {
+      const { data: ownerProf } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("id", ownerId)
+        .maybeSingle();
+      if (ownerProf?.full_name) {
+        staffMap.set(ownerId, { name: ownerProf.full_name, role: "owner" });
+      }
     }
   }
 
@@ -286,12 +312,70 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     };
   });
 
+  const memberImportedAtMap = new Map<string, string | null>();
+  for (const p of allPayments) {
+    const pm = p.members as unknown as { id?: string; imported_at?: string | null } | null;
+    if (pm?.id && !memberImportedAtMap.has(pm.id)) {
+      memberImportedAtMap.set(pm.id, pm.imported_at ?? null);
+    }
+  }
+
+  const contractsByMemberId = new Map<
+    string,
+    Array<{
+      id: string;
+      planName: string;
+      startDate?: string | null;
+      endDate?: string | null;
+      status?: string | null;
+      isImported?: boolean;
+      currentDue: number | null;
+      isBalanceKnown: boolean;
+    }>
+  >();
+
+  if (canViewLedger && !hasLedgerError) {
+    for (const ms of membershipsRes.data || []) {
+      const plan = ms.membership_plans as unknown as {
+        name?: string;
+        price?: number | string | null;
+      } | null;
+      const financials = computeMembershipFinancials({
+        isMigrated: ms.is_imported,
+        agreedFee: ms.agreed_fee,
+        openingPaidAmount: ms.opening_paid_amount,
+        openingDueAmount: ms.opening_due_amount,
+        planPrice: plan?.price ?? null,
+        verifiedPaymentsTotal: verifiedPaidByMembership.get(ms.id) || 0,
+        memberImportedAt: memberImportedAtMap.get(ms.member_id) ?? null,
+        membershipCreatedAt: ms.created_at,
+        membershipNotes: ms.notes,
+      });
+      const existing = contractsByMemberId.get(ms.member_id) || [];
+      existing.push({
+        id: ms.id,
+        planName: plan?.name || "Membership",
+        startDate: ms.start_date,
+        endDate: ms.end_date,
+        status: ms.status,
+        isImported: Boolean(ms.is_imported),
+        currentDue: financials.currentDue,
+        isBalanceKnown: financials.isBalanceKnown,
+      });
+      contractsByMemberId.set(ms.member_id, existing);
+    }
+  }
+
   const modalMembers = members.map((m) => ({
     id: m.id,
     fullName: m.full_name,
     phone: m.phone,
     branchId: m.branch_id,
     avatarUrl: (m.avatar_url ? avatarSignedMap.get(m.avatar_url) : undefined) || null,
+    contracts:
+      canViewLedger && !hasLedgerError
+        ? contractsByMemberId.get(m.id) || []
+        : undefined,
   }));
 
   const modalBranches = (branches || []).map((b) => ({

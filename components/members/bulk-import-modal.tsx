@@ -23,6 +23,8 @@ import {
   FileX2,
   RefreshCw,
   Tag,
+  Info,
+  X,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import {
@@ -384,7 +386,7 @@ export function BulkImportModal({
   branchId: initialBranchId,
   branches = [],
   plans,
-  triggerLabel = "Bulk import",
+  triggerLabel = "Quick Migration",
   triggerAriaLabel,
   triggerClassName,
   compactIconOnMobile = false,
@@ -425,6 +427,7 @@ export function BulkImportModal({
 
   const [promptCopied, setPromptCopied] = useState(false);
   const [showPromptBox, setShowPromptBox] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<"all" | ImportValidationCategoryId>("all");
 
   const effectiveBranchId = useMemo(() => {
     if (!isMultiBranch) {
@@ -492,6 +495,7 @@ export function BulkImportModal({
     setIsPreviewing(false);
     setIsImporting(false);
     setPromptCopied(false);
+    setReviewFilter("all");
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -656,7 +660,7 @@ export function BulkImportModal({
       );
 
       if (!res.success && res.importedCount === 0 && res.alreadyImportedCount === 0) {
-        setError(res.error || "Bulk import could not complete.");
+        setError(res.error || "Quick Migration could not complete.");
         return;
       }
 
@@ -850,91 +854,133 @@ export function BulkImportModal({
   const stepLabels: Array<{ num: WizardStage; label: string }> = [
     { num: 1, label: "Upload" },
     { num: 2, label: "Review" },
-    { num: 3, label: "Results" },
+    { num: 3, label: "Complete" },
   ];
+
+  const allCategorizedRows = useMemo(
+    () => [
+      ...categorized.ready,
+      ...categorized.existing,
+      ...categorized.unmatched_plan,
+      ...categorized.duplicate,
+      ...categorized.missing,
+      ...categorized.invalid,
+    ].sort(
+      (a, b) =>
+        (a.row.sourceRowNumber || a.row.rowIndex) -
+        (b.row.sourceRowNumber || b.row.rowIndex)
+    ),
+    [categorized]
+  );
+
+  const filteredPreviewRows = useMemo(
+    () =>
+      reviewFilter === "all"
+        ? allCategorizedRows
+        : categorized[reviewFilter],
+    [reviewFilter, allCategorizedRows, categorized]
+  );
+
+  const duplicateAndExistingCount =
+    categorized.existing.length + categorized.duplicate.length;
+  const needsAttentionCount =
+    categorized.unmatched_plan.length +
+    categorized.missing.length +
+    categorized.invalid.length;
 
   const dialogSubtitle =
     stage === 1
-      ? "Quick member migration · Step 1 of 3"
+      ? "Bring your existing members into GymApra."
       : stage === 2
-        ? "Review records · Step 2 of 3"
-        : "Import summary · Step 3 of 3";
+        ? "Review records before importing."
+        : "Migration summary and next steps.";
 
   const footer =
     stage === 1 ? (
-      <div className="flex items-center justify-between gap-2 w-full">
-        <button
-          type="button"
-          onClick={handleClose}
-          disabled={isPreviewing}
-          className="min-h-[44px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={handleReviewRecords}
-          disabled={
-            isBlockedByMissingPlans ||
-            parsedRows.length === 0 ||
-            !effectiveBranchId ||
-            isPreviewing
-          }
-          className="min-h-[44px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isPreviewing ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              <span>Validating…</span>
-            </>
-          ) : (
-            <>
-              <span>Review records</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </>
-          )}
-        </button>
+      <div className="flex items-center justify-between gap-3 w-full">
+        <span className="hidden md:inline text-xs text-muted-foreground">
+          Your existing data stays intact.
+        </span>
+        <div className="flex items-center gap-2 w-full md:w-auto md:ml-auto">
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={isPreviewing}
+            className="flex-1 md:flex-none min-h-[44px] md:min-h-[40px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleReviewRecords}
+            disabled={
+              isBlockedByMissingPlans ||
+              parsedRows.length === 0 ||
+              !effectiveBranchId ||
+              isPreviewing
+            }
+            className="flex-1 md:flex-none min-h-[44px] md:min-h-[40px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isPreviewing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Validating…</span>
+              </>
+            ) : (
+              <>
+                <span>Review records</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </>
+            )}
+          </button>
+        </div>
       </div>
     ) : stage === 2 ? (
-      <div className="flex items-center justify-between gap-2 w-full">
-        <button
-          type="button"
-          onClick={() => {
-            setError(null);
-            setStage(1);
-          }}
-          disabled={isImporting}
-          className="min-h-[44px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          <span>Back</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleExecuteImport}
-          disabled={
-            isBlockedByMissingPlans ||
-            !previewResult ||
-            previewResult.summary.validCount === 0 ||
-            isImporting
-          }
-          className="min-h-[44px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isImporting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              <span>Importing…</span>
-            </>
-          ) : (
-            <span>
-              Import {previewResult?.summary.validCount ?? 0}{" "}
-              {previewResult?.summary.validCount === 1 ? "member" : "members"}
-            </span>
-          )}
-        </button>
+      <div className="flex items-center justify-between gap-3 w-full">
+        <span className="hidden md:inline text-xs text-muted-foreground tabular-nums">
+          {previewResult?.summary.validCount ?? 0}{" "}
+          {previewResult?.summary.validCount === 1 ? "row" : "rows"} ready to import.
+        </span>
+        <div className="flex items-center gap-2 w-full md:w-auto md:ml-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setStage(1);
+            }}
+            disabled={isImporting}
+            className="flex-1 md:flex-none min-h-[44px] md:min-h-[40px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Back</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExecuteImport}
+            disabled={
+              isBlockedByMissingPlans ||
+              !previewResult ||
+              previewResult.summary.validCount === 0 ||
+              isImporting
+            }
+            className="flex-1 md:flex-none min-h-[44px] md:min-h-[40px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isImporting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Importing…</span>
+              </>
+            ) : (
+              <span>
+                Import {previewResult?.summary.validCount ?? 0}{" "}
+                {previewResult?.summary.validCount === 1 ? "member" : "members"}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
     ) : (
-      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 w-full">
         <button
           type="button"
           onClick={() => {
@@ -945,17 +991,17 @@ export function BulkImportModal({
               router.refresh();
             });
           }}
-          className="min-h-[44px] px-3.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+          className="w-full sm:w-auto min-h-[44px] md:min-h-[40px] px-3.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer"
         >
-          Return to Dashboard
+          Dashboard
         </button>
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto">
           <button
             type="button"
             onClick={resetWizardState}
-            className="min-h-[44px] px-3.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[44px] md:min-h-[40px] px-3.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer"
           >
-            Import another file
+            Import another
           </button>
           <button
             type="button"
@@ -967,10 +1013,10 @@ export function BulkImportModal({
                 router.refresh();
               });
             }}
-            className="min-h-[44px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[44px] md:min-h-[40px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <span>View members</span>
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            <Check className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -1005,46 +1051,61 @@ export function BulkImportModal({
         isOpen={isOpen}
         onRequestClose={handleClose}
         preventClose={isPreviewing || isImporting}
-        title="Quick member migration"
+        title="Quick Migration"
         subtitle={dialogSubtitle}
         icon={<FileSpreadsheet className="w-4 h-4" aria-hidden="true" />}
-        maxWidthClass="md:max-w-[780px]"
+        maxWidthClass="md:max-w-[840px]"
         footer={footer}
       >
         <div className="space-y-4">
-          {/* Compact 3-stage step indicator */}
-          <ol aria-label="Import steps" className="grid grid-cols-3 gap-2 text-xs">
-            {stepLabels.map((item) => {
+          {/* Connected 3-stage progress stepper */}
+          <ol
+            aria-label="Migration progress"
+            className="flex items-center gap-2 sm:gap-3 pb-3 border-b border-border/70"
+          >
+            {stepLabels.map((item, idx) => {
               const isCurrent = stage === item.num;
               const isDone = stage > item.num;
               return (
                 <li
                   key={item.num}
                   aria-current={isCurrent ? "step" : undefined}
-                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 font-semibold ${
-                    isCurrent
-                      ? "bg-card-elevated border-primary text-foreground"
-                      : isDone
-                        ? "bg-success-bg border-success-border text-success-foreground"
-                        : "bg-surface-inset border-border text-muted-foreground"
-                  }`}
+                  className={`flex items-center gap-2 sm:gap-3 ${idx < stepLabels.length - 1 ? "flex-1 min-w-0" : "shrink-0"}`}
                 >
-                  <span
-                    className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                  <div
+                    className={`flex items-center gap-1.5 sm:gap-2 text-xs sm:text-[13px] font-medium whitespace-nowrap ${
                       isCurrent
-                        ? "bg-primary text-primary-foreground"
+                        ? "text-foreground font-semibold"
                         : isDone
-                          ? "bg-success text-primary-foreground"
-                          : "bg-muted text-muted-foreground"
+                          ? "text-muted-foreground"
+                          : "text-muted-foreground/80"
                     }`}
                   >
-                    {isDone ? (
-                      <Check className="w-3 h-3" aria-hidden="true" />
-                    ) : (
-                      item.num
-                    )}
-                  </span>
-                  <span className="truncate">{item.label}</span>
+                    <span
+                      className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full border inline-flex items-center justify-center text-[11px] sm:text-xs font-semibold shrink-0 transition-colors ${
+                        isCurrent
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : isDone
+                            ? "bg-success-bg text-success-foreground border-success-border"
+                            : "bg-card-elevated text-muted-foreground border-border"
+                      }`}
+                    >
+                      {isDone ? (
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        item.num
+                      )}
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
+                  {idx < stepLabels.length - 1 && (
+                    <span
+                      aria-hidden="true"
+                      className={`h-px flex-1 min-w-[8px] transition-colors ${
+                        stage > item.num ? "bg-success-border" : "bg-border"
+                      }`}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -1084,20 +1145,30 @@ export function BulkImportModal({
           {/* ================= STAGE 1: UPLOAD ================= */}
           {!isImporting && stage === 1 && (
             <div className="space-y-3.5">
-              {/* A. Multi-branch explicit target selection */}
-              {isMultiBranch && (
-                <div className="rounded-lg border border-border bg-card-elevated p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Building2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+              {/* Section topline */}
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[15px] sm:text-base font-semibold tracking-tight text-foreground">
+                  Upload member data
+                </h3>
+                <span className="text-xs text-muted-foreground whitespace-nowrap">
+                  Step 1 of 3
+                </span>
+              </div>
+
+              {/* A. Destination branch row (selector when multi-branch, compact badge when single-branch) */}
+              {isMultiBranch ? (
+                <div className="rounded-xl border border-border bg-card-elevated px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Building2 className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
                     <div className="min-w-0">
                       <label
                         htmlFor="bulk-import-branch"
-                        className="text-sm font-medium text-foreground block"
+                        className="text-[11px] text-muted-foreground block"
                       >
                         Destination branch<span className="ml-0.5 text-destructive-foreground">*</span>
                       </label>
-                      <p className="text-xs text-muted-foreground">
-                        Explicitly select one authorized branch for this batch.
+                      <p className="text-xs font-medium text-foreground">
+                        Select one authorized branch for this import.
                       </p>
                     </div>
                   </div>
@@ -1112,7 +1183,7 @@ export function BulkImportModal({
                       setError(null);
                     }}
                     disabled={isPreviewing}
-                    className="rounded-lg border border-border-strong bg-input-bg px-3 py-2 text-base md:text-sm font-normal text-foreground min-h-[40px] sm:min-w-[200px]"
+                    className="rounded-lg border border-border-strong bg-input-bg px-3 py-2 text-base md:text-sm font-normal text-foreground min-h-[40px] sm:min-w-[210px]"
                   >
                     <option value="">Select destination branch…</option>
                     {branches.map((b) => (
@@ -1121,6 +1192,21 @@ export function BulkImportModal({
                       </option>
                     ))}
                   </select>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-border bg-card-elevated px-3.5 py-2.5 flex items-center gap-2.5">
+                  <Building2 className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] text-muted-foreground leading-tight">
+                      Destination branch
+                    </p>
+                    <p className="text-sm font-semibold text-foreground truncate">
+                      {selectedBranchName}
+                    </p>
+                  </div>
+                  <span className="text-xs text-muted-foreground shrink-0">
+                    Current branch
+                  </span>
                 </div>
               )}
 
@@ -1136,9 +1222,9 @@ export function BulkImportModal({
                       aria-hidden="true"
                     />
                     <div className="space-y-1 min-w-0">
-                      <h3 className="text-sm font-semibold text-warning-foreground">
+                      <h4 className="text-sm font-semibold text-warning-foreground">
                         Create a membership plan first
-                      </h3>
+                      </h4>
                       <p className="text-xs text-warning-foreground/90 leading-relaxed">
                         {hasZeroPlansAnywhere
                           ? "Active membership plans must exist in GymApra before running Quick Migration so imported member plans match your catalog and lifecycle rules apply cleanly."
@@ -1157,62 +1243,7 @@ export function BulkImportModal({
                 </div>
               )}
 
-              {/* B. Download GymApra CSV & XLSX templates */}
-              <div className="rounded-lg border border-border bg-card-elevated p-3.5 space-y-2.5">
-                <div className="flex items-start gap-2.5">
-                  <FileSpreadsheet
-                    className="w-4 h-4 text-success-foreground shrink-0 mt-0.5"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      Download GymApra migration templates
-                    </h3>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Supports CSV (.csv) and Excel (.xlsx) up to {MAX_IMPORT_ROWS} rows. Columns:{" "}
-                      <span className="font-medium text-foreground">
-                        Full Name, Phone, Email, Joining Date, Membership Plan, Start Date, Expiry Date, Amount to Pay, Previously Paid, Pending Dues, Notes
-                      </span>. Leave unknown money amounts blank—never put 0 when unknown.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadTemplate("xlsx", false)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Blank Excel (.xlsx)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadTemplate("csv", false)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Blank CSV (.csv)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadTemplate("xlsx", true)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Example Excel (.xlsx)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadTemplate("csv", true)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Example CSV (.csv)</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* C. File Upload Dropzone */}
+              {/* B. Drag & Drop Upload Zone */}
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -1226,12 +1257,12 @@ export function BulkImportModal({
                     handleSelectFile(e.dataTransfer.files[0]);
                   }
                 }}
-                className={`rounded-xl border-2 border-dashed p-5 sm:p-6 text-center transition-colors flex flex-col items-center justify-center gap-2.5 ${
+                className={`rounded-xl border-[1.5px] border-dashed min-h-[176px] px-4 py-6 text-center transition-colors flex flex-col items-center justify-center gap-2 ${
                   isBlockedByMissingPlans
-                    ? "border-border bg-surface-inset opacity-60"
+                    ? "border-border bg-muted/50 opacity-60"
                     : isDragging
-                      ? "border-primary bg-accent-subtle"
-                      : "border-border-strong bg-card-elevated"
+                      ? "border-primary bg-primary/10"
+                      : "border-border-strong bg-canvas"
                 }`}
               >
                 <input
@@ -1247,435 +1278,565 @@ export function BulkImportModal({
                   }}
                   className="hidden"
                 />
-                <span className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border inline-flex items-center justify-center">
+                <span className="w-11 h-11 rounded-xl bg-card-elevated text-muted-foreground border border-border inline-flex items-center justify-center">
                   <Upload className="w-5 h-5" aria-hidden="true" />
                 </span>
-                <div className="space-y-0.5">
-                  <p className="text-sm font-semibold text-foreground">
-                    Upload member CSV or Excel file
+                <div className="space-y-0.5 pt-0.5">
+                  <p className="text-[15px] font-semibold text-foreground">
+                    Drag and drop your spreadsheet
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    Drag and drop a .csv or .xlsx file · Max {MAX_IMPORT_ROWS} rows · 2 MB limit
+                  <p className="text-xs sm:text-[13px] text-muted-foreground">
+                    CSV or Excel (.xlsx) · {MAX_IMPORT_ROWS} rows max · 2 MB
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1.5">
                   <button
                     type="button"
                     disabled={isBlockedByMissingPlans}
                     onClick={() => fileInputRef.current?.click()}
-                    className="min-h-[40px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="min-h-[40px] px-4 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{file ? "Replace file" : "Choose CSV / Excel file"}</span>
+                    <FileSpreadsheet className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    <span>{file ? "Replace file" : "Choose file"}</span>
                   </button>
-                  {file && (
-                    <button
-                      type="button"
-                      onClick={handleClearFile}
-                      className="min-h-[40px] px-3 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  )}
                 </div>
+              </div>
 
-                {file && (
-                  <div className="text-xs pt-1 max-w-full">
-                    <p className="font-semibold text-foreground break-all">
+              {/* Selected file card (matches reference green confirmation card) */}
+              {file && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-3 ${
+                    parsedRows.length > 0
+                      ? "bg-success-bg border-success-border"
+                      : "bg-destructive-bg border-destructive-border"
+                  }`}
+                >
+                  <span
+                    className={`w-9 h-9 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                      parsedRows.length > 0
+                        ? "bg-success-bg text-success-foreground border border-success-border"
+                        : "bg-destructive-bg text-destructive-foreground border border-destructive-border"
+                    }`}
+                  >
+                    <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-foreground break-all leading-snug">
                       {file.name}
                     </p>
-                    {parsedRows.length > 0 && (
-                      <p className="text-success-foreground font-medium tabular-nums">
-                        {parsedRows.length} member{" "}
-                        {parsedRows.length === 1 ? "record" : "records"} parsed
-                        {detectedFileType ? ` (${detectedFileType.toUpperCase()})` : ""}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* D. External AI Conversion Assistance */}
-              <div className="rounded-lg border border-border bg-card-elevated p-3.5 space-y-2.5">
-                <div className="flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      Preparing records from paper registers or another format?
-                    </h3>
-                    <p className="text-xs text-muted-foreground">
-                      Use the GymApra template with help from our team or an authorized spreadsheet conversion prompt. Always review dates, active plan names, and blank balances before importing.
+                    <p
+                      className={`text-xs tabular-nums ${
+                        parsedRows.length > 0
+                          ? "text-success-foreground"
+                          : "text-destructive-foreground"
+                      }`}
+                    >
+                      {parsedRows.length > 0
+                        ? `${parsedRows.length} member ${
+                            parsedRows.length === 1 ? "record" : "records"
+                          } ready for review${
+                            detectedFileType ? ` · ${detectedFileType.toUpperCase()}` : ""
+                          }`
+                        : "File could not be parsed — review error above"}
                     </p>
                   </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleCopyAiPrompt}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    onClick={handleClearFile}
+                    aria-label="Remove file"
+                    className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-hover transition-colors cursor-pointer shrink-0"
                   >
-                    {promptCopied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-success-foreground" aria-hidden="true" />
-                        <span>Prompt copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Copy AI conversion prompt</span>
-                      </>
-                    )}
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {/* C. Compact Template Card */}
+              <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+                  <span className="w-9 h-9 rounded-lg bg-card-elevated border border-border text-muted-foreground inline-flex items-center justify-center shrink-0">
+                    <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-sm font-semibold text-foreground leading-snug">
+                      Migration template
+                    </h4>
+                    <p className="text-xs text-muted-foreground">
+                      Use the supported 11-column format. Leave unknown amounts blank.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadTemplate("xlsx", false)}
+                      className="flex-1 sm:flex-none min-h-[36px] px-3 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>XLSX</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadTemplate("csv", false)}
+                      className="flex-1 sm:flex-none min-h-[36px] px-3 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>CSV</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 border-t border-border/60 text-xs text-muted-foreground">
+                  <span>Need sample rows?</span>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadTemplate("xlsx", true)}
+                    className="font-medium text-foreground hover:text-primary underline underline-offset-2 cursor-pointer"
+                  >
+                    Example Excel (.xlsx)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowPromptBox((prev) => !prev)}
-                    className="text-xs font-semibold text-accent hover:underline cursor-pointer"
+                    onClick={() => handleDownloadTemplate("csv", true)}
+                    className="font-medium text-foreground hover:text-primary underline underline-offset-2 cursor-pointer"
                   >
-                    {showPromptBox ? "Hide prompt" : "View prompt"}
+                    Example CSV (.csv)
                   </button>
                 </div>
-
-                {showPromptBox && (
-                  <textarea
-                    readOnly
-                    aria-label="AI conversion prompt"
-                    rows={7}
-                    value={AI_CONVERSION_PROMPT}
-                    className="w-full rounded-lg border border-border-strong bg-input-bg p-2.5 text-base md:text-sm font-normal text-foreground leading-relaxed"
-                  />
-                )}
-
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Data handling notice: GymApra never sends member data to third-party AI tools automatically. Mask sensitive fields if converting offline and verify every row in Step 2 before saving.
-                </p>
               </div>
 
-              {/* E. GymApra Assisted Onboarding Support */}
-              <div className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Let us help you migrate
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Share your existing Excel sheet or register photos securely via WhatsApp—our team can help prepare your GymApra migration file cleanly.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <a
-                    href={COMPANY_CONTACT.callUrl}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-foreground border border-border-strong hover:bg-hover transition-colors"
-                  >
-                    <PhoneCall className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Call {COMPANY_CONTACT.phone}</span>
-                  </a>
-                  <a
-                    href={COMPANY_CONTACT.whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-success-bg text-success-foreground border border-success-border hover:opacity-90 transition-opacity"
-                  >
-                    <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>WhatsApp</span>
-                  </a>
-                </div>
+              {/* D. Prerequisite Info Notice */}
+              <div className="rounded-lg border border-border bg-card-elevated px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-muted-foreground">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" aria-hidden="true" />
+                <span>
+                  An active membership plan is required in the destination branch. Members can be imported without assigning a plan.
+                </span>
               </div>
+
+              {/* E. Collapsible Prep & Assisted Migration Help */}
+              <details className="rounded-xl border border-border bg-card overflow-hidden">
+                <summary className="flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-foreground cursor-pointer hover:bg-hover select-none list-none">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Sparkles className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                    <span className="truncate">Need help converting registers or spreadsheets?</span>
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                </summary>
+                <div className="border-t border-border/70 p-3.5 space-y-3 bg-card-elevated/40">
+                  <div className="space-y-2">
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Copy our conversion prompt for authorized offline formatting, or share your existing sheet/register photos with GymApra support. GymApra never sends member data to third-party AI tools automatically.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyAiPrompt}
+                        className="min-h-[36px] px-3 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        {promptCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-success-foreground" aria-hidden="true" />
+                            <span>Prompt copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Copy AI prompt</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowPromptBox((prev) => !prev)}
+                        className="text-xs font-semibold text-foreground hover:text-primary underline underline-offset-2 cursor-pointer"
+                      >
+                        {showPromptBox ? "Hide prompt" : "View prompt"}
+                      </button>
+                      <a
+                        href={COMPANY_CONTACT.callUrl}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold bg-card text-foreground border border-border-strong hover:bg-hover transition-colors sm:ml-auto"
+                      >
+                        <PhoneCall className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Call {COMPANY_CONTACT.phone}</span>
+                      </a>
+                      <a
+                        href={COMPANY_CONTACT.whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold bg-success-bg text-success-foreground border border-success-border hover:opacity-90 transition-opacity"
+                      >
+                        <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>WhatsApp</span>
+                      </a>
+                    </div>
+                  </div>
+                  {showPromptBox && (
+                    <textarea
+                      readOnly
+                      aria-label="AI conversion prompt"
+                      rows={6}
+                      value={AI_CONVERSION_PROMPT}
+                      className="w-full rounded-lg border border-border-strong bg-input-bg p-2.5 text-base md:text-xs font-normal text-foreground leading-relaxed"
+                    />
+                  )}
+                </div>
+              </details>
             </div>
           )}
 
           {/* ================= STAGE 2: REVIEW RECORDS ================= */}
           {!isImporting && stage === 2 && previewResult && (
             <div className="space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Section topline */}
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-foreground truncate">
-                    {file?.name || "Uploaded spreadsheet"}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Destination branch:{" "}
-                    <span className="font-semibold text-foreground">
+                  <h3 className="text-[15px] sm:text-base font-semibold tracking-tight text-foreground">
+                    Review member data
+                  </h3>
+                  <p className="text-xs sm:text-[13px] text-muted-foreground truncate">
+                    {file?.name || "Uploaded spreadsheet"} ·{" "}
+                    <span className="font-medium text-foreground">
                       {selectedBranchName}
-                    </span>{" "}
-                    · {previewResult.summary.totalRows} rows validated
+                    </span>
                   </p>
                 </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <span className="text-xs text-muted-foreground mr-1">
+                    Step 2 of 3
+                  </span>
+                  {excludedCategorizedRows.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadExcludedReuploadable("csv")}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Excluded CSV</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadExcludedReuploadable("xlsx")}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Excluded XLSX</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
 
-                {excludedCategorizedRows.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadExcludedReuploadable("csv")}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Excluded (.csv)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadExcludedReuploadable("xlsx")}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Excluded (.xlsx)</span>
-                    </button>
+              {/* 4-column Summary Metrics */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
+                    Total rows
+                  </p>
+                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                    {previewResult.summary.totalRows}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
+                    Ready to import
+                  </p>
+                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-success-foreground tabular-nums mt-1">
+                    {previewResult.summary.validCount}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
+                    Duplicates / existing
+                  </p>
+                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-warning-foreground tabular-nums mt-1">
+                    {duplicateAndExistingCount}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
+                    Needs attention
+                  </p>
+                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-destructive-foreground tabular-nums mt-1">
+                    {needsAttentionCount}
+                  </p>
+                </div>
+              </div>
+
+              {/* Filterable Responsive Preview Table */}
+              <div className="rounded-xl border border-border bg-card overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-2">
+                  <strong className="text-[13px] font-semibold text-foreground">
+                    Member preview
+                  </strong>
+                  <select
+                    aria-label="Filter preview rows"
+                    value={reviewFilter}
+                    onChange={(e) =>
+                      setReviewFilter(e.target.value as "all" | ImportValidationCategoryId)
+                    }
+                    className="rounded-lg border border-border-strong bg-card-elevated px-2.5 py-1.5 text-xs font-medium text-foreground min-h-[34px] max-w-[180px]"
+                  >
+                    <option value="all">
+                      All rows ({allCategorizedRows.length})
+                    </option>
+                    {VALIDATION_CATEGORY_META.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.label} ({categorized[cat.id].length})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {filteredPreviewRows.length === 0 ? (
+                  <p className="px-3.5 py-6 text-center text-xs text-muted-foreground">
+                    No records match this filter.
+                  </p>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto">
+                    <table className="w-full text-xs text-left border-collapse">
+                      <thead className="hidden sm:table-header-group sticky top-0 z-10 bg-card-elevated border-b border-border">
+                        <tr>
+                          <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">
+                            Row
+                          </th>
+                          <th className="px-3 py-2 font-medium text-muted-foreground">
+                            Member
+                          </th>
+                          <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">
+                            Status
+                          </th>
+                          <th className="px-3 py-2 font-medium text-muted-foreground">
+                            Details
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {filteredPreviewRows.map(({ category, row, displayName, displayPhone }) => {
+                          const meta = VALIDATION_CATEGORY_META.find((m) => m.id === category)!;
+                          const Icon = meta.icon;
+                          const hasPlan = Boolean(row.parsed?.planName);
+                          const rowNum = row.sourceRowNumber || row.rowIndex;
+                          const shortLabel: Record<ImportValidationCategoryId, string> = {
+                            ready: "Ready",
+                            existing: "Existing",
+                            unmatched_plan: "Plan missing",
+                            duplicate: "Duplicate",
+                            missing: "Missing",
+                            invalid: "Invalid",
+                          };
+                          return (
+                            <tr
+                              key={row.rowId || row.rowIndex}
+                              className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1 px-3 py-2.5 sm:table-row sm:p-0"
+                            >
+                              <td className="col-span-2 text-[11px] text-muted-foreground tabular-nums sm:px-3 sm:py-2.5 sm:align-middle sm:whitespace-nowrap">
+                                <span className="sm:hidden">Row </span>
+                                {rowNum}
+                              </td>
+                              <td className="min-w-0 sm:px-3 sm:py-2.5 sm:align-middle">
+                                <p className="text-[13px] font-semibold text-foreground truncate">
+                                  {displayName}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground font-mono truncate">
+                                  {displayPhone}
+                                </p>
+                              </td>
+                              <td className="justify-self-end self-start sm:px-3 sm:py-2.5 sm:align-middle sm:whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${meta.badgeClass}`}
+                                >
+                                  <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span>{shortLabel[category]}</span>
+                                </span>
+                              </td>
+                              <td className="col-span-2 text-[11px] sm:text-xs text-muted-foreground sm:px-3 sm:py-2.5 sm:align-middle space-y-0.5">
+                                {row.reasons.length > 0 ? (
+                                  <p
+                                    className={
+                                      category === "existing"
+                                        ? "text-info-foreground"
+                                        : category === "unmatched_plan" || category === "duplicate"
+                                          ? "text-warning-foreground"
+                                          : "text-destructive-foreground font-medium"
+                                    }
+                                  >
+                                    {row.reasons.join(" · ")}
+                                  </p>
+                                ) : hasPlan ? (
+                                  <>
+                                    <p className="text-foreground font-medium">
+                                      {row.parsed.planName}
+                                      <span className="text-muted-foreground font-normal">
+                                        {" "}· {row.parsed.effectiveStatus}
+                                        {row.parsed.startDate && row.parsed.endDate
+                                          ? ` (${row.parsed.startDate} → ${row.parsed.endDate})`
+                                          : ""}
+                                      </span>
+                                    </p>
+                                    <p className="text-[11px] text-muted-foreground">
+                                      {row.parsed.isFinancialUnknown
+                                        ? "Opening balance: Not recorded"
+                                        : `Fee ${formatPreviewMoney(row.parsed.agreedFee)} · Paid ${formatPreviewMoney(row.parsed.openingPaidAmount)} · Due ${formatPreviewMoney(row.parsed.openingDueAmount)}`}
+                                    </p>
+                                  </>
+                                ) : (
+                                  <p className="text-muted-foreground">
+                                    Unassigned
+                                    {row.parsed?.joiningDate
+                                      ? ` · Joined ${row.parsed.joiningDate}`
+                                      : ""}
+                                  </p>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </div>
 
-              {/* Compact Summary Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="rounded-lg border border-border bg-card-elevated p-2.5">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Total rows
-                  </p>
-                  <p className="text-lg font-bold text-foreground tabular-nums">
-                    {previewResult.summary.totalRows}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-success-border bg-success-bg p-2.5">
-                  <p className="text-xs font-medium text-success-foreground">
-                    Ready to import
-                  </p>
-                  <p className="text-lg font-bold text-success-foreground tabular-nums">
-                    {previewResult.summary.validCount}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-info-border bg-info-bg p-2.5">
-                  <p className="text-xs font-medium text-info-foreground">
-                    Duplicates / Existing
-                  </p>
-                  <p className="text-lg font-bold text-info-foreground tabular-nums">
-                    {categorized.existing.length + categorized.duplicate.length}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-warning-border bg-warning-bg p-2.5">
-                  <p className="text-xs font-medium text-warning-foreground">
-                    Needs attention
-                  </p>
-                  <p className="text-lg font-bold text-warning-foreground tabular-nums">
-                    {categorized.unmatched_plan.length +
-                      categorized.missing.length +
-                      categorized.invalid.length}
-                  </p>
-                </div>
-              </div>
-
-              {/* Migration Breakdown Callout */}
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground bg-surface-subtle rounded-lg border border-border px-3 py-2">
+              {/* Compact breakdown strip */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground px-1">
                 <span>
                   Unmatched plans:{" "}
-                  <strong className="text-foreground">
+                  <strong className="text-foreground tabular-nums">
                     {previewResult.summary.unmatchedPlanCount}
                   </strong>
                 </span>
                 <span>·</span>
                 <span>
-                  Expired memberships:{" "}
-                  <strong className="text-foreground">
+                  Expired:{" "}
+                  <strong className="text-foreground tabular-nums">
                     {previewResult.summary.expiredCount}
                   </strong>
                 </span>
                 <span>·</span>
                 <span>
                   Future start:{" "}
-                  <strong className="text-foreground">
+                  <strong className="text-foreground tabular-nums">
                     {previewResult.summary.upcomingCount}
                   </strong>
                 </span>
                 <span>·</span>
                 <span>
-                  Balance not recorded:{" "}
-                  <strong className="text-foreground">
+                  Balance unknown:{" "}
+                  <strong className="text-foreground tabular-nums">
                     {previewResult.summary.unknownFinancialCount}
                   </strong>
                 </span>
               </div>
 
-              {previewResult.summary.validCount === 0 && (
+              {/* Contextual warning / safety notice */}
+              {previewResult.summary.validCount === 0 ? (
                 <div
                   role="alert"
-                  className="rounded-lg border border-warning-border bg-warning-bg px-3.5 py-2.5 text-xs font-medium text-warning-foreground"
+                  className="rounded-lg border border-warning-border bg-warning-bg px-3.5 py-2.5 flex items-start gap-2.5 text-xs font-medium text-warning-foreground"
                 >
-                  No valid records can be imported from this file. Download the flagged rows below in clean CSV/Excel format, fix the values, and re-upload.
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    No valid records can be imported from this file. Download the excluded rows, fix the values, and re-upload.
+                  </span>
+                </div>
+              ) : excludedCategorizedRows.length > 0 ? (
+                <div className="rounded-lg border border-warning-border bg-warning-bg px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-warning-foreground">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    {excludedCategorizedRows.length} {excludedCategorizedRows.length === 1 ? "row needs" : "rows need"} attention or already exist and will be skipped. Opening balances are preserved without creating false payment revenue.
+                  </span>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-border bg-card-elevated px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-muted-foreground">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Opening balances are preserved at migration without creating false payment revenue.
+                  </span>
                 </div>
               )}
-
-              {/* Expandable Validation Categories */}
-              <div className="space-y-2">
-                {VALIDATION_CATEGORY_META.map((cat) => {
-                  const items = categorized[cat.id];
-                  const Icon = cat.icon;
-                  return (
-                    <details
-                      key={cat.id}
-                      open={cat.id !== "ready" && items.length > 0 && items.length <= 10}
-                      className="rounded-lg border border-border bg-card overflow-hidden"
-                    >
-                      <summary className="flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-foreground cursor-pointer hover:bg-hover select-none list-none">
-                        <span className="flex items-center gap-2 min-w-0">
-                          <Icon className="w-4 h-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <span className="truncate">{cat.label}</span>
-                        </span>
-                        <span className="flex items-center gap-2 shrink-0">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${cat.badgeClass}`}
-                          >
-                            {items.length}
-                          </span>
-                          <ChevronDown className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-                        </span>
-                      </summary>
-
-                      <div className="border-t border-divider max-h-64 overflow-y-auto divide-y divide-divider">
-                        {items.length === 0 ? (
-                          <p className="px-3.5 py-3 text-xs text-muted-foreground">
-                            No records in this category.
-                          </p>
-                        ) : (
-                          items.map(({ row, displayName, displayPhone }) => {
-                            const hasPlan = Boolean(row.parsed?.planName);
-                            const rowNum = row.sourceRowNumber || row.rowIndex;
-                            return (
-                              <div key={row.rowId || row.rowIndex} className="px-3.5 py-2.5 text-xs space-y-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-semibold text-foreground truncate">
-                                    Row {rowNum} · {displayName}
-                                  </span>
-                                  <span className="font-mono text-[11px] text-muted-foreground shrink-0">
-                                    {displayPhone}
-                                  </span>
-                                </div>
-
-                                {(hasPlan || row.parsed?.joiningDate) && (
-                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                                    {hasPlan && (
-                                      <span className="px-1.5 py-0.5 rounded bg-surface-inset border border-border text-foreground font-medium">
-                                        {row.parsed.planName} ({row.parsed.effectiveStatus})
-                                      </span>
-                                    )}
-                                    {row.parsed?.startDate && row.parsed?.endDate && (
-                                      <span>
-                                        {row.parsed.startDate} → {row.parsed.endDate}
-                                      </span>
-                                    )}
-                                    {row.parsed?.joiningDate && (
-                                      <span>· Joined {row.parsed.joiningDate}</span>
-                                    )}
-                                  </div>
-                                )}
-
-                                {hasPlan && (
-                                  <div className="text-[11px] text-muted-foreground">
-                                    {row.parsed.isFinancialUnknown ? (
-                                      <span>Opening balance: Not recorded (preserved as unknown)</span>
-                                    ) : (
-                                      <span>
-                                        Fee: {formatPreviewMoney(row.parsed.agreedFee)} · Prev. Paid:{" "}
-                                        {formatPreviewMoney(row.parsed.openingPaidAmount)} · Opening Due:{" "}
-                                        {formatPreviewMoney(row.parsed.openingDueAmount)}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-
-                                {row.reasons.length > 0 && (
-                                  <p className="text-xs font-medium text-destructive-foreground">
-                                    {row.reasons.join(" · ")}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    </details>
-                  );
-                })}
-              </div>
-
-              <p className="text-xs text-muted-foreground">
-                Opening balances are preserved at migration without creating false payment revenue. Existing members are skipped safely without exposing sibling-branch details.
-              </p>
             </div>
           )}
 
-          {/* ================= STAGE 3: IMPORT RESULTS ================= */}
+          {/* ================= STAGE 3: COMPLETE ================= */}
           {!isImporting && stage === 3 && executionResult && (
             <div className="space-y-4">
-              <div
-                role="status"
-                className={`rounded-xl border p-4 flex items-start gap-3 ${
-                  executionResult.success && executionResult.failedCount === 0
-                    ? "border-success-border bg-success-bg text-success-foreground"
-                    : "border-warning-border bg-warning-bg text-warning-foreground"
-                }`}
-              >
-                {executionResult.success && executionResult.failedCount === 0 ? (
-                  <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
-                ) : (
-                  <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
-                )}
-                <div className="space-y-1 min-w-0">
-                  <h3 className="text-sm font-semibold">
+              {/* Centered hero confirmation */}
+              <div role="status" className="text-center pt-2 pb-1 space-y-2">
+                <div
+                  className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full border mx-auto inline-flex items-center justify-center ${
+                    executionResult.success && executionResult.failedCount === 0
+                      ? "bg-success-bg border-success-border text-success-foreground"
+                      : "bg-warning-bg border-warning-border text-warning-foreground"
+                  }`}
+                >
+                  {executionResult.success && executionResult.failedCount === 0 ? (
+                    <Check className="w-7 h-7 sm:w-8 sm:h-8" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="w-7 h-7 sm:w-8 sm:h-8" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-xl sm:text-[22px] font-bold tracking-tight text-foreground">
                     {executionResult.success && executionResult.failedCount === 0
                       ? "Migration completed"
                       : executionResult.importedCount > 0 || executionResult.alreadyImportedCount > 0
                         ? "Migration partially completed"
-                        : "Migration finished with skipped or failed records"}
+                        : "Migration finished with issues"}
                   </h3>
-                  <p className="text-xs leading-relaxed">
+                  <p className="text-xs sm:text-sm text-muted-foreground">
                     {executionResult.error
                       ? executionResult.error
                       : executionResult.failedCount > 0
-                        ? `${executionResult.importedCount} member(s) imported cleanly to ${selectedBranchName}, and ${executionResult.failedCount} row(s) need attention.`
-                        : `${executionResult.importedCount} member(s) imported cleanly to ${selectedBranchName}${
+                        ? `${executionResult.importedCount} added to ${selectedBranchName}, and ${executionResult.failedCount} need attention.`
+                        : `${executionResult.importedCount} ${
+                            executionResult.importedCount === 1 ? "member" : "members"
+                          } added to ${selectedBranchName}${
                             executionResult.alreadyImportedCount > 0
-                              ? ` (${executionResult.alreadyImportedCount} already imported on earlier attempt)`
+                              ? ` (${executionResult.alreadyImportedCount} already imported)`
                               : ""
                           }.`}
                   </p>
                 </div>
               </div>
 
-              {/* Execution Result Metrics */}
+              {/* 4-column Result Metrics */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="rounded-lg border border-success-border bg-card-elevated p-3">
-                  <p className="text-xs font-medium text-muted-foreground">
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
                     Imported
                   </p>
-                  <p className="text-xl font-bold text-success-foreground tabular-nums">
+                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-success-foreground tabular-nums mt-1">
                     {executionResult.importedCount}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border bg-card-elevated p-3">
-                  <p className="text-xs font-medium text-muted-foreground">
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
                     Already imported
                   </p>
-                  <p className="text-xl font-bold text-foreground tabular-nums">
+                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-foreground tabular-nums mt-1">
                     {executionResult.alreadyImportedCount}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border bg-card-elevated p-3">
-                  <p className="text-xs font-medium text-muted-foreground">
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
                     Skipped
                   </p>
-                  <p className="text-xl font-bold text-foreground tabular-nums">
+                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-foreground tabular-nums mt-1">
                     {excludedCategorizedRows.length + executionResult.skippedCount}
                   </p>
                 </div>
                 <div
-                  className={`rounded-lg border p-3 ${
+                  className={`rounded-xl border p-3 min-w-0 ${
                     executionResult.failedCount > 0
                       ? "border-destructive-border bg-destructive-bg"
-                      : "border-border bg-card-elevated"
+                      : "border-border bg-card"
                   }`}
                 >
-                  <p className="text-xs font-medium text-muted-foreground">
+                  <p className="text-[11px] sm:text-xs text-muted-foreground">
                     Failed
                   </p>
                   <p
-                    className={`text-xl font-bold tabular-nums ${
+                    className={`text-xl sm:text-2xl font-bold tracking-tight tabular-nums mt-1 ${
                       executionResult.failedCount > 0
                         ? "text-destructive-foreground"
                         : "text-foreground"
@@ -1686,10 +1847,58 @@ export function BulkImportModal({
                 </div>
               </div>
 
+              {/* Result file summary row */}
+              <div className="rounded-xl border border-border bg-card px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <FileSpreadsheet className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-foreground break-all sm:truncate">
+                      {file?.name || "Uploaded spreadsheet"}
+                    </p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {previewResult?.summary.totalRows ?? submittedPayloads.length} reviewed
+                      {excludedCategorizedRows.length > 0
+                        ? ` · ${excludedCategorizedRows.length} excluded`
+                        : ""}
+                      {` · ${executionResult.durationMs} ms`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={handleDownloadImportReport}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Report</span>
+                  </button>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap ${
+                      executionResult.success && executionResult.failedCount === 0
+                        ? "bg-success-bg text-success-foreground border-success-border"
+                        : "bg-warning-bg text-warning-foreground border-warning-border"
+                    }`}
+                  >
+                    {executionResult.success && executionResult.failedCount === 0 ? (
+                      <>
+                        <Check className="w-3 h-3" aria-hidden="true" />
+                        <span>Complete</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                        <span>Review</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+              </div>
+
               {executionResult.failedRows.length > 0 && (
-                <div className="rounded-lg border border-destructive-border bg-card overflow-hidden">
-                  <div className="px-3.5 py-2.5 bg-destructive-bg/50 border-b border-destructive-border flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-destructive-foreground">
+                <div className="rounded-xl border border-destructive-border bg-card overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-destructive-bg border-b border-destructive-border flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs sm:text-sm font-semibold text-destructive-foreground">
                       Failed rows ({executionResult.failedRows.length}) — fix and retry safely
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1719,7 +1928,7 @@ export function BulkImportModal({
                       </button>
                     </div>
                   </div>
-                  <div className="max-h-48 overflow-y-auto divide-y divide-divider">
+                  <div className="max-h-48 overflow-y-auto divide-y divide-border">
                     {executionResult.failedRows.map((item) => (
                       <div key={item.rowId || item.rowIndex} className="px-3.5 py-2 text-xs">
                         <div className="flex items-center justify-between gap-2">
@@ -1740,14 +1949,14 @@ export function BulkImportModal({
               )}
 
               {excludedCategorizedRows.length > 0 && (
-                <details className="rounded-lg border border-border bg-card overflow-hidden">
+                <details className="rounded-xl border border-border bg-card overflow-hidden">
                   <summary className="flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-foreground cursor-pointer hover:bg-hover select-none list-none">
                     <span>
                       Excluded during validation ({excludedCategorizedRows.length})
                     </span>
                     <ChevronDown className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                   </summary>
-                  <div className="border-t border-divider max-h-48 overflow-y-auto divide-y divide-divider">
+                  <div className="border-t border-border max-h-48 overflow-y-auto divide-y divide-border">
                     {excludedCategorizedRows.map(({ row, displayName, displayPhone }) => (
                       <div key={row.rowId || row.rowIndex} className="px-3.5 py-2 text-xs">
                         <div className="flex items-center justify-between gap-2">
@@ -1767,17 +1976,10 @@ export function BulkImportModal({
                 </details>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadImportReport}
-                  className="min-h-[40px] px-3.5 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Download import report</span>
-                </button>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  Completed in {executionResult.durationMs} ms
+              <div className="rounded-lg border border-border bg-card-elevated px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-muted-foreground">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" aria-hidden="true" />
+                <span>
+                  Review your new members in Members. Assign a membership plan to unassigned members when ready.
                 </span>
               </div>
             </div>

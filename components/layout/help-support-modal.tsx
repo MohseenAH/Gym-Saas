@@ -163,7 +163,7 @@ export function HelpSupportModal({
                   How to create membership plans
                 </h3>
                 <ol className="space-y-1.5 text-xs md:text-sm text-muted-foreground list-decimal list-inside leading-relaxed">
-                  <li>Open Memberships and switch to the Plans &amp; Offers view.</li>
+                  <li>Open Memberships and switch to the Plans view.</li>
                   <li>Click Create Plan, set plan name, duration, and price.</li>
                   <li>Save to assign plans immediately during member enrollment.</li>
                 </ol>
@@ -206,7 +206,7 @@ export function HelpSupportModal({
             {activeTopic === "bulk-import" && (
               <>
                 <h3 className="text-sm font-semibold text-foreground">
-                  Quick member migration (CSV &amp; Excel)
+                  Quick Migration (CSV &amp; Excel)
                 </h3>
                 <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
                   First create your active membership plans. Then download the CSV or Excel (.xlsx) template with headers{" "}

@@ -66,6 +66,13 @@ export interface MobileBottomNavItem {
 export const NOTICES_ENABLED = false;
 
 /**
+ * Single reversible flag to temporarily hide & disable the un-wired Offers UI
+ * for Pilot #1 (`I-04` / `MS-14`). Keeps `lib/actions/offers.ts`, DB tables,
+ * and manual flat `Discount ₹` inputs intact. Set to `true` to re-enable.
+ */
+export const OFFERS_ENABLED = false;
+
+/**
  * Single flat navigation source of truth shared across Desktop Sidebar,
  * Mobile Bottom Navigation, Mobile Full-Screen More Menu, and Global Quick Search.
  */

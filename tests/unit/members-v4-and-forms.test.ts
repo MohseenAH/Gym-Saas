@@ -58,7 +58,7 @@ function stripComments(html: string): string {
 }
 
 describe("Run 2 — Members V4 Layout, KPIs, Cards & Permissions", () => {
-  it("renders separate Add member & Bulk import controls, responsive B-Inline mobile KPIs, and search+filter toolbar", () => {
+  it("renders separate Add member & Quick Migration controls, responsive B-Inline mobile KPIs, and search+filter toolbar", () => {
     const sampleMembers: MemberListItem[] = [
       {
         id: "11111111-1111-4111-8111-111111111111",
@@ -114,7 +114,7 @@ describe("Run 2 — Members V4 Layout, KPIs, Cards & Permissions", () => {
 
     expect(html).toContain("Members");
     expect(html).toContain('aria-label="Add member"');
-    expect(html).toContain('aria-label="Bulk import members"');
+    expect(html).toContain('aria-label="Quick Migration"');
     expect(html).toContain("hidden md:inline");
     // Mobile B-Inline + Desktop stacked responsive KPI classes
     expect(html).toContain("min-h-[57px] md:min-h-[71px]");
@@ -134,7 +134,7 @@ describe("Run 2 — Members V4 Layout, KPIs, Cards & Permissions", () => {
     expect(html).not.toContain("#MBR-");
   });
 
-  it("hides Add member, Bulk import, and financial dues for restricted roles (trainer / view-only)", () => {
+  it("hides Add member, Quick Migration, and financial dues for restricted roles (trainer / view-only)", () => {
     const html = stripComments(
       renderToString(
         React.createElement(MembersTableClient, {
@@ -171,7 +171,7 @@ describe("Run 2 — Members V4 Layout, KPIs, Cards & Permissions", () => {
     );
 
     expect(html).not.toContain('aria-label="Add member"');
-    expect(html).not.toContain('aria-label="Bulk import members"');
+    expect(html).not.toContain('aria-label="Quick Migration"');
     expect(html).not.toContain("750");
     expect(html).not.toContain("Pending fees");
   });

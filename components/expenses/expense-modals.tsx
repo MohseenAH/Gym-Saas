@@ -393,21 +393,6 @@ function ExpenseFormDialogInner({
     branches.find((b) => b.id === expense?.branch_id)?.name ||
     "Main Branch";
 
-  const selectedBranchName =
-    mode === "edit"
-      ? editBranchName
-      : branches.find((b) => b.id === branchId)?.name ||
-        (branches.length === 1 ? branches[0].name : "Not selected");
-
-  const parsedSummaryAmount = Number(amount);
-  const hasValidSummaryAmount =
-    amount.trim() !== "" &&
-    Number.isFinite(parsedSummaryAmount) &&
-    parsedSummaryAmount > 0;
-  const formattedSummaryDate = isValidCalendarISODate(expenseDate)
-    ? formatDate(expenseDate)
-    : "Not set";
-
   return (
     <ResponsiveMemberDialog
       isOpen={isOpen}
@@ -421,7 +406,7 @@ function ExpenseFormDialogInner({
           <Edit2 className="w-5 h-5" />
         )
       }
-      maxWidthClass="md:max-w-[760px]"
+      maxWidthClass="md:max-w-[540px]"
       showUnsavedConfirm={showUnsavedConfirm}
       onConfirmDiscard={handleConfirmDiscard}
       onCancelDiscard={() => setShowUnsavedConfirm(false)}
@@ -467,7 +452,7 @@ function ExpenseFormDialogInner({
         )}
 
         {mode === "edit" && expense && (
-          <div className="lg:hidden p-3 rounded-[11px] bg-card-elevated border border-border flex items-center justify-between gap-3">
+          <div className="p-3 rounded-[11px] bg-card-elevated border border-border flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-[10px] bg-accent text-accent-foreground border border-border/80 flex items-center justify-center shrink-0">
                 <Receipt className="w-4 h-4" />
@@ -488,9 +473,7 @@ function ExpenseFormDialogInner({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(240px,0.85fr)] gap-5 items-start">
-          {/* Left Column: Expense Form Fields */}
-          <div className="min-w-0 space-y-3.5">
+        <div className="space-y-3.5">
             {/* Description / Payee Note */}
             <div className="min-w-0">
               <label
@@ -802,101 +785,6 @@ function ExpenseFormDialogInner({
                 </div>
               )}
             </div>
-          </div>
-
-          {/* Right Column: Elevated Live Expense Summary Card */}
-          <aside
-            aria-label="Expense summary"
-            className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 lg:sticky lg:top-0"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground">
-                Expense summary
-              </span>
-              {mode === "edit" && expense && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent border border-border/80 text-[10.5px] font-semibold text-accent-foreground">
-                  <Edit2 className="w-2.5 h-2.5" />
-                  Edit Mode
-                </span>
-              )}
-            </div>
-
-            {mode === "edit" && expense && (
-              <div className="pb-2 border-b border-divider">
-                <div className="text-xs text-muted-foreground">
-                  Voucher reference
-                </div>
-                <div className="text-xs font-mono font-bold text-foreground truncate">
-                  {formatVoucherId(expense.id)}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2 text-xs">
-              <div>
-                <div className="text-xs text-muted-foreground mb-0.5">
-                  Description
-                </div>
-                <div
-                  className={`font-semibold break-words line-clamp-2 ${
-                    description.trim()
-                      ? "text-foreground"
-                      : "text-muted-foreground font-normal"
-                  }`}
-                >
-                  {description.trim() || "No description entered yet"}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Category</span>
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getCategoryBadgeClass(
-                    category
-                  )}`}
-                >
-                  {getCategoryLabel(category)}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Date</span>
-                <span className="font-semibold text-foreground text-right tabular-nums">
-                  {formattedSummaryDate}
-                </span>
-              </div>
-
-              {branches.length > 1 && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Branch</span>
-                  <span className="font-semibold text-foreground text-right truncate">
-                    {selectedBranchName}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">Method</span>
-                <span className="font-semibold text-foreground text-right truncate">
-                  {getPaymentMethodLabel(paymentMethod)}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                <span className="font-semibold text-foreground">Total</span>
-                <span className="text-base font-bold text-foreground tabular-nums">
-                  ₹
-                  {(hasValidSummaryAmount ? parsedSummaryAmount : 0).toLocaleString(
-                    "en-IN",
-                    {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    }
-                  )}
-                </span>
-              </div>
-            </div>
-          </aside>
         </div>
       </form>
     </ResponsiveMemberDialog>

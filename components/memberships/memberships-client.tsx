@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/expandable-member-card";
 import { formatDisplayDate, getInitials } from "@/lib/member-form-utils";
 import { getTodayIST } from "@/lib/utils";
+import { OFFERS_ENABLED } from "@/lib/navigation/app-nav";
 import { OfferItem } from "@/lib/validations/offers";
 import {
   ManageMembershipModal,
@@ -752,7 +753,7 @@ export function MembershipsClient({
 
             {viewMode === "plans" && (
               <>
-                {canManageOffers && !offersUnavailable && (
+                {OFFERS_ENABLED && canManageOffers && !offersUnavailable && (
                   <button
                     type="button"
                     disabled={!hasAvailablePlansInScope}
@@ -824,7 +825,7 @@ export function MembershipsClient({
                 viewMode === "plans" ? "text-primary" : ""
               }`}
             />
-            <span>Plans &amp; offers</span>
+            <span>{OFFERS_ENABLED ? "Plans & offers" : "Plans"}</span>
           </button>
         </nav>
       </div>
@@ -838,9 +839,9 @@ export function MembershipsClient({
           canManagePlans={canManagePlans}
           selectedBranchId={selectedBranchId}
           isMultiBranch={isMultiBranch}
-          offers={offers}
-          canManageOffers={canManageOffers}
-          offersUnavailable={offersUnavailable}
+          offers={OFFERS_ENABLED ? offers : []}
+          canManageOffers={OFFERS_ENABLED && canManageOffers}
+          offersUnavailable={OFFERS_ENABLED ? offersUnavailable : false}
           expiringByPlan={expiringByPlan}
           hideHeaderActions
           externalCreatePlanOpen={createPlanModalOpen}
@@ -1286,7 +1287,7 @@ export function MembershipsClient({
                     onClick={() => handleSwitchView("plans")}
                     className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0 self-start sm:self-center"
                   >
-                    <span>Plans &amp; offers</span>
+                    <span>{OFFERS_ENABLED ? "Plans & offers" : "Plans"}</span>
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>

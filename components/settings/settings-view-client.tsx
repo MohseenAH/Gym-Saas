@@ -548,7 +548,7 @@ export function SettingsViewClient({
             <div className="p-4 rounded-lg bg-[var(--card-elevated)] border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <div className="text-sm font-bold text-foreground">
-                  Membership plans &amp; offers
+                  Membership plans
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {activePlansCount} active of {plans.length} configured{" "}

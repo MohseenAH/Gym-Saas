@@ -62,8 +62,15 @@ export function ResponsiveMemberDialog({
   children,
 }: ResponsiveMemberDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onRequestCloseRef = useRef(onRequestClose);
+  const preventCloseRef = useRef(preventClose);
   const resolvedWidthClass = resolveDialogWidthClass(maxWidthClass);
   const isWide = isWideDialogWidth(maxWidthClass);
+
+  useEffect(() => {
+    onRequestCloseRef.current = onRequestClose;
+    preventCloseRef.current = preventClose;
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -79,8 +86,8 @@ export function ResponsiveMemberDialog({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        if (!preventClose) {
-          onRequestClose();
+        if (!preventCloseRef.current) {
+          onRequestCloseRef.current();
         }
       }
     };
@@ -92,7 +99,7 @@ export function ResponsiveMemberDialog({
         previouslyFocused.focus({ preventScroll: true });
       }
     };
-  }, [isOpen, onRequestClose, preventClose]);
+  }, [isOpen]);
 
   if (!isOpen || typeof document === "undefined") return null;
 

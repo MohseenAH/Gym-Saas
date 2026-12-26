@@ -1835,10 +1835,10 @@ export function DashboardViewClient({
                 </span>
                 <div className="space-y-1 min-w-0">
                   <h3 className="text-[14px] font-semibold text-foreground">
-                    Quick data migration
+                    Quick Migration
                   </h3>
                   <p className="text-[13px] text-muted-foreground leading-relaxed">
-                    Bulk import your members, membership dates, and opening balances via CSV or Excel (.xlsx).
+                    Bring your existing members, membership dates, and opening balances into GymApra via CSV or Excel (.xlsx).
                   </p>
                   {!setupState.hasPlans ? (
                     <p className="text-[12px] font-medium text-warning-foreground leading-relaxed">
@@ -1868,7 +1868,7 @@ export function DashboardViewClient({
                         branchId={importBranchId}
                         branches={importBranches}
                         plans={modalPlans.map((p) => ({ ...p, isActive: true }))}
-                        triggerLabel="Bulk import members"
+                        triggerLabel="Quick Migration"
                         triggerClassName="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-primary text-primary-foreground hover:bg-primary-hover transition-colors cursor-pointer"
                       />
                     );

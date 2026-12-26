@@ -254,7 +254,7 @@ function ManageMembershipBody({
       title="Manage Membership"
       subtitle="Update, adjust validity or switch an existing membership."
       icon={<Layers className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[720px]"
+      maxWidthClass="md:max-w-[540px]"
       footer={
         <div className="flex items-center justify-between gap-2.5">
           {activeTab === "validity" ? (
@@ -381,148 +381,113 @@ function ManageMembershipBody({
           <form
             id="manage-validity-form"
             onSubmit={handleSaveValidity}
-            className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start"
+            className="space-y-3.5"
           >
-            <div className="space-y-3.5 min-w-0">
-              <div>
-                <span className="block text-sm font-medium text-foreground mb-1.5">
-                  Quick freeze &amp; validity extension
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { label: "+7 Days", days: 7 },
-                    { label: "+15 Days", days: 15 },
-                    { label: "+30 Days", days: 30 },
-                  ].map((item) => (
-                    <button
-                      key={item.days}
-                      type="button"
-                      onClick={() => handleSelectFreeze(item.days)}
-                      className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
-                        freezeDays === item.days
-                          ? "bg-accent border-primary text-accent-foreground"
-                          : "bg-card-elevated border-border text-muted-foreground hover:bg-hover hover:text-foreground"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="manage-expiry-date"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Adjust expiry date<span className="ml-0.5 text-destructive-foreground">*</span>
-                </label>
-                <div className="relative flex items-center">
-                  <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                  <input
-                    id="manage-expiry-date"
-                    type="date"
-                    value={customEndDate}
-                    min={membership.startDate}
-                    onChange={(e) => {
-                      setCustomEndDate(e.target.value);
-                      setFreezeDays(null);
-                    }}
-                    required
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer tabular-nums transition-colors"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="manage-validity-reason"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Reason / internal note{" "}
-                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                </label>
-                <input
-                  id="manage-validity-reason"
-                  type="text"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="e.g., Travel freeze, medical leave, goodwill extension"
-                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                />
-              </div>
-
-              {isCancelling && (
-                <div className="p-3.5 rounded-[11px] bg-destructive-bg border border-destructive-border space-y-2.5">
-                  <div className="text-xs font-semibold text-destructive-foreground flex items-center gap-1.5">
-                    <ShieldAlert className="w-4 h-4 shrink-0" />
-                    <span>Confirm Plan Cancellation</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    This terminates this membership contract immediately. Check-ins will be gated.
-                  </p>
+            <div>
+              <span className="block text-sm font-medium text-foreground mb-1.5">
+                Quick freeze &amp; validity extension
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { label: "+7 Days", days: 7 },
+                  { label: "+15 Days", days: 15 },
+                  { label: "+30 Days", days: 30 },
+                ].map((item) => (
                   <button
+                    key={item.days}
                     type="button"
-                    onClick={handleCancelMembership}
-                    disabled={loading}
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 bg-destructive hover:opacity-90 border border-destructive-border text-destructive-foreground font-semibold text-xs rounded-[10px] transition-opacity cursor-pointer disabled:opacity-50"
-                  >
-                    {loading ? "Cancelling..." : "Confirm Cancellation"}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Right Column: Current Plan & Validity Preview Card */}
-            <aside className="space-y-3 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
-              <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2 text-xs sm:text-sm">
-                <div className="flex items-center gap-2 pb-1.5 border-b border-divider text-sm font-semibold text-foreground">
-                  <Layers className="w-3.5 h-3.5 text-primary" />
-                  <span>Current membership</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Plan</span>
-                  <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
-                    {membership.planName}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Duration</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {membership.durationDays} days
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Plan Price</span>
-                  <span className="font-bold text-foreground tabular-nums">
-                    ₹{membership.planPrice.toLocaleString("en-IN")}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                  <span className="text-muted-foreground">Current Expiry</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {formatDate(membership.endDate)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">New Expiry</span>
-                  <span
-                    className={`text-base font-bold tabular-nums ${
-                      customEndDate !== membership.endDate
-                        ? "text-primary"
-                        : "text-foreground"
+                    onClick={() => handleSelectFreeze(item.days)}
+                    className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer flex items-center justify-center ${
+                      freezeDays === item.days
+                        ? "bg-accent border-primary text-accent-foreground"
+                        : "bg-card-elevated border-border text-muted-foreground hover:bg-hover hover:text-foreground"
                     }`}
                   >
-                    {customEndDate ? formatDate(customEndDate) : "—"}
-                  </span>
-                </div>
+                    {item.label}
+                  </button>
+                ))}
               </div>
-              {freezeDays && (
-                <div className="p-2.5 rounded-[10px] bg-accent border border-primary/25 text-xs font-semibold text-accent-foreground">
-                  Extending expiry by +{freezeDays} days from current end date.
+            </div>
+
+            <div>
+              <label
+                htmlFor="manage-expiry-date"
+                className="block text-sm font-medium text-foreground mb-1.5"
+              >
+                Adjust expiry date<span className="ml-0.5 text-destructive-foreground">*</span>
+              </label>
+              <div className="relative flex items-center">
+                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                <input
+                  id="manage-expiry-date"
+                  type="date"
+                  value={customEndDate}
+                  min={membership.startDate}
+                  onChange={(e) => {
+                    setCustomEndDate(e.target.value);
+                    setFreezeDays(null);
+                  }}
+                  required
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer tabular-nums transition-colors"
+                />
+              </div>
+            </div>
+
+            {/* Compact inline expiry summary */}
+            <div className="rounded-[10px] border border-border bg-card-elevated px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+              <span className="text-muted-foreground">
+                {membership.planName} · ₹{membership.planPrice.toLocaleString("en-IN")}
+              </span>
+              <span className="text-muted-foreground">
+                Expiry:{" "}
+                <strong className="text-foreground">{formatDate(membership.endDate)}</strong>
+                {customEndDate && customEndDate !== membership.endDate && (
+                  <>
+                    {" "}→{" "}
+                    <strong className="text-primary">{formatDate(customEndDate)}</strong>
+                    {freezeDays ? ` (+${freezeDays}d)` : ""}
+                  </>
+                )}
+              </span>
+            </div>
+
+            <div>
+              <label
+                htmlFor="manage-validity-reason"
+                className="block text-sm font-medium text-foreground mb-1.5"
+              >
+                Reason / internal note{" "}
+                <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="manage-validity-reason"
+                type="text"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g., Travel freeze, medical leave, goodwill extension"
+                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+              />
+            </div>
+
+            {isCancelling && (
+              <div className="p-3.5 rounded-[11px] bg-destructive-bg border border-destructive-border space-y-2.5">
+                <div className="text-xs font-semibold text-destructive-foreground flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>Confirm Plan Cancellation</span>
                 </div>
-              )}
-            </aside>
+                <p className="text-xs text-muted-foreground">
+                  This terminates this membership contract immediately. Check-ins will be gated.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCancelMembership}
+                  disabled={loading}
+                  className="w-full min-h-[44px] md:min-h-0 md:h-10 bg-destructive hover:opacity-90 border border-destructive-border text-destructive-foreground font-semibold text-xs rounded-[10px] transition-opacity cursor-pointer disabled:opacity-50"
+                >
+                  {loading ? "Cancelling..." : "Confirm Cancellation"}
+                </button>
+              </div>
+            )}
           </form>
         )}
 
@@ -531,57 +496,40 @@ function ManageMembershipBody({
           <form
             id="manage-plan-form"
             onSubmit={handleSaveChangePlan}
-            className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start"
+            className="space-y-3.5"
           >
-            <div className="space-y-3.5 min-w-0">
-              <div>
-                <label
-                  htmlFor="manage-new-plan"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Select new membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
-                </label>
-                <select
-                  id="manage-new-plan"
-                  value={selectedNewPlanId}
-                  onChange={(e) => setSelectedNewPlanId(e.target.value)}
-                  required
-                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                >
-                  {plans.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-card text-foreground">
-                      {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="manage-plan-reason"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Reason for plan change{" "}
-                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                </label>
-                <input
-                  id="manage-plan-reason"
-                  type="text"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="e.g., Member requested upgrade to Annual Pro"
-                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                />
-              </div>
+            <div>
+              <label
+                htmlFor="manage-new-plan"
+                className="block text-sm font-medium text-foreground mb-1.5"
+              >
+                Select new membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
+              </label>
+              <select
+                id="manage-new-plan"
+                value={selectedNewPlanId}
+                onChange={(e) => setSelectedNewPlanId(e.target.value)}
+                required
+                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+              >
+                {plans.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-card text-foreground">
+                    {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* Right Column: Current Plan & Switch Preview Card */}
-            <aside className="space-y-3 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
-              {selectedNewPlan && (
-                <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2.5 text-xs sm:text-sm">
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-divider">
-                    <span className="text-sm font-semibold text-foreground">
-                      Plan switch preview
+            {selectedNewPlan && (
+              <div className="rounded-[10px] border border-border bg-card-elevated px-3.5 py-2.5 space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                  <span className="text-muted-foreground">
+                    New expiry:{" "}
+                    <strong className="text-foreground">{formatDate(projectedNewPlanEndDate)}</strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-foreground">
+                      ₹{selectedNewPlan.price.toLocaleString("en-IN")}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
@@ -591,44 +539,36 @@ function ManageMembershipBody({
                       }`}
                     >
                       {priceDifference > 0
-                        ? `+₹${priceDifference.toLocaleString("en-IN")} Upgrade`
+                        ? `+₹${priceDifference.toLocaleString("en-IN")}`
                         : priceDifference < 0
-                        ? `₹${Math.abs(priceDifference).toLocaleString("en-IN")} Diff`
-                        : "Same Price"}
+                        ? `₹${Math.abs(priceDifference).toLocaleString("en-IN")} diff`
+                        : "Same price"}
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Current</span>
-                    <span className="font-medium text-foreground text-right truncate max-w-[160px]">
-                      {membership.planName}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">New Plan</span>
-                    <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
-                      {selectedNewPlan.name}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                    <span className="text-muted-foreground">Calculated Expiry</span>
-                    <span className="font-semibold text-foreground tabular-nums">
-                      {formatDate(projectedNewPlanEndDate)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                    <span className="font-semibold text-foreground">New Plan Price</span>
-                    <span className="text-base font-bold text-foreground tabular-nums">
-                      ₹{selectedNewPlan.price.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-divider text-xs text-muted-foreground leading-relaxed">
-                    <strong>Financial Guardrail:</strong> Switching plans updates contract validity.
-                    Any unpaid plan balance remains on the member&apos;s ledger for the financial
-                    desk.
                   </div>
                 </div>
-              )}
-            </aside>
+                <p className="text-muted-foreground leading-snug">
+                  Switching plans updates contract validity. Any unpaid balance stays on the member&apos;s ledger.
+                </p>
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="manage-plan-reason"
+                className="block text-sm font-medium text-foreground mb-1.5"
+              >
+                Reason for plan change{" "}
+                <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="manage-plan-reason"
+                type="text"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g., Member requested upgrade to Annual Pro"
+                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+              />
+            </div>
           </form>
         )}
 

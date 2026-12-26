@@ -9,7 +9,6 @@ import {
   Calendar,
   CheckCircle2,
   AlertTriangle,
-  IndianRupee,
   ShieldCheck,
   Building2,
 } from "lucide-react";
@@ -219,7 +218,7 @@ function BulkAssignModalInner({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="relative w-full max-h-[90dvh] md:max-h-[calc(100dvh-40px)] md:max-w-[92vw] lg:max-w-[680px] bg-card text-foreground border-t border-border md:border md:border-border/90 rounded-t-[20px] md:rounded-[14px] shadow-[var(--shadow-popover)] flex flex-col overflow-hidden focus:outline-none animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-[0.98] duration-150 motion-reduce:animate-none"
+        className="relative w-full max-h-[90dvh] md:max-h-[calc(100dvh-40px)] md:max-w-[520px] bg-card text-foreground border-t border-border md:border md:border-border/90 rounded-t-[20px] md:rounded-[14px] shadow-[var(--shadow-popover)] flex flex-col overflow-hidden focus:outline-none animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-[0.98] duration-150 motion-reduce:animate-none"
       >
         {/* Mobile bottom-sheet handle indicator */}
         <div
@@ -315,122 +314,92 @@ function BulkAssignModalInner({
                   No active membership plans found for branch <strong>{firstBranchName}</strong>. Please create an active plan in the Plans tab first.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(250px,0.9fr)] gap-5 items-start">
-                  {/* Left Column: Plan & Start Date Controls */}
-                  <div className="space-y-4 min-w-0">
-                    {/* Branch Context Tag */}
-                    <div className="flex items-center gap-2 px-3 py-2 bg-card-elevated rounded-[10px] border border-border text-xs">
-                      <Building2 className="w-4 h-4 text-primary shrink-0" />
-                      <span className="text-muted-foreground">Branch Context:</span>
-                      <span className="font-semibold text-foreground">{firstBranchName}</span>
-                    </div>
-
-                    {/* Plan Selector */}
-                    <div>
-                      <label
-                        htmlFor="bulk-assign-plan"
-                        className="block text-sm font-medium text-foreground mb-1.5"
-                      >
-                        Select membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
-                      </label>
-                      <select
-                        id="bulk-assign-plan"
-                        value={effectivePlanId}
-                        onChange={(e) => setSelectedPlanId(e.target.value)}
-                        className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                      >
-                        {availablePlans.map((p) => (
-                          <option key={p.id} value={p.id} className="bg-card text-foreground">
-                            {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Start Date */}
-                    <div>
-                      <label
-                        htmlFor="bulk-assign-start-date"
-                        className="block text-sm font-medium text-foreground mb-1.5"
-                      >
-                        Contract start date<span className="ml-0.5 text-destructive-foreground">*</span>
-                      </label>
-                      <div className="relative flex items-center">
-                        <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                        <input
-                          id="bulk-assign-start-date"
-                          type="date"
-                          value={startDate}
-                          onChange={(e) => setStartDate(e.target.value)}
-                          required
-                          className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                        />
-                      </div>
-                      <span className="text-xs text-muted-foreground mt-1 block">
-                        Supports past dates for gym migration history or future dates.
-                      </span>
-                    </div>
+                <div className="space-y-3.5">
+                  {/* Branch Context Tag */}
+                  <div className="flex items-center gap-2 px-3 py-2 bg-card-elevated rounded-[10px] border border-border text-xs">
+                    <Building2 className="w-4 h-4 text-primary shrink-0" />
+                    <span className="text-muted-foreground">Branch Context:</span>
+                    <span className="font-semibold text-foreground">{firstBranchName}</span>
                   </div>
 
-                  {/* Right Column: Live Expiry & Contract Preview Box */}
-                  <aside className="space-y-3 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
-                    {selectedPlan && (
-                      <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-2 text-xs sm:text-sm">
-                        <div className="text-sm font-semibold text-foreground flex items-center justify-between gap-2 pb-1.5 border-b border-divider">
-                          <span>Contract preview</span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
-                              isHistoricalExpired
-                                ? "bg-warning-bg text-warning-foreground border-warning-border"
-                                : "bg-success-bg text-success-foreground border-success-border"
-                            }`}
-                          >
-                            {isHistoricalExpired ? "Historical / Expired" : "Active Contract"}
-                          </span>
-                        </div>
+                  {/* Plan Selector */}
+                  <div>
+                    <label
+                      htmlFor="bulk-assign-plan"
+                      className="block text-sm font-medium text-foreground mb-1.5"
+                    >
+                      Select membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
+                    </label>
+                    <select
+                      id="bulk-assign-plan"
+                      value={effectivePlanId}
+                      onChange={(e) => setSelectedPlanId(e.target.value)}
+                      className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                    >
+                      {availablePlans.map((p) => (
+                        <option key={p.id} value={p.id} className="bg-card text-foreground">
+                          {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-muted-foreground">Target Members</span>
-                          <span className="font-semibold text-foreground tabular-nums">
-                            {selectedMembers.length} members
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-muted-foreground">Plan Duration</span>
-                          <span className="font-semibold text-foreground tabular-nums">
-                            {selectedPlan.durationDays} Days
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-muted-foreground">Plan Price</span>
-                          <span className="font-semibold text-foreground tabular-nums">
-                            ₹{selectedPlan.price.toLocaleString("en-IN")}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-muted-foreground">Calculated End Date</span>
-                          <span className="font-semibold text-foreground tabular-nums">
-                            {formatDate(calculatedEndDate)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                          <span className="font-semibold text-foreground">Total Dues Created</span>
-                          <span className="text-base font-bold text-foreground tabular-nums">
-                            ₹{(selectedPlan.price * selectedMembers.length).toLocaleString("en-IN")}
-                          </span>
-                        </div>
+                  {/* Start Date */}
+                  <div>
+                    <label
+                      htmlFor="bulk-assign-start-date"
+                      className="block text-sm font-medium text-foreground mb-1.5"
+                    >
+                      Contract start date<span className="ml-0.5 text-destructive-foreground">*</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
+                      <input
+                        id="bulk-assign-start-date"
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        required
+                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                      />
+                    </div>
+                    <span className="text-xs text-muted-foreground mt-1 block">
+                      Supports past dates for gym migration history or future dates.
+                    </span>
+                  </div>
 
-                        {/* Financial Invariant Notice */}
-                        <div className="pt-2 border-t border-divider flex items-start gap-2 text-xs text-muted-foreground leading-relaxed">
+                  {/* Compact Inline Confirmation Summary */}
+                  {selectedPlan && (
+                    <div className="rounded-[10px] border border-border bg-card-elevated px-3.5 py-2.5 space-y-1.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                        <span className="text-muted-foreground">
+                          {selectedMembers.length} member(s) · Ends{" "}
+                          <strong className="text-foreground">{formatDate(calculatedEndDate)}</strong>
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
+                            isHistoricalExpired
+                              ? "bg-warning-bg text-warning-foreground border-warning-border"
+                              : "bg-success-bg text-success-foreground border-success-border"
+                          }`}
+                        >
+                          {isHistoricalExpired ? "Historical / Expired" : "Active"}
+                        </span>
+                      </div>
+                      <div className="flex items-start justify-between gap-2 pt-1.5 border-t border-divider">
+                        <span className="inline-flex items-start gap-1.5 text-muted-foreground leading-snug">
                           <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
                           <span>
-                            Creates individual membership contracts with pending dues equal to plan price (₹
-                            {selectedPlan.price.toLocaleString("en-IN")}). <strong>No payment records will be created.</strong>
+                            Tracks ₹{selectedPlan.price.toLocaleString("en-IN")}/member as dues.{" "}
+                            <strong>No payment records created.</strong>
                           </span>
-                        </div>
+                        </span>
+                        <span className="shrink-0 font-bold text-foreground tabular-nums">
+                          ₹{(selectedPlan.price * selectedMembers.length).toLocaleString("en-IN")}
+                        </span>
                       </div>
-                    )}
-                  </aside>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

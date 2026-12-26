@@ -594,7 +594,7 @@ export function MembersTableClient({
 
   return (
     <div className="space-y-3.5 sm:space-y-4 text-foreground">
-      {/* 1. Page Header: Heading left + Add member primary (& Bulk import secondary) right */}
+      {/* 1. Page Header: Heading left + Add member primary (& Quick Migration secondary) right */}
       <div className="flex items-center justify-between gap-2.5">
         <div className="min-w-0">
           <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-foreground truncate leading-tight">
@@ -618,8 +618,8 @@ export function MembersTableClient({
                 branches={resolvedQuickImportBranches}
                 plans={plans.map((p) => ({ ...p, isActive: true }))}
                 compactIconOnMobile
-                triggerLabel="Bulk import"
-                triggerAriaLabel="Bulk import members"
+                triggerLabel="Quick Migration"
+                triggerAriaLabel="Quick Migration"
                 triggerClassName="min-h-[44px] min-w-[44px] w-11 md:w-auto px-0 md:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-card hover:bg-hover text-foreground border border-border-strong text-[13px] font-semibold shadow-[var(--shadow-card)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             )}

@@ -229,11 +229,11 @@ describe("Quick Member Migration V2 — Spreadsheet Validation & Category Mappin
           { id: "b2", name: "East Branch" },
         ],
         plans: [{ id: "p1", name: "Monthly", branchId: "b1", isActive: true }],
-        triggerLabel: "Bulk import members",
+        triggerLabel: "Quick Migration",
       })
     );
 
-    expect(dashboardTriggerHtml).toContain("Bulk import members");
+    expect(dashboardTriggerHtml).toContain("Quick Migration");
 
     const membersMobileIconTriggerHtml = renderToString(
       React.createElement(BulkImportModal, {
@@ -242,12 +242,12 @@ describe("Quick Member Migration V2 — Spreadsheet Validation & Category Mappin
         branches: [{ id: "b1", name: "Main Branch" }],
         plans: [{ id: "p1", name: "Monthly", branchId: "b1", isActive: true }],
         compactIconOnMobile: true,
-        triggerLabel: "Bulk import",
-        triggerAriaLabel: "Bulk import members",
+        triggerLabel: "Quick Migration",
+        triggerAriaLabel: "Quick Migration",
       })
     );
 
-    expect(membersMobileIconTriggerHtml).toContain('aria-label="Bulk import members"');
+    expect(membersMobileIconTriggerHtml).toContain('aria-label="Quick Migration"');
     expect(membersMobileIconTriggerHtml).toContain("hidden md:inline");
   });
 });

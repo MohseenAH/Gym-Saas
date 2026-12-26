@@ -543,7 +543,7 @@ export function SetupOnboardingModal({
                     Need help getting started?
                   </div>
                   <div className="hidden sm:block text-xs text-muted-foreground">
-                    Step-by-step guides for plans, members, and bulk CSV import.
+                    Step-by-step guides for plans, members, and Quick Migration.
                   </div>
                 </div>
               </div>
@@ -570,7 +570,7 @@ export function SetupOnboardingModal({
                   onClick={() => openHelpGuide("bulk-import")}
                   className="min-h-[44px] md:min-h-[38px] px-3 py-2 rounded-[10px] bg-card hover:bg-hover border border-border text-xs font-semibold text-foreground flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left"
                 >
-                  <span className="truncate">Bulk import members</span>
+                  <span className="truncate">Quick Migration</span>
                   <FileSpreadsheet className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                 </button>
               </div>
@@ -648,7 +648,7 @@ export function DashboardHelpSupportBar({ gymId }: { gymId: string }) {
               Help &amp; Support
             </h2>
             <p className="text-xs text-muted-foreground truncate">
-              Guides for plans, member onboarding, and bulk import
+              Guides for plans, member onboarding, and Quick Migration
             </p>
           </div>
         </div>
@@ -673,7 +673,7 @@ export function DashboardHelpSupportBar({ gymId }: { gymId: string }) {
             onClick={() => openGuide("bulk-import")}
             className="px-2.5 py-1.5 rounded-lg bg-muted hover:bg-hover border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer"
           >
-            Bulk import
+            Quick Migration
           </button>
           <a
             href={COMPANY_CONTACT.whatsappUrl}

@@ -65,7 +65,7 @@ describe("SetupOnboardingModal & DashboardHelpSupportBar", () => {
     expect(html).toContain("2. Add Members");
     expect(html).toContain("How to create plans");
     expect(html).toContain("How to add members");
-    expect(html).toContain("Bulk import members");
+    expect(html).toContain("Quick Migration");
     expect(html).toContain("Contact Support");
   });
 
@@ -119,7 +119,7 @@ describe("SetupOnboardingModal & DashboardHelpSupportBar", () => {
     expect(html).toContain("Help &amp; Support");
     expect(html).toContain("How to create plans");
     expect(html).toContain("How to add members");
-    expect(html).toContain("Bulk import");
+    expect(html).toContain("Quick Migration");
     expect(html).toContain("Contact Support");
   });
 });

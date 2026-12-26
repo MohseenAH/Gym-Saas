@@ -21,7 +21,19 @@ import {
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { recordPaymentAction } from "@/lib/actions/payments";
-import { formatDate, getTodayIST } from "@/lib/utils";
+import { getTodayIST } from "@/lib/utils";
+
+export interface RecordPaymentContractOption {
+  id: string;
+  planName: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  status?: string | null;
+  isImported?: boolean;
+  /** Current confirmed due in INR, or null when opening balance is unknown. */
+  currentDue: number | null;
+  isBalanceKnown: boolean;
+}
 
 export interface RecordPaymentMemberOption {
   id: string;
@@ -29,6 +41,62 @@ export interface RecordPaymentMemberOption {
   phone: string;
   branchId: string;
   avatarUrl?: string | null;
+  contracts?: RecordPaymentContractOption[];
+}
+
+export interface ResolvedContractSelectionState {
+  unpaidKnownContracts: RecordPaymentContractOption[];
+  unknownBalanceContracts: RecordPaymentContractOption[];
+  paidContracts: RecordPaymentContractOption[];
+  autoSelectedId: string;
+  requiresExplicitChoice: boolean;
+  hasPayableContract: boolean;
+}
+
+export function resolveContractSelectionState(
+  contracts?: RecordPaymentContractOption[]
+): ResolvedContractSelectionState {
+  const list = contracts || [];
+  const unpaidKnownContracts: RecordPaymentContractOption[] = [];
+  const unknownBalanceContracts: RecordPaymentContractOption[] = [];
+  const paidContracts: RecordPaymentContractOption[] = [];
+
+  for (const c of list) {
+    if (!c.isBalanceKnown || c.currentDue === null || !Number.isFinite(c.currentDue)) {
+      unknownBalanceContracts.push(c);
+    } else if (c.currentDue > 0) {
+      unpaidKnownContracts.push(c);
+    } else {
+      paidContracts.push(c);
+    }
+  }
+
+  return {
+    unpaidKnownContracts,
+    unknownBalanceContracts,
+    paidContracts,
+    autoSelectedId: unpaidKnownContracts.length === 1 ? unpaidKnownContracts[0].id : "",
+    requiresExplicitChoice: unpaidKnownContracts.length > 1,
+    hasPayableContract: unpaidKnownContracts.length > 0,
+  };
+}
+
+function formatContractRange(startDate?: string | null, endDate?: string | null): string {
+  const fmt = (raw?: string | null) => {
+    if (!raw || !/^\d{4}-\d{2}-\d{2}/.test(raw)) return null;
+    const [y, m, d] = raw.slice(0, 10).split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  };
+  const s = fmt(startDate);
+  const e = fmt(endDate);
+  if (s && e) return `${s} – ${e}`;
+  return s || e || "";
 }
 
 interface RecordPaymentModalProps {
@@ -108,10 +176,20 @@ function RecordPaymentModalInner({
   const [memberQuery, setMemberQuery] = useState("");
   const [memberDropdownOpen, setMemberDropdownOpen] = useState(false);
   const memberPickerRef = useRef<HTMLDivElement>(null);
+  const memberDropdownOpenRef = useRef(false);
+  const handleCloseRef = useRef<() => void>(() => {});
   const paymentIdemKeyRef = useRef<string | null>(null);
   const paymentIdemDraftRef = useRef<string | null>(null);
 
   const [amount, setAmount] = useState<string>(initialAmount);
+  const [selectedMembershipId, setSelectedMembershipId] = useState<string>(() => {
+    const startMemberId = initialMemberId || members[0]?.id || "";
+    if (initialMembershipId && startMemberId === initialMemberId) {
+      return initialMembershipId;
+    }
+    const startMember = members.find((m) => m.id === startMemberId);
+    return resolveContractSelectionState(startMember?.contracts).autoSelectedId;
+  });
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethodValue>("cash");
   const [paymentDate, setPaymentDate] = useState<string>(getTodayIST());
@@ -122,6 +200,49 @@ function RecordPaymentModalInner({
     [members, memberId]
   );
   const branchId = selectedMember?.branchId || branches[0]?.id || "";
+
+  const memberContracts = selectedMember?.contracts;
+  const hasContractMetadata = memberContracts !== undefined;
+  const contractState = useMemo(
+    () => resolveContractSelectionState(memberContracts),
+    [memberContracts]
+  );
+
+  const isMembershipLockedByCaller = Boolean(
+    initialMembershipId && memberId === initialMemberId
+  );
+
+  const effectiveMembershipId = useMemo(() => {
+    if (isMembershipLockedByCaller) {
+      return initialMembershipId || "";
+    }
+    if (!hasContractMetadata) {
+      return "";
+    }
+    if (
+      selectedMembershipId &&
+      contractState.unpaidKnownContracts.some((c) => c.id === selectedMembershipId)
+    ) {
+      return selectedMembershipId;
+    }
+    return contractState.autoSelectedId;
+  }, [
+    isMembershipLockedByCaller,
+    initialMembershipId,
+    hasContractMetadata,
+    selectedMembershipId,
+    contractState,
+  ]);
+
+  const selectedContract = useMemo(() => {
+    if (!hasContractMetadata || !effectiveMembershipId) return null;
+    return (memberContracts || []).find((c) => c.id === effectiveMembershipId) || null;
+  }, [hasContractMetadata, memberContracts, effectiveMembershipId]);
+
+  const isPaymentBlockedByContracts =
+    hasContractMetadata &&
+    !isMembershipLockedByCaller &&
+    !contractState.hasPayableContract;
 
   const filteredMembers = useMemo(() => {
     const q = memberQuery.trim().toLowerCase();
@@ -137,6 +258,12 @@ function RecordPaymentModalInner({
     });
   }, [members, memberQuery]);
 
+  // Keep refs fresh so the scroll-lock effect only runs when isOpen toggles
+  useEffect(() => {
+    memberDropdownOpenRef.current = memberDropdownOpen;
+    handleCloseRef.current = handleClose;
+  });
+
   // Body scroll lock & Escape key handling
   useEffect(() => {
     if (!isOpen) return;
@@ -145,12 +272,12 @@ function RecordPaymentModalInner({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (memberDropdownOpen) {
+        if (memberDropdownOpenRef.current) {
           setMemberDropdownOpen(false);
           return;
         }
         e.preventDefault();
-        handleClose();
+        handleCloseRef.current();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -158,8 +285,7 @@ function RecordPaymentModalInner({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, memberDropdownOpen]);
+  }, [isOpen]);
 
   // Close member dropdown on outside click
   useEffect(() => {
@@ -185,6 +311,8 @@ function RecordPaymentModalInner({
     setMemberDropdownOpen(false);
     if (!memberId && members[0]?.id) {
       setMemberId(members[0].id);
+      const nextState = resolveContractSelectionState(members[0]?.contracts);
+      setSelectedMembershipId(nextState.autoSelectedId);
     }
     if (!isControlled) {
       setInternalOpen(true);
@@ -230,10 +358,42 @@ function RecordPaymentModalInner({
       return;
     }
 
-    const scopedMembershipId =
-      initialMembershipId && memberId === initialMemberId
-        ? initialMembershipId
-        : null;
+    const scopedMembershipId = isMembershipLockedByCaller
+      ? initialMembershipId || null
+      : effectiveMembershipId || null;
+
+    if (hasContractMetadata && !isMembershipLockedByCaller) {
+      if (!contractState.hasPayableContract) {
+        setError(
+          contractState.unknownBalanceContracts.length > 0
+            ? "No contract with a confirmed balance due. Unknown-balance imported contracts cannot accept direct payments."
+            : "All recorded contracts for this member are fully paid."
+        );
+        return;
+      }
+      if (!scopedMembershipId) {
+        setError("Please select the membership contract to apply this payment to.");
+        return;
+      }
+      if (
+        !selectedContract ||
+        !selectedContract.isBalanceKnown ||
+        selectedContract.currentDue === null
+      ) {
+        setError("Cannot record payment against a contract with an unknown opening balance.");
+        return;
+      }
+      if (selectedContract.currentDue <= 0) {
+        setError("Selected contract has no remaining balance due.");
+        return;
+      }
+      if (numAmount > selectedContract.currentDue + 0.001) {
+        setError(
+          `Payment amount exceeds outstanding dues (₹${selectedContract.currentDue.toLocaleString("en-IN")} remaining).`
+        );
+        return;
+      }
+    }
 
     const draftSignature = `${memberId}|${scopedMembershipId || ""}|${numAmount}|${paymentMethod}|${paymentDate}|${notes.trim()}`;
     if (!paymentIdemKeyRef.current || paymentIdemDraftRef.current !== draftSignature) {
@@ -297,25 +457,6 @@ function RecordPaymentModalInner({
 
   const modalContent = (() => {
     if (!isOpen || typeof document === "undefined") return null;
-    const parsedPreviewAmount = parseFloat(amount);
-    const hasValidPreviewAmount =
-      Number.isFinite(parsedPreviewAmount) && parsedPreviewAmount > 0;
-    const selectedMethodLabel =
-      PAYMENT_METHODS.find((m) => m.value === paymentMethod)?.label ||
-      paymentMethod;
-    const formattedPreviewDate =
-      paymentDate && !Number.isNaN(new Date(paymentDate).getTime())
-        ? formatDate(paymentDate)
-        : "Not set";
-    const isReadyToRecord =
-      Boolean(selectedMember) && hasValidPreviewAmount && Boolean(paymentDate);
-    const readinessHint = !selectedMember
-      ? "Select a gym member to continue."
-      : !hasValidPreviewAmount
-      ? "Enter an amount greater than ₹0 to record."
-      : !paymentDate
-      ? "Select a valid payment date."
-      : "Ready to record payment and generate receipt.";
 
     return createPortal(
           <div
@@ -329,7 +470,7 @@ function RecordPaymentModalInner({
               }
             }}
           >
-            <div className="relative w-full max-h-[90dvh] md:max-h-[calc(100dvh-40px)] md:max-w-[92vw] lg:max-w-[740px] bg-card text-foreground border-t border-border md:border md:border-border/90 rounded-t-[20px] md:rounded-[14px] shadow-[var(--shadow-popover)] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-[0.98] duration-150 motion-reduce:animate-none">
+            <div className="relative w-full max-h-[90dvh] md:max-h-[calc(100dvh-40px)] md:max-w-[520px] bg-card text-foreground border-t border-border md:border md:border-border/90 rounded-t-[20px] md:rounded-[14px] shadow-[var(--shadow-popover)] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 md:zoom-in-[0.98] duration-150 motion-reduce:animate-none">
               {/* Mobile bottom-sheet handle indicator */}
               <div
                 aria-hidden="true"
@@ -416,9 +557,7 @@ function RecordPaymentModalInner({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(240px,0.85fr)] gap-5 items-start">
-                      {/* Left Column: Core Payment Fields */}
-                      <div className="min-w-0 space-y-3.5">
+                    <div className="space-y-3.5">
                         {/* Searchable Member Selection */}
                         <div ref={memberPickerRef} className="relative">
                           <label
@@ -482,9 +621,9 @@ function RecordPaymentModalInner({
                                 </button>
                               </div>
 
-                              {/* Selected Member Summary Card (mobile/tablet only; desktop shows in right sticky summary card) */}
+                              {/* Selected Member Chip */}
                               {selectedMember && !memberDropdownOpen && (
-                                <div className="mt-2 lg:hidden flex items-center gap-2.5 px-3 py-2.5 rounded-[11px] bg-card-elevated border border-border">
+                                <div className="mt-2 flex items-center gap-2.5 px-3 py-2 rounded-[11px] bg-card-elevated border border-border">
                                   {selectedMember.avatarUrl ? (
                                     /* eslint-disable-next-line @next/next/no-img-element */
                                     <img
@@ -534,6 +673,9 @@ function RecordPaymentModalInner({
                                           aria-selected={isSelected}
                                           onClick={() => {
                                             setMemberId(m.id);
+                                            const nextState = resolveContractSelectionState(m.contracts);
+                                            setSelectedMembershipId(nextState.autoSelectedId);
+                                            setError(null);
                                             setMemberDropdownOpen(false);
                                             setMemberQuery("");
                                           }}
@@ -575,6 +717,106 @@ function RecordPaymentModalInner({
                             </>
                           )}
                         </div>
+
+                        {/* Contract / Membership Allocation Selector */}
+                        {hasContractMetadata &&
+                          !isMembershipLockedByCaller &&
+                          (memberContracts?.length || 0) > 0 && (
+                            <div className="space-y-1.5">
+                              <label
+                                htmlFor="record-payment-membership"
+                                className="block text-sm font-medium text-foreground"
+                              >
+                                Membership contract
+                                {contractState.hasPayableContract && (
+                                  <span className="ml-0.5 text-destructive-foreground">*</span>
+                                )}
+                              </label>
+                              <select
+                                id="record-payment-membership"
+                                aria-label="Membership contract"
+                                value={effectiveMembershipId}
+                                disabled={!contractState.hasPayableContract}
+                                onChange={(e) => {
+                                  setSelectedMembershipId(e.target.value);
+                                  setError(null);
+                                }}
+                                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                              >
+                                {!contractState.hasPayableContract ? (
+                                  <option value="">
+                                    No contract with confirmed dues available
+                                  </option>
+                                ) : contractState.requiresExplicitChoice ? (
+                                  <option value="">Select unpaid contract…</option>
+                                ) : null}
+                                {(memberContracts || []).map((c) => {
+                                  const isUnknown =
+                                    !c.isBalanceKnown || c.currentDue === null;
+                                  const isPaid =
+                                    !isUnknown && (c.currentDue ?? 0) <= 0;
+                                  const range = formatContractRange(
+                                    c.startDate,
+                                    c.endDate
+                                  );
+                                  const statusText = isUnknown
+                                    ? "Unknown balance (cannot collect)"
+                                    : isPaid
+                                      ? "Paid (₹0 due)"
+                                      : `₹${(c.currentDue ?? 0).toLocaleString("en-IN")} due`;
+                                  return (
+                                    <option
+                                      key={c.id}
+                                      value={c.id}
+                                      disabled={isUnknown || isPaid}
+                                    >
+                                      {c.planName}
+                                      {range ? ` (${range})` : ""}
+                                      {c.isImported ? " · Imported" : ""} — {statusText}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+
+                              {selectedContract &&
+                                selectedContract.isBalanceKnown &&
+                                selectedContract.currentDue !== null &&
+                                selectedContract.currentDue > 0 && (
+                                  <p className="text-xs text-muted-foreground tabular-nums">
+                                    {contractState.unpaidKnownContracts.length === 1
+                                      ? "Auto-selected unpaid contract · "
+                                      : "Selected contract · "}
+                                    <span className="font-semibold text-foreground">
+                                      ₹{selectedContract.currentDue.toLocaleString("en-IN")} remaining
+                                    </span>
+                                  </p>
+                                )}
+
+                              {contractState.unknownBalanceContracts.length > 0 && (
+                                <p className="text-xs font-medium text-warning-foreground bg-warning-bg border border-warning-border rounded-[10px] px-3 py-2">
+                                  {contractState.unknownBalanceContracts.length === 1
+                                    ? "1 imported contract has an unknown opening balance and cannot accept direct payments."
+                                    : `${contractState.unknownBalanceContracts.length} imported contracts have unknown opening balances and cannot accept direct payments.`}
+                                </p>
+                              )}
+
+                              {!contractState.hasPayableContract &&
+                                contractState.paidContracts.length > 0 &&
+                                contractState.unknownBalanceContracts.length === 0 && (
+                                  <p className="text-xs font-medium text-info-foreground bg-info-bg border border-info-border rounded-[10px] px-3 py-2">
+                                    All recorded contracts for this member are fully paid.
+                                  </p>
+                                )}
+                            </div>
+                          )}
+
+                        {hasContractMetadata &&
+                          !isMembershipLockedByCaller &&
+                          (memberContracts?.length || 0) === 0 && (
+                            <p className="text-xs font-medium text-warning-foreground bg-warning-bg border border-warning-border rounded-[10px] px-3 py-2">
+                              This member has no assigned membership contract with confirmed dues.
+                            </p>
+                          )}
 
                         {/* Amount Collected & Payment Date */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -686,94 +928,6 @@ function RecordPaymentModalInner({
                             {notes.length} / 500
                           </div>
                         </div>
-                      </div>
-
-                      {/* Right Column: Elevated Sticky Payment Summary Card */}
-                      <aside
-                        aria-label="Payment summary"
-                        className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2.5 lg:sticky lg:top-0"
-                      >
-                        <div className="text-sm font-semibold text-foreground">
-                          Payment summary
-                        </div>
-
-                        {selectedMember ? (
-                          <div className="flex items-center gap-2.5 pb-2.5 border-b border-divider">
-                            {selectedMember.avatarUrl ? (
-                              /* eslint-disable-next-line @next/next/no-img-element */
-                              <img
-                                src={selectedMember.avatarUrl}
-                                alt={selectedMember.fullName}
-                                className="w-9 h-9 rounded-full object-cover border border-border shrink-0"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-accent text-accent-foreground border border-border/80 flex items-center justify-center text-xs font-bold shrink-0">
-                                {getInitials(selectedMember.fullName)}
-                              </div>
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs sm:text-sm font-semibold text-foreground truncate">
-                                {selectedMember.fullName}
-                              </div>
-                              <div className="text-xs text-muted-foreground truncate">
-                                {selectedMember.phone}
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="pb-2.5 border-b border-divider text-xs text-muted-foreground">
-                            No member selected yet.
-                          </div>
-                        )}
-
-                        <div className="space-y-2 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-muted-foreground">Date</span>
-                            <span className="font-semibold text-foreground text-right tabular-nums">
-                              {formattedPreviewDate}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-muted-foreground">Method</span>
-                            <span className="font-semibold text-foreground text-right truncate">
-                              {selectedMethodLabel}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                            <span className="font-semibold text-foreground">
-                              Amount
-                            </span>
-                            <span className="text-base font-bold text-foreground tabular-nums">
-                              ₹
-                              {(hasValidPreviewAmount ? parsedPreviewAmount : 0).toLocaleString(
-                                "en-IN",
-                                {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                }
-                              )}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div
-                          className={`pt-2 border-t border-divider flex items-start gap-2 text-xs leading-snug ${
-                            isReadyToRecord
-                              ? "text-success-foreground"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          <CheckCircle2
-                            className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                              isReadyToRecord
-                                ? "text-success-foreground"
-                                : "text-muted-foreground/70"
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span>{readinessHint}</span>
-                        </div>
-                      </aside>
                     </div>
                   </div>
 
@@ -789,7 +943,7 @@ function RecordPaymentModalInner({
                     </button>
                     <button
                       type="submit"
-                      disabled={loading || members.length === 0}
+                      disabled={loading || members.length === 0 || isPaymentBlockedByContracts}
                       className="flex-[1.5] sm:flex-1 min-h-[44px] md:min-h-0 md:h-10 flex items-center justify-center gap-2 px-5 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold rounded-[10px] shadow-[var(--shadow-card)] transition-all disabled:opacity-50 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {loading ? (

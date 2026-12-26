@@ -224,6 +224,19 @@ export default async function FollowUpsPage({
         error: null,
       });
 
+  const staffProfilesPromise = canAccessFollowUpPersistence
+    ? supabase
+        .from("gym_users")
+        .select("user_id, profiles(id, full_name)")
+        .eq("gym_id", gymId)
+    : Promise.resolve({
+        data: [] as Array<{
+          user_id: string | null;
+          profiles: { id?: string; full_name?: string | null } | null;
+        }>,
+        error: null,
+      });
+
   const [
     membershipsRes,
     membersRes,
@@ -232,6 +245,7 @@ export default async function FollowUpsPage({
     statesRes,
     activitiesRes,
     scriptsRes,
+    staffProfilesRes,
   ] = await Promise.all([
     membershipsQuery,
     membersQuery,
@@ -240,6 +254,7 @@ export default async function FollowUpsPage({
     statesPromise,
     activitiesPromise,
     scriptsPromise,
+    staffProfilesPromise,
   ]);
 
   const rawMembers = membersRes.data || [];
@@ -259,20 +274,29 @@ export default async function FollowUpsPage({
   const rawActivities = dbPersistenceReady ? activitiesRes.data || [] : [];
   const rawCustomScripts = dbPersistenceReady ? scriptsRes.data || [] : [];
 
-  // Resolve actor names for recorded activities without exposing unrelated user profiles
+  // Resolve actor names for recorded activities using staff profiles loaded in parallel
   const actorNameMap = new Map<string, string>();
-  const actorIds = Array.from(
+  if (authContext.userId && authContext.profile?.full_name) {
+    actorNameMap.set(authContext.userId, authContext.profile.full_name);
+  }
+  for (const su of staffProfilesRes.data || []) {
+    const prof = su.profiles as unknown as { id?: string; full_name?: string | null } | null;
+    if (su.user_id && prof?.full_name) {
+      actorNameMap.set(su.user_id, prof.full_name);
+    }
+  }
+  const missingActorIds = Array.from(
     new Set(
       rawActivities
         .map((a) => a.recorded_by as string | null)
-        .filter((id): id is string => Boolean(id))
+        .filter((id): id is string => Boolean(id) && !actorNameMap.has(id as string))
     )
   );
-  if (actorIds.length > 0) {
+  if (missingActorIds.length > 0) {
     const { data: profilesData } = await supabase
       .from("profiles")
       .select("id, full_name")
-      .in("id", actorIds);
+      .in("id", missingActorIds);
     (profilesData || []).forEach((p) => {
       if (p.id && p.full_name) actorNameMap.set(p.id, p.full_name);
     });

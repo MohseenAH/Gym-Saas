@@ -266,7 +266,7 @@ export function LandingWorkflowSection() {
     { icon: <Users size={22} aria-hidden="true" />, title: "Create plans" },
     {
       icon: <FileSpreadsheet size={22} aria-hidden="true" />,
-      title: "Import members",
+      title: "Quick Migration",
     },
     { icon: <ScanLine size={22} aria-hidden="true" />, title: "Run your gym" },
     {

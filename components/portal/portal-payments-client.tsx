@@ -56,6 +56,7 @@ export function PortalPaymentsClient({
   function openReceipt(p: PortalPaymentItem) {
     setSelectedReceipt({
       id: p.id,
+      receiptNumber: p.receiptNumber,
       gymName,
       gymPhone: readOnlyReceiptsOnly ? undefined : gymPhone,
       gymEmail: readOnlyReceiptsOnly ? undefined : gymEmail,

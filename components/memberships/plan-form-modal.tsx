@@ -261,7 +261,7 @@ function PlanFormBody(props: PlanFormModalProps) {
           : "Modify an existing membership package."
       }
       icon={mode === "create" ? <Layers className="w-5 h-5" /> : <Edit2 className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[720px]"
+      maxWidthClass="md:max-w-[520px]"
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
@@ -312,11 +312,8 @@ function PlanFormBody(props: PlanFormModalProps) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(250px,0.85fr)] gap-5 items-start">
-          {/* Left Column: Plan Configuration Controls */}
-          <div className="space-y-4 min-w-0">
-            {/* Section 1: Plan Information */}
-            <section className="space-y-3.5">
+        {/* Section 1: Plan Information */}
+        <section className="space-y-3.5">
               <div className="flex items-center gap-2 border-b border-divider pb-1.5">
                 <h3 className="text-sm font-semibold text-foreground">
                   Plan information
@@ -496,100 +493,35 @@ function PlanFormBody(props: PlanFormModalProps) {
                   className="w-full px-3 py-2 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors resize-y"
                 />
               </div>
-            </section>
-          </div>
 
-          {/* Right Column: Live Plan Preview & Availability Card */}
-          <aside className="space-y-3.5 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
-            <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2.5 text-xs sm:text-sm">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-divider">
-                <span className="text-sm font-semibold text-foreground">
-                  Plan preview
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
-                    isActive
-                      ? "bg-success-bg text-success-foreground border-success-border"
-                      : "bg-muted text-muted-foreground border-border"
+              {/* Active / Archived Status Toggle */}
+              <div className="flex items-center justify-between gap-3 p-3.5 bg-card-elevated rounded-[11px] border border-border">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-foreground">Plan availability</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    {isActive
+                      ? "Active — available for member enrollment"
+                      : "Archived — hidden from new assignments"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isActive}
+                  aria-label="Toggle plan active status"
+                  onClick={() => setIsActive(!isActive)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${
+                    isActive ? "bg-primary" : "bg-border-strong"
                   }`}
                 >
-                  {isActive ? "Active" : "Archived"}
-                </span>
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-primary-foreground transition-transform ${
+                      isActive ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
               </div>
-
-              <div className="space-y-1">
-                <div className="text-sm font-bold text-foreground [overflow-wrap:anywhere]">
-                  {name.trim() || "Untitled Plan"}
-                </div>
-                {description.trim() && (
-                  <p className="text-xs text-muted-foreground line-clamp-3">
-                    {description.trim()}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                <span className="text-muted-foreground">Duration</span>
-                <span className="font-semibold text-foreground tabular-nums">
-                  {isCustomDuration ? parseInt(customDaysInput, 10) || 0 : durationDays} days
-                </span>
-              </div>
-
-              {branches.length > 0 && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Branch</span>
-                  <span className="font-semibold text-foreground text-right truncate max-w-[150px]">
-                    {branches.find((b) => b.id === branchId)?.name || "—"}
-                  </span>
-                </div>
-              )}
-
-              {editPlan && typeof editPlan.usageCount === "number" && editPlan.usageCount > 0 && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Active Contracts</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {editPlan.usageCount}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                <span className="font-semibold text-foreground">Price</span>
-                <span className="text-base font-bold text-foreground tabular-nums">
-                  ₹{!isNaN(parsedPrice) && parsedPrice >= 0 ? parsedPrice.toLocaleString("en-IN") : "0"}
-                </span>
-              </div>
-            </div>
-
-            {/* Active / Archived Status Toggle */}
-            <div className="flex items-center justify-between gap-3 p-3.5 bg-card-elevated rounded-[11px] border border-border">
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-foreground">Plan availability</div>
-                <div className="text-xs text-muted-foreground mt-0.5">
-                  {isActive
-                    ? "Active — available for member enrollment"
-                    : "Archived — hidden from new assignments"}
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isActive}
-                aria-label="Toggle plan active status"
-                onClick={() => setIsActive(!isActive)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${
-                  isActive ? "bg-primary" : "bg-border-strong"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-primary-foreground transition-transform ${
-                    isActive ? "translate-x-6" : "translate-x-1"
-                  }`}
-                />
-              </button>
-            </div>
-          </aside>
-        </div>
+            </section>
       </form>
     </ResponsiveMemberDialog>
   );

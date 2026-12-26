@@ -179,11 +179,6 @@ export function BranchFormDialog({
       : "Update the details of this gym branch.");
 
   const formId = `branch-form-${mode}-${initialBranch?.id || "new"}`;
-  const trimmedPreviewName = name.trim();
-  const trimmedPreviewAddress = address.trim();
-  const trimmedPreviewCity = city.trim();
-  const isMainBranch = mode === "edit" && Boolean(initialBranch?.isMain);
-  const previewIsActive = mode === "create" || isMainBranch || isActive;
 
   return (
     <ResponsiveMemberDialog
@@ -198,7 +193,7 @@ export function BranchFormDialog({
           <Building2 className="w-5 h-5" />
         )
       }
-      maxWidthClass="md:max-w-[720px]"
+      maxWidthClass="md:max-w-[500px]"
       showUnsavedConfirm={showUnsavedConfirm}
       onConfirmDiscard={handleConfirmDiscard}
       onCancelDiscard={() => setShowUnsavedConfirm(false)}
@@ -241,9 +236,8 @@ export function BranchFormDialog({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(230px,0.85fr)] gap-5 items-start">
-          {/* Left Column — Branch Details & Location */}
-          <div className="min-w-0 space-y-4">
+        {/* Branch Details & Location */}
+        <div className="min-w-0 space-y-4">
             {/* Branch Details */}
             <section className="space-y-3">
               <div className="min-w-0 space-y-1.5">
@@ -389,77 +383,6 @@ export function BranchFormDialog({
                 </div>
               </div>
             </section>
-          </div>
-
-          {/* Right Column — Live Branch Summary / Preview Card */}
-          <aside className="min-w-0 rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
-                <Building2 className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">Branch preview</span>
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 inline-flex items-center gap-1.5 ${
-                  previewIsActive
-                    ? "bg-success-bg border-success-border text-success-foreground"
-                    : "bg-muted border-border text-muted-foreground"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    previewIsActive ? "bg-success" : "bg-muted-foreground"
-                  }`}
-                />
-                {isMainBranch
-                  ? "Main Branch"
-                  : previewIsActive
-                  ? "Active"
-                  : "Inactive"}
-              </span>
-            </div>
-
-            <div className="space-y-1.5">
-              <div
-                className={`text-sm sm:text-base font-semibold leading-snug break-words ${
-                  trimmedPreviewName
-                    ? "text-foreground"
-                    : "text-muted-foreground"
-                }`}
-              >
-                {trimmedPreviewName || "Untitled Branch"}
-              </div>
-
-              <div className="flex items-start gap-2 text-xs text-muted-foreground">
-                <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                <div className="min-w-0 space-y-0.5">
-                  {trimmedPreviewAddress || trimmedPreviewCity ? (
-                    <>
-                      {trimmedPreviewAddress && (
-                        <p className="text-foreground/90 break-words leading-snug">
-                          {trimmedPreviewAddress}
-                        </p>
-                      )}
-                      {trimmedPreviewCity && (
-                        <p className="text-muted-foreground break-words leading-snug">
-                          {trimmedPreviewCity}
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <p>No location added yet</p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <p className="pt-2.5 border-t border-divider text-xs leading-snug text-muted-foreground">
-              {mode === "create"
-                ? "New branches start active and can be assigned to staff immediately."
-                : isMainBranch
-                ? "Primary branch for your workspace. Main branches stay active."
-                : "Changes take effect across your workspace once saved."}
-            </p>
-          </aside>
         </div>
       </form>
     </ResponsiveMemberDialog>

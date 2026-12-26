@@ -36,10 +36,16 @@ export default async function ReportsPage({
   params,
   searchParams,
 }: ReportsPageProps) {
-  const { gymId } = await params;
-  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const [{ gymId }, resolvedSearchParams, cookieStore] = await Promise.all([
+    params,
+    searchParams ? searchParams : Promise.resolve({} as { tab?: string; branchId?: string }),
+    cookies(),
+  ]);
 
-  const authContext = await getCachedGymAuthContext(gymId);
+  const [authContext, supabase] = await Promise.all([
+    getCachedGymAuthContext(gymId),
+    createClient(),
+  ]);
   if (!hasCapability(authContext.role, "reports:view")) {
     redirect(`/app/${gymId}/attendance`);
   }
@@ -55,7 +61,6 @@ export default async function ReportsPage({
       ? (requestedTab as UnifiedReportTab)
       : "overview";
 
-  const cookieStore = await cookies();
   const cookieBranch = cookieStore.get(`gymapra_branch_${gymId}`)?.value;
   const requestedBranchId =
     resolvedSearchParams.branchId !== undefined
@@ -72,8 +77,6 @@ export default async function ReportsPage({
   const effectiveBranchIds = branchContext.effectiveBranchIds;
   const activeBranchFilterIds = selectedBranchId ? [selectedBranchId] : effectiveBranchIds;
   const hasBranchScope = activeBranchFilterIds.length > 0;
-
-  const supabase = await createClient();
 
   interface DbMember {
     id: string;

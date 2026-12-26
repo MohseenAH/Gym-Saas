@@ -22,6 +22,7 @@ import { saveOfferAction } from "@/lib/actions/offers";
 import { OfferItem } from "@/lib/validations/offers";
 import { formatDisplayDate } from "@/lib/member-form-utils";
 import { getTodayIST } from "@/lib/utils";
+import { OFFERS_ENABLED } from "@/lib/navigation/app-nav";
 
 export interface PlanDetailItem {
   id: string;
@@ -766,7 +767,8 @@ export function PlansManagerClient({
         )}
       </section>
 
-      {/* SECTION 2: Offers List Below */}
+      {/* SECTION 2: Offers List Below (hidden when OFFERS_ENABLED=false) */}
+      {OFFERS_ENABLED && (
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[15.5px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground">
@@ -985,6 +987,7 @@ export function PlansManagerClient({
           </div>
         )}
       </section>
+      )}
 
       {/* Plan Modals */}
       <CreatePlanModal
@@ -1029,7 +1032,9 @@ export function PlansManagerClient({
         }}
       />
 
-      {/* Offer Modals */}
+      {/* Offer Modals (hidden when OFFERS_ENABLED=false) */}
+      {OFFERS_ENABLED && (
+      <>
       <CreateOfferModal
         gymId={gymId}
         availablePlans={activeAvailablePlans.map((p) => ({
@@ -1072,6 +1077,8 @@ export function PlansManagerClient({
           }
         }}
       />
+      </>
+      )}
     </div>
   );
 }

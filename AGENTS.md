@@ -8,47 +8,60 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-
 # Engineering Rules
 
 ## Think Before Coding
-Understand the problem and inspect relevant code.
-Find the root cause, not just the symptom.
-Never guess when evidence is available.
-Ask only when a consequential decision is blocked.
+- Understand the problem and inspect relevant code.
+- Find the root cause, not just the symptom.
+- Prefer evidence over assumptions.
+- Ask only when a consequential decision is blocked.
 
 ## Simplicity First
-Implement the smallest correct solution.
-Reuse existing code, architecture, and dependencies.
-Avoid speculative features and unnecessary abstractions.
+- Implement the smallest correct solution.
+- Reuse existing code, architecture, and dependencies.
+- Avoid speculative features, abstractions, and premature optimization.
 
 ## Surgical Changes
-Modify only what the task requires.
-Preserve working functionality and user changes.
-Do not refactor unrelated code or weaken security.
+- Modify only what the task requires.
+- Preserve working functionality and user changes.
+- Avoid unrelated refactoring.
+- Never weaken security or data integrity.
 
-## Goal-Driven Execution
-Define success, implement, verify, and stop.
-Fix root causes instead of applying temporary patches.
-Never hide errors or fabricate verification results.
+## Execution Modes
+- **BUILD:** Implement requested changes and perform targeted verification.
+- **CHECK:** Inspect, test, audit, or plan without modifying application source.
+- Default to direct execution for straightforward tasks.
+- Obtain approval before consequential architectural, security, or database changes.
 
 ## Resource Efficiency
+- Match investigation and reasoning depth to task complexity and risk.
+- Search relevant symbols before reading large files. Read targeted sections where sufficient.
+- Reuse previous findings, test results, scripts, and fixtures.
+- Test actual behavior before conducting broad implementation audits.
+- Fix confirmed defects; defer speculative improvements.
+- Avoid repeated investigations, redundant tool calls, and unnecessary subagents.
+- Run targeted verification first. Reserve comprehensive tests and builds for meaningful checkpoints.
+- Diagnose failed commands before retrying.
+- Avoid unnecessary documentation, temporary artifacts, and skills.
+- During parallel work, modify only assigned files and avoid competing builds or servers.
+- Stop when acceptance criteria are satisfied.
+- Report unexpected scope expansion instead of pursuing unrelated work.
+- If interrupted, provide a concise resumable checkpoint.
 
-- Use the smallest investigation necessary to complete the assigned task correctly.
-- Search for relevant symbols and files before reading large components. Read targeted sections instead of entire files where sufficient.
-- Reuse existing findings, test results and project context. Do not repeat completed investigations without new evidence.
-- Match reasoning depth and verification scope to task complexity and risk.
-- For routine UI changes, avoid repository-wide audits, architecture reviews and extensive planning.
-- Modify only assigned files. During parallel work, do not modify shared files without approval.
-- Run targeted verification first. Reserve full builds, repository-wide tests and exhaustive browser checks for batch completion or when explicitly required.
-- Do not repeatedly run failed commands without identifying and addressing the cause.
-- Use subagents only when their independent work provides substantial value.
-- Do not create unnecessary reports, temporary scripts, prototypes, documentation or skills.
-- Keep progress updates and final reports concise: changes, verification, blockers and untested behavior.
-- Stop when the acceptance criteria are satisfied. Do not pursue unrelated improvements.
-- If interrupted, provide a concise checkpoint so another session can resume without repeating the investigation.
+## Environment and Safety
+- Verify the target environment before database writes or integration tests.
+- Use isolated local or staging environments and synthetic test data.
+- Never modify production data, schemas, policies, or configuration without explicit approval.
+- Do not expose credentials or sensitive customer data.
+- Do not install dependencies, upgrade frameworks, commit, push, or deploy without authorization.
 
-Minimize total effort, including rework. Never sacrifice correctness, security or necessary verification to save credits.
+## Completion and Reporting
+- Define success, execute, verify, and stop.
+- Never hide errors or fabricate verification results.
+- Report changes, actual test results, blockers, and untested behavior.
+- Keep routine final reports under 300 words unless additional detail is necessary.
+
+Minimize total effort, including rework. Never sacrifice correctness, security, financial integrity, or necessary verification to conserve resources.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

@@ -12,6 +12,7 @@ import { PlanDetailItem } from "@/components/memberships/plans-manager-client";
 import { AssignableMember } from "@/components/memberships/assign-membership-modal";
 import { AssignableUnassignedMember } from "@/components/memberships/bulk-assign-modal";
 import { getTodayIST, resolveInitialMembershipsTab } from "@/lib/utils";
+import { OFFERS_ENABLED } from "@/lib/navigation/app-nav";
 import {
   classifyMembershipLifecycle,
   computeMembershipFinancials,
@@ -105,7 +106,9 @@ export default async function MembershipsPage({
         : Promise.resolve({ data: [], error: null }),
       membersQuery,
       membershipsQuery,
-      supabase.from("offers").select("*").eq("removed", false).eq("gym_id", gymId).order("created_at", { ascending: false }),
+      OFFERS_ENABLED
+        ? supabase.from("offers").select("*").eq("removed", false).eq("gym_id", gymId).order("created_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
   const hasReadError = Boolean(
@@ -412,9 +415,9 @@ export default async function MembershipsPage({
         gymName={authContext.gym.name}
         memberships={formattedMemberships}
         unassignedMembers={unassignedMembersList}
-        offersUnavailable={Boolean(offersRes.error)}
-        canManageOffers={authContext.role === "owner" || authContext.role === "partner"}
-        offers={(offersRes.data ?? []).map(o => ({
+        offersUnavailable={OFFERS_ENABLED ? Boolean(offersRes.error) : false}
+        canManageOffers={OFFERS_ENABLED && (authContext.role === "owner" || authContext.role === "partner")}
+        offers={OFFERS_ENABLED ? (offersRes.data ?? []).map(o => ({
           id: o.id, gymId: o.gym_id, title: o.title, discountType: o.discount_type,
           discountValue: Number(o.discount_value), maxDiscountAmount: o.max_discount_amount,
           applicablePlanIds: o.applicable_plan_ids, applicableBranchIds: o.applicable_branch_ids,
@@ -424,7 +427,7 @@ export default async function MembershipsPage({
             branches.find(b => b.id === id)?.name ?? "Other branch"),
           targetAudience: o.target_audience, usageLimit: o.usage_limit, usageCount: 0,
           validFrom: o.valid_from, validUntil: o.valid_until, isActive: o.is_active, createdAt: o.created_at,
-        }))}
+        })) : []}
         plans={availablePlans}
         detailedPlans={detailedPlans}
         branches={branches}

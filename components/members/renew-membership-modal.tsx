@@ -9,7 +9,6 @@ import {
   IndianRupee,
   Calendar,
   Lock,
-  Layers,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { renewMembershipAction } from "@/lib/actions/members";
@@ -243,7 +242,7 @@ export function RenewMembershipModal({
       title="Renew Membership"
       subtitle={`Purchase another membership period for ${memberName}.`}
       icon={<RefreshCw className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[760px]"
+      maxWidthClass="md:max-w-[540px]"
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
@@ -287,11 +286,52 @@ export function RenewMembershipModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.9fr)] gap-5 items-start">
-          {/* Left Column: Renewal & Payment Controls */}
-          <div className="space-y-4 min-w-0">
-            {/* Section 1: Renewal Details */}
-            <section className="space-y-3.5">
+        {/* Compact Member & Current Contract Strip */}
+        <div className="px-3.5 py-2.5 rounded-[11px] bg-card-elevated border border-border flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center text-xs font-bold shrink-0">
+              {getInitials(memberName)}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-foreground truncate flex items-center gap-1.5">
+                <span className="truncate">{memberName}</span>
+                {memberCode && (
+                  <span className="shrink-0 px-1.5 py-0.5 rounded-[6px] bg-muted text-[10.5px] font-semibold text-muted-foreground border border-border">
+                    {memberCode}
+                  </span>
+                )}
+              </div>
+              {currentMembership ? (
+                <div className="text-xs text-muted-foreground truncate tabular-nums">
+                  {currentMembership.planName} · Valid till {formatDate(currentMembership.endDate)}
+                  {typeof currentMembership.daysRemaining === "number" &&
+                    currentMembership.status === "active" &&
+                    currentMembership.daysRemaining >= 0 && (
+                      <span className="ml-1 text-primary font-semibold">
+                        ({currentMembership.daysRemaining}d left)
+                      </span>
+                    )}
+                </div>
+              ) : memberPhone ? (
+                <div className="text-xs text-muted-foreground truncate">{memberPhone}</div>
+              ) : null}
+            </div>
+          </div>
+          {currentMembership && (
+            <span
+              className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                currentMembership.status === "expired"
+                  ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
+                  : "bg-success-bg text-success-foreground border-success-border"
+              }`}
+            >
+              {currentMembership.status === "expired" ? "Expired" : "Active"}
+            </span>
+          )}
+        </div>
+
+        {/* Section 1: Renewal Details */}
+        <section className="space-y-3.5">
               <div className="border-b border-divider pb-1.5">
                 <h3 className="text-sm font-semibold text-foreground">
                   Renewal details
@@ -393,7 +433,7 @@ export function RenewMembershipModal({
                   Payment details
                 </h3>
                 {currentPlan && (
-                  <span className="text-xs font-bold text-foreground tabular-nums lg:hidden">
+                  <span className="text-xs font-bold text-foreground tabular-nums">
                     Total: ₹{currentPlan.price.toLocaleString("en-IN")}
                   </span>
                 )}
@@ -530,147 +570,39 @@ export function RenewMembershipModal({
                   className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                 />
               </div>
-            </section>
-          </div>
 
-          {/* Right Column: Sticky Member + Live Contract & Balance Reconciliation */}
-          <aside className="space-y-3.5 lg:sticky lg:top-0 lg:border-l lg:border-divider lg:pl-5 min-w-0">
-            {/* Member & Current Contract Card */}
-            <div className="p-3.5 rounded-[11px] bg-card-elevated border border-border space-y-3">
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-accent text-accent-foreground border border-border flex items-center justify-center text-xs font-bold shrink-0">
-                    {getInitials(memberName)}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-foreground truncate">{memberName}</div>
-                    {memberCode && (
-                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-[6px] bg-muted text-[10.5px] font-semibold text-muted-foreground border border-border">
-                        {memberCode}
-                      </span>
-                    )}
-                    {memberPhone && (
-                      <div className="text-xs text-muted-foreground truncate mt-0.5">{memberPhone}</div>
-                    )}
-                  </div>
-                </div>
-                {currentMembership && (
-                  <span
-                    className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                      currentMembership.status === "expired"
-                        ? "bg-destructive-bg text-destructive-foreground border-destructive-border"
-                        : "bg-success-bg text-success-foreground border-success-border"
-                    }`}
-                  >
-                    {currentMembership.status === "expired" ? "Expired" : "Active"}
-                  </span>
-                )}
-              </div>
-
-              {currentMembership && (
-                <div className="pt-2.5 border-t border-divider space-y-1.5 text-xs">
-                  <div className="text-sm font-semibold text-foreground">
-                    Current contract
-                  </div>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Layers className="w-3.5 h-3.5 text-primary shrink-0" />
-                    <span className="font-semibold text-foreground truncate">
-                      {currentMembership.planName}
+              {/* Compact Inline Balance Summary */}
+              {currentPlan && (
+                <div className="rounded-[10px] border border-border bg-card-elevated px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs">
+                  <div className="flex items-center gap-3 flex-wrap tabular-nums">
+                    <span className="text-muted-foreground">
+                      Price:{" "}
+                      <strong className="text-foreground font-semibold">
+                        ₹{currentPlan.price.toLocaleString("en-IN")}
+                      </strong>
+                    </span>
+                    <span className="text-muted-foreground">
+                      Collected:{" "}
+                      <strong className="text-success-foreground font-semibold">
+                        ₹{Math.max(0, Number(amountPaid) || 0).toLocaleString("en-IN")}
+                      </strong>
                     </span>
                   </div>
-                  <div className="text-muted-foreground tabular-nums">
-                    Valid Till:{" "}
-                    <span className="font-semibold text-foreground">
-                      {formatDate(currentMembership.endDate)}
+                  <div className="tabular-nums flex items-center gap-1.5">
+                    <span className="text-muted-foreground">Balance due:</span>
+                    <span
+                      className={`text-sm font-bold ${
+                        amountPaid >= currentPlan.price
+                          ? "text-success-foreground"
+                          : "text-warning-foreground"
+                      }`}
+                    >
+                      ₹{Math.max(0, currentPlan.price - (Number(amountPaid) || 0)).toLocaleString("en-IN")}
                     </span>
-                    {typeof currentMembership.daysRemaining === "number" &&
-                      currentMembership.status === "active" &&
-                      currentMembership.daysRemaining >= 0 && (
-                        <span className="ml-1.5 text-primary font-semibold">
-                          ({currentMembership.daysRemaining}d left)
-                        </span>
-                      )}
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Live Renewal & Balance Reconciliation Card */}
-            {currentPlan && (
-              <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
-                <div className="text-sm font-semibold text-foreground pb-1 border-b border-divider">
-                  Renewal summary
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Plan</span>
-                  <span className="font-semibold text-foreground text-right truncate max-w-[160px]">
-                    {currentPlan.name}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Duration</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    {currentPlan.durationDays} days
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Validity</span>
-                  <span className="font-semibold text-foreground text-right tabular-nums text-xs">
-                    {formatDate(effectiveStartDate)} – {computedEndDate ? formatDate(computedEndDate) : "—"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                  <span className="text-muted-foreground">Plan price</span>
-                  <span className="font-semibold text-foreground tabular-nums">
-                    ₹{currentPlan.price.toLocaleString("en-IN")}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Collected now</span>
-                  <span className="font-bold text-success-foreground tabular-nums">
-                    ₹{Math.max(0, Number(amountPaid) || 0).toLocaleString("en-IN")}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
-                  <span className="font-semibold text-foreground">Balance due</span>
-                  <span
-                    className={`text-base font-bold tabular-nums ${
-                      amountPaid >= currentPlan.price
-                        ? "text-success-foreground"
-                        : "text-warning-foreground"
-                    }`}
-                  >
-                    ₹{Math.max(0, currentPlan.price - (Number(amountPaid) || 0)).toLocaleString("en-IN")}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Payment Status Callout */}
-            {currentPlan && amountPaid >= currentPlan.price ? (
-              <div className="text-xs font-semibold text-success-foreground bg-success-bg border border-success-border rounded-[11px] p-3 flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>Full renewal payment received. Balance due: ₹0.</span>
-              </div>
-            ) : currentPlan && amountPaid > 0 && amountPaid < currentPlan.price ? (
-              <div className="text-xs font-semibold text-warning-foreground bg-warning-bg border border-warning-border rounded-[11px] p-3 flex items-start gap-2">
-                <IndianRupee className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  Partial payment: Remaining dues ₹
-                  {(currentPlan.price - amountPaid).toLocaleString("en-IN")}.
-                </span>
-              </div>
-            ) : currentPlan && amountPaid === 0 ? (
-              <div className="text-xs font-semibold text-accent-foreground bg-accent border border-primary/25 rounded-[11px] p-3 flex items-start gap-2">
-                <IndianRupee className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  Pay Later: Renewal active immediately. Full fee of ₹
-                  {currentPlan.price.toLocaleString("en-IN")} tracked as pending dues.
-                </span>
-              </div>
-            ) : null}
-          </aside>
-        </div>
+            </section>
       </form>
     </ResponsiveMemberDialog>
   );
