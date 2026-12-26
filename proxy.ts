@@ -30,6 +30,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   // Exclude only static paths. A dynamic app or API segment can also end in .png.
   matcher: [
-    "/((?!_next/static/|_next/image$|favicon\\.ico$|sw\\.js$|manifest\\.webmanifest$|coming-soon\\.css$|(?:brand|icons|images)/[^/]+\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static/|_next/image$|favicon\\.ico$|sitemap\\.xml$|robots\\.txt$|sw\\.js$|manifest\\.webmanifest$|coming-soon\\.css$|(?:brand|icons|images)/[^/]+\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
