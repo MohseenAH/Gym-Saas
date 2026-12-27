@@ -6,10 +6,13 @@ import {
   type ActiveBranchPlanRef,
 } from "@/lib/migration/plan-intent";
 import {
+  addDaysInclusiveIST,
   addDaysIST,
+  diffDaysInclusiveIST,
   parsePaymentStatusHint,
   parseSmartMigrationDate,
   parseSmartMigrationMoney,
+  subtractDaysInclusiveIST,
   subtractDaysIST,
   triangulateOpeningFinancials,
 } from "@/lib/migration/spreadsheet";
@@ -98,10 +101,34 @@ describe("Smart Migration Dates, Money & Financial Triangulation", () => {
     expect(parseSmartMigrationDate(46383).isoDate).toBe("2026-12-27");
   });
 
-  it("performs pure IST calendar date arithmetic", () => {
+  it("performs pure IST calendar date arithmetic and inclusive duration math", () => {
     expect(addDaysIST("2026-12-27", 30)).toBe("2027-01-26");
     expect(addDaysIST("2026-12-27", 90)).toBe("2027-03-27");
     expect(subtractDaysIST("2027-01-26", 30)).toBe("2026-12-27");
+
+    // Inclusive helpers match calculateMembershipEndDate (durationDays - 1)
+    expect(addDaysInclusiveIST("2026-12-01", 30)).toBe("2026-12-30");
+    expect(subtractDaysInclusiveIST("2026-12-30", 30)).toBe("2026-12-01");
+    expect(diffDaysInclusiveIST("2026-12-01", "2026-12-30")).toBe(30);
+    expect(addDaysInclusiveIST("2026-10-01", 90)).toBe("2026-12-29");
+    expect(diffDaysInclusiveIST("2026-10-01", "2026-12-29")).toBe(90);
+  });
+
+  it("matches standard GymApra plan names while keeping unknown labels unmatched", () => {
+    const stdPlans: ActiveBranchPlanRef[] = [
+      { id: "p-1m", name: "Monthly Standard", price: 1500, duration_days: 30 },
+      { id: "p-3m", name: "Quarterly Fitness", price: 4000, duration_days: 90 },
+      { id: "p-6m", name: "Half-Yearly Pro", price: 7500, duration_days: 180 },
+      { id: "p-12m", name: "Annual Transformation", price: 14000, duration_days: 365 },
+    ];
+    expect(resolvePlanForRow("Monthly Standard", stdPlans).plan?.id).toBe("p-1m");
+    expect(resolvePlanForRow("Quarterly Fitness", stdPlans).plan?.id).toBe("p-3m");
+    expect(resolvePlanForRow("Half-Yearly Pro", stdPlans).plan?.id).toBe("p-6m");
+    expect(resolvePlanForRow("Annual Transformation", stdPlans).plan?.id).toBe("p-12m");
+
+    const unknown = resolvePlanForRow("VIP Platinum Ultra 9999", stdPlans);
+    expect(unknown.source).toBe("needs_plan");
+    expect(unknown.plan).toBeNull();
   });
 
   it("strips Indian rupee formatting cleanly while keeping blanks null", () => {

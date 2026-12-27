@@ -23,6 +23,11 @@ import {
   validateCsvStructure,
   categorizePreviewRows,
 } from "@/components/members/bulk-import-modal";
+import {
+  buildExceptionRowsFromPreview,
+  computeResultMetrics,
+  computeReviewSummaryMetrics,
+} from "@/components/members/migration/migration-format";
 import type { PreviewImportRow } from "@/lib/actions/members";
 
 function makeRawRow(
@@ -251,5 +256,101 @@ describe("Quick Member Migration V2 — Spreadsheet Validation & Category Mappin
 
     expect(membersMobileIconTriggerHtml).toContain('aria-label="Quick Migration"');
     expect(membersMobileIconTriggerHtml).toContain("hidden md:inline");
+  });
+
+  it("computes strict non-exclusive review summary counts and server-reconciled result totals", () => {
+    const previewRows: PreviewImportRow[] = [
+      {
+        rowIndex: 1,
+        sourceRowNumber: 2,
+        rowId: "r-ready-plan",
+        raw: makeRawRow({ full_name: "A", phone: "9876543210", plan_name: "Monthly", start_date: "2026-12-01" }),
+        parsed: makeParsedRow({
+          fullName: "A",
+          phone: "9876543210",
+          planId: "p-1",
+          planName: "Monthly",
+          openingPaidAmount: 1000,
+          openingDueAmount: 500,
+        }),
+        status: "VALID",
+        reasons: [],
+        warnings: ["Expiry date auto-calculated from plan duration"],
+      },
+      {
+        rowIndex: 2,
+        sourceRowNumber: 3,
+        rowId: "r-ready-unassigned",
+        raw: makeRawRow({ full_name: "B", phone: "9876543211" }),
+        parsed: makeParsedRow({ fullName: "B", phone: "9876543211", planId: null }),
+        status: "VALID",
+        reasons: [],
+        warnings: [],
+      },
+      {
+        rowIndex: 3,
+        sourceRowNumber: 4,
+        rowId: "r-in-gym",
+        raw: makeRawRow({ full_name: "C", phone: "9876543212" }),
+        parsed: makeParsedRow({ fullName: "C", phone: "9876543212" }),
+        status: "ALREADY_EXISTS",
+        reasons: ["Member with this phone number already exists in this branch"],
+      },
+      {
+        rowIndex: 4,
+        sourceRowNumber: 5,
+        rowId: "r-in-file",
+        raw: makeRawRow({ full_name: "D", phone: "9876543210" }),
+        parsed: makeParsedRow({ fullName: "D", phone: "9876543210" }),
+        status: "INVALID",
+        reasons: ["Duplicate phone number within this import file (matches row 1)"],
+      },
+      {
+        rowIndex: 5,
+        sourceRowNumber: 6,
+        rowId: "r-defect",
+        raw: makeRawRow({ full_name: "E", phone: "9876543214", plan_name: "Monthly", joining_date: "2026-12-01" }),
+        parsed: makeParsedRow({ fullName: "E", phone: "9876543214", joiningDate: "2026-12-01" }),
+        status: "INVALID",
+        reasons: ["Needs confirmation: no Start or Expiry Date provided"],
+      },
+    ];
+
+    const summary = computeReviewSummaryMetrics(previewRows);
+    expect(summary.totalRows).toBe(5);
+    expect(summary.readyCount).toBe(2);
+    expect(summary.notImportedCount).toBe(3);
+    expect(summary.readyCount + summary.notImportedCount).toBe(summary.totalRows);
+    expect(summary.warningsCount).toBe(1);
+    expect(summary.warningsCount).toBeLessThanOrEqual(summary.readyCount);
+    expect(summary.membershipsCount).toBe(1);
+    expect(summary.unassignedCount).toBe(1);
+    expect(summary.pendingDuesTotal).toBe(500);
+    expect(summary.inGymDupCount).toBe(1);
+    expect(summary.inFileDupCount).toBe(1);
+    expect(summary.defectCount).toBe(1);
+    expect(summary.joiningDateFallbackCount).toBe(1);
+
+    const exceptions = buildExceptionRowsFromPreview(previewRows);
+    expect(exceptions).toHaveLength(3);
+    expect(exceptions[0].importStatus).toBe("Already in GymApra");
+
+    // Server-reconciled result metrics from reconciledResults (no executionResult)
+    const reconciledTotals = computeResultMetrics(
+      null,
+      [
+        { rowId: "r-ready-plan", plan_id: "p-1", opening_paid_amount: 1000, opening_due_amount: 500 },
+        { rowId: "r-ready-unassigned", plan_id: null, opening_paid_amount: null, opening_due_amount: null },
+      ],
+      [
+        { rowId: "r-ready-plan", normalizedPhone: "9876543210", status: "confirmed_imported", memberId: "m-1", reason: "ok" },
+        { rowId: "r-ready-unassigned", normalizedPhone: "9876543211", status: "unverified", reason: "restricted" },
+      ]
+    );
+    expect(reconciledTotals.membersImported).toBe(1);
+    expect(reconciledTotals.membershipsCreated).toBe(1);
+    expect(reconciledTotals.unassignedImported).toBe(0);
+    expect(reconciledTotals.openingPaidTotal).toBe(1000);
+    expect(reconciledTotals.pendingDuesTotal).toBe(500);
   });
 });

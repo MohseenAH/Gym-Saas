@@ -1,16 +1,19 @@
 import { getTodayIST, normalizeIndianPhone } from "@/lib/utils";
 import {
-  addDaysIST,
+  addDaysInclusiveIST,
+  diffDaysInclusiveIST,
   type MigrationFieldKey,
   parsePaymentStatusHint,
   parseSmartMigrationDate,
   parseSmartMigrationMoney,
-  subtractDaysIST,
+  subtractDaysInclusiveIST,
   triangulateOpeningFinancials,
   type ParsedMigrationRowInput,
 } from "@/lib/migration/spreadsheet";
 import {
   type ActiveBranchPlanRef,
+  getBucketForDuration,
+  type PlanDurationBucket,
   resolvePlanForRow,
 } from "@/lib/migration/plan-intent";
 
@@ -40,9 +43,141 @@ export interface ValidatedMigrationRow {
   };
   status: RowValidationStatus;
   reasons: string[];
+  warnings: string[];
   autoNotes: string[];
   isInFileDuplicate: boolean;
   hasFeeMismatch: boolean;
+  durationBucketGroup: PlanDurationBucket | null;
+}
+
+export interface MigrationCounts {
+  total: number;
+  ready: number;
+  warnings: number;
+  notImported: number;
+}
+
+/**
+ * Enforces non-exclusive migration summary invariants:
+ * - `ready + notImported === total`
+ * - `warnings` is strictly a subset of `ready` (`warnings <= ready`)
+ */
+export function computeMigrationCounts(
+  rows: ReadonlyArray<{ status: RowValidationStatus; warnings: readonly string[] }>
+): MigrationCounts {
+  let ready = 0;
+  let warnings = 0;
+  let notImported = 0;
+
+  for (const r of rows) {
+    if (r.status === "VALID") {
+      ready += 1;
+      if (r.warnings.length > 0) {
+        warnings += 1;
+      }
+    } else {
+      notImported += 1;
+    }
+  }
+
+  return {
+    total: rows.length,
+    ready,
+    warnings,
+    notImported,
+  };
+}
+
+export type ReconciliationStatus =
+  | "confirmed_imported"
+  | "confirmed_duplicate"
+  | "confirmed_absent"
+  | "unverified"
+  | "outcome_unknown";
+
+export interface ReconciliationRowInput {
+  rowId: string;
+  normalizedPhone: string;
+}
+
+export interface ReconciliationRowResult {
+  rowId: string;
+  normalizedPhone: string;
+  status: ReconciliationStatus;
+  memberId?: string;
+  reason: string;
+}
+
+/**
+ * Pure 5-state reconciliation classifier for interrupted / network-error imports.
+ * Never treats restricted manager RLS absence as proof a phone is absent gym-wide.
+ */
+export function classifyReconciliationRows(params: {
+  rows: ReadonlyArray<ReconciliationRowInput>;
+  isOwnerGymWide: boolean;
+  dbError?: string | null;
+  memberIdByMigrationRowId?: ReadonlyMap<string, string>;
+  memberIdByNormalizedPhone?: ReadonlyMap<string, string>;
+}): ReconciliationRowResult[] {
+  const {
+    rows,
+    isOwnerGymWide,
+    dbError,
+    memberIdByMigrationRowId = new Map(),
+    memberIdByNormalizedPhone = new Map(),
+  } = params;
+
+  if (dbError) {
+    return rows.map((row) => ({
+      rowId: row.rowId,
+      normalizedPhone: row.normalizedPhone,
+      status: "outcome_unknown",
+      reason: `Database lookup failed (${dbError}); do not assume rows are absent.`,
+    }));
+  }
+
+  return rows.map((row) => {
+    const importedMemberId = memberIdByMigrationRowId.get(row.rowId);
+    if (importedMemberId) {
+      return {
+        rowId: row.rowId,
+        normalizedPhone: row.normalizedPhone,
+        status: "confirmed_imported",
+        memberId: importedMemberId,
+        reason: "Found imported member record by migration row ID.",
+      };
+    }
+
+    const dupMemberId = row.normalizedPhone
+      ? memberIdByNormalizedPhone.get(row.normalizedPhone)
+      : undefined;
+    if (dupMemberId) {
+      return {
+        rowId: row.rowId,
+        normalizedPhone: row.normalizedPhone,
+        status: "confirmed_duplicate",
+        memberId: dupMemberId,
+        reason: "Phone number already exists on another accessible member record.",
+      };
+    }
+
+    if (isOwnerGymWide) {
+      return {
+        rowId: row.rowId,
+        normalizedPhone: row.normalizedPhone,
+        status: "confirmed_absent",
+        reason: "Not found anywhere in gym; safe to retry import.",
+      };
+    }
+
+    return {
+      rowId: row.rowId,
+      normalizedPhone: row.normalizedPhone,
+      status: "unverified",
+      reason:
+        "Not visible in accessible branches; retry safely through RPC idempotency protection.",
+    };
+  });
 }
 
 const FEE_MISMATCH_PATTERN = /opening amounts do not reconcile|cannot exceed amount to pay/i;
@@ -55,132 +190,9 @@ export function isInFileDuplicateReason(reasons: readonly string[]): boolean {
   return reasons.some((r) => /duplicate phone number within this import file/i.test(r));
 }
 
-function formatCleanRupee(n: number): string {
-  const rounded = Math.round(n * 100) / 100;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0$/, "");
-}
-
 /**
- * Pure helper to auto-balance a row's opening fee fields so
- * `agreed_fee === opening_paid_amount + opening_due_amount`.
- */
-export function autoBalanceRowFees(
-  raw: Record<MigrationFieldKey, string>
-): Record<MigrationFieldKey, string> {
-  const feeParsed = parseSmartMigrationMoney(raw.agreed_fee);
-  const paidParsed = parseSmartMigrationMoney(raw.opening_paid_amount);
-  const dueParsed = parseSmartMigrationMoney(raw.opening_due_amount);
-
-  const fee = feeParsed.valid ? feeParsed.amount : null;
-  const paid = paidParsed.valid ? paidParsed.amount : null;
-  const due = dueParsed.valid ? dueParsed.amount : null;
-
-  if (fee !== null && paid !== null) {
-    const safePaid = Math.min(paid, fee);
-    const nextDue = Math.max(0, Math.round((fee - safePaid) * 100) / 100);
-    return {
-      ...raw,
-      agreed_fee: formatCleanRupee(fee),
-      opening_paid_amount: formatCleanRupee(safePaid),
-      opening_due_amount: formatCleanRupee(nextDue),
-    };
-  }
-
-  if (fee !== null && due !== null) {
-    const safeDue = Math.min(due, fee);
-    const nextPaid = Math.max(0, Math.round((fee - safeDue) * 100) / 100);
-    return {
-      ...raw,
-      agreed_fee: formatCleanRupee(fee),
-      opening_paid_amount: formatCleanRupee(nextPaid),
-      opening_due_amount: formatCleanRupee(safeDue),
-    };
-  }
-
-  if (paid !== null && due !== null) {
-    const nextFee = Math.round((paid + due) * 100) / 100;
-    return {
-      ...raw,
-      agreed_fee: formatCleanRupee(nextFee),
-      opening_paid_amount: formatCleanRupee(paid),
-      opening_due_amount: formatCleanRupee(due),
-    };
-  }
-
-  return raw;
-}
-
-function scoreRowRichness(row: {
-  raw: Record<MigrationFieldKey, string>;
-  parsed?: { endDate?: string | null };
-}): { expiry: string; completeness: number } {
-  const parsedEnd =
-    row.parsed?.endDate ||
-    parseSmartMigrationDate(row.raw.expiry_date).isoDate ||
-    "";
-  let completeness = 0;
-  for (const val of Object.values(row.raw)) {
-    if (val && val.trim().length > 0) completeness += 1;
-  }
-  return { expiry: parsedEnd, completeness };
-}
-
-/**
- * For any normalized 10-digit phone appearing 2+ times among non-excluded rows,
- * keeps the single row with the latest expiry date (tie-broken by richest filled fields)
- * and returns the `rowId`s of older duplicate rows to exclude.
- */
-export function resolveInFileDuplicatesKeepLatest(
-  rows: ReadonlyArray<{
-    rowId: string;
-    raw: Record<MigrationFieldKey, string>;
-    parsed?: { phone?: string; endDate?: string | null };
-  }>,
-  alreadyExcludedIds: ReadonlySet<string> = new Set()
-): { keptRowIds: string[]; newlyExcludedIds: string[] } {
-  const groups = new Map<
-    string,
-    Array<{
-      rowId: string;
-      index: number;
-      expiry: string;
-      completeness: number;
-    }>
-  >();
-
-  rows.forEach((row, index) => {
-    if (alreadyExcludedIds.has(row.rowId)) return;
-    const phoneRes = normalizeIndianPhone(row.raw.phone || row.parsed?.phone || "");
-    if (!phoneRes.isValid) return;
-    const key = phoneRes.phone;
-    const { expiry, completeness } = scoreRowRichness(row);
-    const list = groups.get(key) || [];
-    list.push({ rowId: row.rowId, index, expiry, completeness });
-    groups.set(key, list);
-  });
-
-  const keptRowIds: string[] = [];
-  const newlyExcludedIds: string[] = [];
-
-  for (const list of groups.values()) {
-    if (list.length <= 1) continue;
-    const sorted = [...list].sort((a, b) => {
-      if (b.expiry !== a.expiry) return b.expiry.localeCompare(a.expiry);
-      if (b.completeness !== a.completeness) return b.completeness - a.completeness;
-      return b.index - a.index;
-    });
-    keptRowIds.push(sorted[0].rowId);
-    for (let i = 1; i < sorted.length; i++) {
-      newlyExcludedIds.push(sorted[i].rowId);
-    }
-  }
-
-  return { keptRowIds, newlyExcludedIds };
-}
-
-/**
- * Pure batch validator shared by the inline client editor (instant feedback on edit)
- * and server validation logic. Preserves every row's original `rowId`.
+ * Pure batch validator shared by client preview rendering and tests.
+ * Preserves every row's original `rowId`.
  */
 export function validateMigrationRows(params: {
   inputs: ReadonlyArray<ParsedMigrationRowInput>;
@@ -189,6 +201,7 @@ export function validateMigrationRows(params: {
   excludedIds?: ReadonlySet<string>;
   existingDbPhones?: ReadonlySet<string>;
   todayIST?: string;
+  useJoiningDateAsStart?: boolean;
 }): ValidatedMigrationRow[] {
   const {
     inputs,
@@ -197,6 +210,7 @@ export function validateMigrationRows(params: {
     excludedIds = new Set(),
     existingDbPhones = new Set(),
     todayIST = getTodayIST(),
+    useJoiningDateAsStart = false,
   } = params;
 
   const seenPhones = new Map<string, number>();
@@ -205,8 +219,10 @@ export function validateMigrationRows(params: {
     const raw = input.raw;
     const isExcluded = excludedIds.has(input.rowId);
     const reasons: string[] = [];
+    const warnings: string[] = [];
     const autoNotes: string[] = [];
     let isInFileDuplicate = false;
+    let durationBucketGroup: PlanDurationBucket | null = null;
 
     const fullName = (raw.full_name || "").trim();
     const email = (raw.email || "").trim() ? raw.email.trim().toLowerCase() : null;
@@ -300,21 +316,34 @@ export function validateMigrationRows(params: {
           autoNotes.push(`Mapped '${rawPlanName}' → ${matchedPlanName}`);
         }
 
+        // Strict date priority (NO silent fallback to todayIST):
+        // 1. Explicit Start Date -> use directly
+        // 2. Start blank + Expiry present -> back-calculate inclusive Expiry - (durationDays - 1)
+        // 3. Both blank + Joining Date present -> require opt-in useJoiningDateAsStart
+        // 4. All blank -> Not Imported ("Missing start date for membership")
         if (!startDate) {
           if (endDate) {
-            startDate = subtractDaysIST(endDate, planRes.plan.duration_days);
+            startDate = subtractDaysInclusiveIST(endDate, planRes.plan.duration_days);
+            const msg = "Start date auto-calculated from expiry date";
+            warnings.push(msg);
             autoNotes.push(`Start date back-calculated: ${startDate}`);
+          } else if (joiningDate) {
+            if (useJoiningDateAsStart) {
+              startDate = joiningDate;
+              warnings.push("Start date derived from joining date");
+              autoNotes.push("Start date set from Joining Date");
+            } else {
+              reasons.push(
+                "Needs confirmation: no Start or Expiry Date provided (confirm using Joining Date as Start Date)"
+              );
+            }
           } else {
-            startDate = joiningDate || todayIST;
-            autoNotes.push(
-              joiningDate
-                ? "Start date set from Joining Date"
-                : "Start date defaulted to today"
-            );
+            reasons.push("Missing start date for membership");
           }
         }
         if (!endDate && startDate) {
-          endDate = addDaysIST(startDate, planRes.plan.duration_days);
+          endDate = addDaysInclusiveIST(startDate, planRes.plan.duration_days);
+          warnings.push("Expiry date auto-calculated from plan duration");
           autoNotes.push(`Expiry auto-set to ${endDate}`);
         }
 
@@ -344,11 +373,27 @@ export function validateMigrationRows(params: {
       Boolean(raw.expiry_date) ||
       Boolean(raw.agreed_fee) ||
       Boolean(raw.opening_paid_amount) ||
-      Boolean(raw.opening_due_amount)
+      Boolean(raw.opening_due_amount) ||
+      Boolean(raw.payment_status)
     ) {
-      reasons.push(
-        "Membership Plan is required when membership dates or fee amounts are entered"
-      );
+      if (startDate && endDate && endDate >= startDate) {
+        const spanDays = diffDaysInclusiveIST(startDate, endDate);
+        const inferredBucket = spanDays !== null ? getBucketForDuration(spanDays) : null;
+        if (inferredBucket) {
+          durationBucketGroup = inferredBucket;
+          reasons.push(
+            `Needs Plan: duration matches ${inferredBucket} (${spanDays} days) — map a plan before importing`
+          );
+        } else {
+          reasons.push(
+            "Membership Plan is required when membership dates or fee amounts are entered"
+          );
+        }
+      } else {
+        reasons.push(
+          "Membership Plan is required when membership dates or fee amounts are entered"
+        );
+      }
     }
 
     let parsedFee: number | null = null;
@@ -382,6 +427,18 @@ export function validateMigrationRows(params: {
     });
     reasons.push(...fin.errors);
     autoNotes.push(...fin.notes);
+
+    // Non-blocking warning when agreed/triangulated fee differs from plan price (allows discounts/custom fees)
+    if (
+      fin.errors.length === 0 &&
+      fin.agreedFee !== null &&
+      matchedPlanPrice !== null &&
+      Math.round(fin.agreedFee * 100) !== Math.round(matchedPlanPrice * 100)
+    ) {
+      warnings.push(
+        `Fee ₹${fin.agreedFee.toLocaleString("en-IN")} differs from plan price ₹${matchedPlanPrice.toLocaleString("en-IN")}`
+      );
+    }
 
     const isFinancialUnknown =
       Boolean(planId) &&
@@ -421,9 +478,11 @@ export function validateMigrationRows(params: {
       },
       status,
       reasons,
+      warnings: status === "VALID" ? warnings : [],
       autoNotes,
       isInFileDuplicate,
       hasFeeMismatch: isFeeMismatchReason(reasons),
+      durationBucketGroup,
     };
   });
 }

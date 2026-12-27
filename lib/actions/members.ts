@@ -16,7 +16,8 @@ import {
 } from "@/lib/member-form-utils";
 import { roundMoney } from "@/lib/utils/membership-dues";
 import {
-  addDaysIST,
+  addDaysInclusiveIST,
+  diffDaysInclusiveIST,
   MAX_IMPORT_JSON_BYTES,
   MAX_IMPORT_ROWS,
   type MigrationFieldKey,
@@ -25,12 +26,13 @@ import {
   parseSmartMigrationDate,
   parseSmartMigrationMoney,
   resolveMigrationHeaderField,
-  subtractDaysIST,
+  subtractDaysInclusiveIST,
   triangulateOpeningFinancials,
 } from "@/lib/migration/spreadsheet";
 import {
   type ActiveBranchPlanRef,
   detectPlanIntent,
+  getBucketForDuration,
   inferDefaultPriceForBucket,
   normalizePlanKey,
   type PlanDurationBucket,
@@ -38,6 +40,11 @@ import {
   resolvePlanForRow,
   STANDARD_MIGRATION_PLANS,
 } from "@/lib/migration/plan-intent";
+import {
+  classifyReconciliationRows,
+  type ReconciliationRowInput,
+  type ReconciliationRowResult,
+} from "@/lib/migration/row-validator";
 
 function revalidateGymWorkflowPaths(gymId: string, memberId?: string): void {
   const routes = [
@@ -689,7 +696,9 @@ export interface PreviewImportRow {
   };
   status: ImportRowStatus;
   reasons: string[];
+  warnings?: string[];
   autoNotes?: string[];
+  durationBucketGroup?: PlanDurationBucket | null;
 }
 
 export interface DetectedPlanSummary {
@@ -730,6 +739,7 @@ export interface BulkImportPreviewResult {
     expiredCount: number;
     upcomingCount: number;
     unknownFinancialCount: number;
+    warningsCount?: number;
   };
   rows: PreviewImportRow[];
   canProceed: boolean;
@@ -1013,8 +1023,10 @@ export async function previewBulkImportMembersAction(
   gymId: string,
   branchId: string,
   rawRows: Array<ParsedMigrationRowInput | Record<string, unknown>>,
-  planMappings?: Record<string, string>
+  planMappings?: Record<string, string>,
+  options?: { useJoiningDateAsStart?: boolean }
 ): Promise<BulkImportPreviewResult> {
+  const useJoiningDateAsStart = options?.useJoiningDateAsStart === true;
   try {
     if (!gymId || !branchId) {
       return {
@@ -1140,7 +1152,9 @@ export async function previewBulkImportMembersAction(
       const normalizedInput = normalizedInputs[i];
       const raw = normalizedInput.raw;
       const reasons: string[] = [];
+      const warnings: string[] = [];
       const autoNotes: string[] = [];
+      let durationBucketGroup: PlanDurationBucket | null = null;
 
       const fullName = raw.full_name.trim();
       const email = raw.email.trim() ? raw.email.trim().toLowerCase() : null;
@@ -1268,22 +1282,36 @@ export async function previewBulkImportMembersAction(
             autoNotes.push(`Mapped '${rawPlanName}' → ${matchedPlanName}`);
           }
 
-          // Smart Auto-Dates when a plan is resolved
+          // Strict inclusive date priority (NO silent fallback to todayIST):
+          // 1. Explicit Start Date -> use directly
+          // 2. Start blank + Expiry present -> back-calculate inclusive Expiry - (durationDays - 1)
+          // 3. Both blank + Joining Date present -> require opt-in useJoiningDateAsStart
+          // 4. All blank -> Not Imported ("Missing start date for membership")
           if (!startDate && !normalizedInput.dateErrors?.start_date) {
-            if (endDate) {
-              startDate = subtractDaysIST(endDate, planResolution.plan.duration_days);
-              autoNotes.push(`Start date back-calculated: ${startDate}`);
-            } else {
-              startDate = joiningDate || todayIST;
-              autoNotes.push(
-                joiningDate
-                  ? "Start date set from Joining Date"
-                  : "Start date defaulted to today"
+            if (endDate && !normalizedInput.dateErrors?.expiry_date) {
+              startDate = subtractDaysInclusiveIST(
+                endDate,
+                planResolution.plan.duration_days
               );
+              warnings.push("Start date auto-calculated from expiry date");
+              autoNotes.push(`Start date back-calculated: ${startDate}`);
+            } else if (joiningDate && !normalizedInput.dateErrors?.joining_date) {
+              if (useJoiningDateAsStart) {
+                startDate = joiningDate;
+                warnings.push("Start date derived from joining date");
+                autoNotes.push("Start date set from Joining Date");
+              } else {
+                reasons.push(
+                  "Needs confirmation: no Start or Expiry Date provided (confirm using Joining Date as Start Date)"
+                );
+              }
+            } else if (!normalizedInput.dateErrors?.joining_date) {
+              reasons.push("Missing start date for membership");
             }
           }
           if (!endDate && startDate && !normalizedInput.dateErrors?.expiry_date) {
-            endDate = addDaysIST(startDate, planResolution.plan.duration_days);
+            endDate = addDaysInclusiveIST(startDate, planResolution.plan.duration_days);
+            warnings.push("Expiry date auto-calculated from plan duration");
             autoNotes.push(`Expiry auto-set to ${endDate}`);
           }
 
@@ -1319,11 +1347,28 @@ export async function previewBulkImportMembersAction(
           Boolean(raw.expiry_date) ||
           Boolean(raw.agreed_fee) ||
           Boolean(raw.opening_paid_amount) ||
-          Boolean(raw.opening_due_amount);
+          Boolean(raw.opening_due_amount) ||
+          Boolean(raw.payment_status);
         if (hasMembershipDataWithoutPlan) {
-          reasons.push(
-            "Membership Plan is required when membership dates or fee amounts are entered"
-          );
+          if (startDate && endDate && endDate >= startDate) {
+            const spanDays = diffDaysInclusiveIST(startDate, endDate);
+            const inferredBucket =
+              spanDays !== null ? getBucketForDuration(spanDays) : null;
+            if (inferredBucket) {
+              durationBucketGroup = inferredBucket;
+              reasons.push(
+                `Needs Plan: duration matches ${inferredBucket} (${spanDays} days) — map a plan before importing`
+              );
+            } else {
+              reasons.push(
+                "Membership Plan is required when membership dates or fee amounts are entered"
+              );
+            }
+          } else {
+            reasons.push(
+              "Membership Plan is required when membership dates or fee amounts are entered"
+            );
+          }
         }
       }
 
@@ -1380,6 +1425,17 @@ export async function previewBulkImportMembersAction(
       reasons.push(...fin.errors);
       autoNotes.push(...fin.notes);
 
+      if (
+        fin.errors.length === 0 &&
+        agreedFee !== null &&
+        matchedPlanPrice !== null &&
+        Math.round(agreedFee * 100) !== Math.round(matchedPlanPrice * 100)
+      ) {
+        warnings.push(
+          `Fee ₹${agreedFee.toLocaleString("en-IN")} differs from plan price ₹${matchedPlanPrice.toLocaleString("en-IN")}`
+        );
+      }
+
       const isFinancialUnknown =
         Boolean(planId) &&
         openingDueAmount === null &&
@@ -1417,7 +1473,9 @@ export async function previewBulkImportMembersAction(
         },
         status,
         reasons,
+        warnings: status === "VALID" ? warnings : [],
         autoNotes,
+        durationBucketGroup,
       });
     }
 
@@ -1526,6 +1584,7 @@ export async function previewBulkImportMembersAction(
       expiredCount: validRows.filter((r) => r.parsed.effectiveStatus === "expired").length,
       upcomingCount: validRows.filter((r) => r.parsed.effectiveStatus === "upcoming").length,
       unknownFinancialCount: validRows.filter((r) => r.parsed.isFinancialUnknown).length,
+      warningsCount: validRows.filter((r) => (r.warnings?.length ?? 0) > 0).length,
     };
 
     return JSON.parse(
@@ -1799,8 +1858,9 @@ export async function bulkImportMembersAction(
       }
     }
 
-    if (importedCount > 0) {
+    if (importedCount > 0 || alreadyImportedCount > 0) {
       revalidateGymWorkflowPaths(context.gymId);
+      revalidatePath(`/app/${context.gymId}`, "layout");
     }
 
     return JSON.parse(
@@ -1832,5 +1892,149 @@ export async function bulkImportMembersAction(
         error: message,
       })
     );
+  }
+}
+
+export interface ReconcileBulkImportResult {
+  success: boolean;
+  isOwnerGymWide: boolean;
+  results: ReconciliationRowResult[];
+  error?: string;
+}
+
+/**
+ * Read-only reconciliation for interrupted / network-error Quick Migration runs.
+ * Uses the authenticated RLS client ONLY (never service_role).
+ *
+ * Visibility contract (`members_select` in `20261226000001_perf_rls_initplan_and_indexes.sql:335-343`):
+ * - Owners have gym-wide SELECT visibility -> absent rows return `confirmed_absent`.
+ * - Restricted managers only see branches in `user_branch_access` -> absent rows return
+ *   `unverified` (never treating hidden sibling-branch members as proof a phone is new).
+ */
+export async function reconcileBulkImportRowsAction(
+  gymId: string,
+  branchId: string,
+  rows: ReconciliationRowInput[]
+): Promise<ReconcileBulkImportResult> {
+  try {
+    if (!gymId || !branchId) {
+      return {
+        success: false,
+        isOwnerGymWide: false,
+        results: [],
+        error: "Gym ID and destination Branch ID are required.",
+      };
+    }
+
+    const context = await getAuthorizedActionContext({ gymId });
+    assertQuickMigrationBranchAccess(context, branchId);
+
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return {
+        success: true,
+        isOwnerGymWide:
+          context.role === "owner" || context.gymUser?.role === "owner",
+        results: [],
+      };
+    }
+
+    if (rows.length > MAX_IMPORT_ROWS) {
+      return {
+        success: false,
+        isOwnerGymWide:
+          context.role === "owner" || context.gymUser?.role === "owner",
+        results: [],
+        error: `Maximum reconciliation limit is ${MAX_IMPORT_ROWS} rows per batch.`,
+      };
+    }
+
+    const isOwnerGymWide =
+      context.role === "owner" || context.gymUser?.role === "owner";
+
+    const normalizedInputs: ReconciliationRowInput[] = rows.map((r) => {
+      const phoneRes = normalizeIndianPhone(r.normalizedPhone || "");
+      return {
+        rowId: String(r.rowId || "").trim(),
+        normalizedPhone: phoneRes.isValid
+          ? phoneRes.phone
+          : normalizeStoredPhoneDigits(r.normalizedPhone),
+      };
+    });
+
+    const rowIds = normalizedInputs.map((r) => r.rowId).filter(Boolean);
+    const candidatePhones = new Set(
+      normalizedInputs.map((r) => r.normalizedPhone).filter(Boolean)
+    );
+
+    const supabase = await createClient();
+
+    const [{ data: byRowId, error: rowIdErr }, { data: byGymMembers, error: phoneErr }] =
+      await Promise.all([
+        rowIds.length > 0
+          ? supabase
+              .from("members")
+              .select("id, migration_row_id")
+              .eq("gym_id", context.gymId)
+              .in("migration_row_id", rowIds)
+          : Promise.resolve({ data: [], error: null }),
+        candidatePhones.size > 0
+          ? supabase
+              .from("members")
+              .select("id, phone, branches!inner(gym_id)")
+              .eq("branches.gym_id", context.gymId)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+
+    const lookupError = rowIdErr?.message || phoneErr?.message || null;
+    if (lookupError) {
+      return {
+        success: false,
+        isOwnerGymWide,
+        results: classifyReconciliationRows({
+          rows: normalizedInputs,
+          isOwnerGymWide,
+          dbError: lookupError,
+        }),
+        error: lookupError,
+      };
+    }
+
+    const memberIdByMigrationRowId = new Map<string, string>();
+    for (const m of byRowId || []) {
+      if (m.migration_row_id && m.id) {
+        memberIdByMigrationRowId.set(String(m.migration_row_id), String(m.id));
+      }
+    }
+
+    const memberIdByNormalizedPhone = new Map<string, string>();
+    for (const m of byGymMembers || []) {
+      const norm = normalizeStoredPhoneDigits(m.phone);
+      if (norm && candidatePhones.has(norm) && m.id) {
+        memberIdByNormalizedPhone.set(norm, String(m.id));
+      }
+    }
+
+    return {
+      success: true,
+      isOwnerGymWide,
+      results: classifyReconciliationRows({
+        rows: normalizedInputs,
+        isOwnerGymWide,
+        memberIdByMigrationRowId,
+        memberIdByNormalizedPhone,
+      }),
+    };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      success: false,
+      isOwnerGymWide: false,
+      results: classifyReconciliationRows({
+        rows: Array.isArray(rows) ? rows : [],
+        isOwnerGymWide: false,
+        dbError: message,
+      }),
+      error: message,
+    };
   }
 }

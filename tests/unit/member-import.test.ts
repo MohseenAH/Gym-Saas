@@ -6,11 +6,17 @@ import {
   type BulkImportRowPayload,
 } from "@/lib/actions/members";
 import {
-  autoBalanceRowFees,
   buildFinalImportPayloads,
-  resolveInFileDuplicatesKeepLatest,
+  classifyReconciliationRows,
+  computeMigrationCounts,
   validateMigrationRows,
 } from "@/lib/migration/row-validator";
+import {
+  buildNotImportedCsvText,
+  buildNotImportedXlsxBytes,
+  parseMigrationSpreadsheet,
+  resolveMigrationHeaderField,
+} from "@/lib/migration/spreadsheet";
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -690,33 +696,6 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
       expect(resolved[1].isInFileDuplicate).toBe(false);
     });
 
-    it("resolveInFileDuplicatesKeepLatest keeps the row with the later expiry date and excludes the older duplicate", () => {
-      const res = resolveInFileDuplicatesKeepLatest([
-        {
-          rowId: "old-row",
-          raw: { ...emptyRaw, full_name: "Same", phone: "9876543210", expiry_date: "2026-11-30" },
-        },
-        {
-          rowId: "new-row",
-          raw: { ...emptyRaw, full_name: "Same", phone: "9876543210", expiry_date: "2027-02-28" },
-        },
-      ]);
-      expect(res.keptRowIds).toEqual(["new-row"]);
-      expect(res.newlyExcludedIds).toEqual(["old-row"]);
-    });
-
-    it("autoBalanceRowFees resolves paid + due !== agreed cleanly", () => {
-      const balanced = autoBalanceRowFees({
-        ...emptyRaw,
-        agreed_fee: "3000",
-        opening_paid_amount: "1800",
-        opening_due_amount: "900",
-      });
-      expect(balanced.agreed_fee).toBe("3000");
-      expect(balanced.opening_paid_amount).toBe("1800");
-      expect(balanced.opening_due_amount).toBe("1200");
-    });
-
     it("omits excluded rows from the final import payload while preserving original rowId", () => {
       const kept = buildFinalImportPayloads(
         [
@@ -727,6 +706,486 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
         new Set(["uuid-skip-2"])
       );
       expect(kept.map((r) => r.rowId)).toEqual(["uuid-keep-1", "uuid-keep-3"]);
+    });
+  });
+
+  describe("V2.3 Checkpoint 1 — Inclusive Dates, Diagnostics, Round-Trip & Reconciliation", () => {
+    const emptyRaw = {
+      full_name: "",
+      phone: "",
+      email: "",
+      joining_date: "",
+      plan_name: "",
+      start_date: "",
+      expiry_date: "",
+      agreed_fee: "",
+      opening_paid_amount: "",
+      opening_due_amount: "",
+      payment_status: "",
+      notes: "",
+    };
+
+    const plans = [
+      { id: "plan-1m", name: "Monthly Standard", price: 1500, duration_days: 30 },
+      { id: "plan-3m", name: "Quarterly Fitness", price: 4000, duration_days: 90 },
+      { id: "plan-6m", name: "Half-Yearly Pro", price: 7500, duration_days: 180 },
+      { id: "plan-12m", name: "Annual Transformation", price: 14000, duration_days: 365 },
+    ];
+
+    it("enforces inclusive durationDays - 1 expiry and back-calculation (zero 1-day errors)", () => {
+      const rows = validateMigrationRows({
+        todayIST: "2026-12-27",
+        inputs: [
+          {
+            rowId: "r-fwd",
+            sourceRowNumber: 2,
+            raw: {
+              ...emptyRaw,
+              full_name: "Forward Member",
+              phone: "9876543210",
+              plan_name: "Monthly Standard",
+              start_date: "2026-12-01",
+            },
+          },
+          {
+            rowId: "r-back",
+            sourceRowNumber: 3,
+            raw: {
+              ...emptyRaw,
+              full_name: "Back Member",
+              phone: "9876543211",
+              plan_name: "Monthly Standard",
+              expiry_date: "2026-12-30",
+            },
+          },
+        ],
+        activePlans: plans,
+      });
+
+      expect(rows[0].status).toBe("VALID");
+      expect(rows[0].parsed.endDate).toBe("2026-12-30");
+      expect(rows[0].warnings).toContain("Expiry date auto-calculated from plan duration");
+
+      expect(rows[1].status).toBe("VALID");
+      expect(rows[1].parsed.startDate).toBe("2026-12-01");
+      expect(rows[1].warnings).toContain("Start date auto-calculated from expiry date");
+    });
+
+    it("enforces strict date priority including default-false Joining Date opt-in", () => {
+      const inputs = [
+        {
+          rowId: "r-join",
+          sourceRowNumber: 2,
+          raw: {
+            ...emptyRaw,
+            full_name: "Join Only",
+            phone: "9876543210",
+            plan_name: "Monthly Standard",
+            joining_date: "2026-12-05",
+          },
+        },
+        {
+          rowId: "r-nodate",
+          sourceRowNumber: 3,
+          raw: {
+            ...emptyRaw,
+            full_name: "No Dates",
+            phone: "9876543211",
+            plan_name: "Monthly Standard",
+          },
+        },
+      ];
+
+      const defaultRun = validateMigrationRows({
+        todayIST: "2026-12-27",
+        inputs,
+        activePlans: plans,
+      });
+      expect(defaultRun[0].status).toBe("INVALID");
+      expect(defaultRun[0].reasons.join(" ")).toMatch(/Needs confirmation/i);
+      expect(defaultRun[1].status).toBe("INVALID");
+      expect(defaultRun[1].reasons).toContain("Missing start date for membership");
+
+      const optInRun = validateMigrationRows({
+        todayIST: "2026-12-27",
+        inputs,
+        activePlans: plans,
+        useJoiningDateAsStart: true,
+      });
+      expect(optInRun[0].status).toBe("VALID");
+      expect(optInRun[0].parsed.startDate).toBe("2026-12-05");
+      expect(optInRun[0].parsed.endDate).toBe("2027-01-03");
+      expect(optInRun[0].warnings).toContain("Start date derived from joining date");
+      expect(optInRun[1].status).toBe("INVALID");
+    });
+
+    it("separates unassigned members, unknown plans, grouped blank-plan durations, and non-exclusive counts", () => {
+      const rows = validateMigrationRows({
+        todayIST: "2026-12-27",
+        inputs: [
+          {
+            rowId: "r-unassigned",
+            sourceRowNumber: 2,
+            raw: { ...emptyRaw, full_name: "Walk In", phone: "9876543210" },
+          },
+          {
+            rowId: "r-discount",
+            sourceRowNumber: 3,
+            raw: {
+              ...emptyRaw,
+              full_name: "Discounted",
+              phone: "9876543211",
+              plan_name: "Monthly Standard",
+              start_date: "2026-12-01",
+              expiry_date: "2026-12-30",
+              agreed_fee: "1200",
+              opening_paid_amount: "1200",
+            },
+          },
+          {
+            rowId: "r-unknown",
+            sourceRowNumber: 4,
+            raw: {
+              ...emptyRaw,
+              full_name: "VIP",
+              phone: "9876543212",
+              plan_name: "VIP Platinum Ultra 9999",
+              start_date: "2026-12-01",
+            },
+          },
+          {
+            rowId: "r-blank-3m",
+            sourceRowNumber: 5,
+            raw: {
+              ...emptyRaw,
+              full_name: "Blank Plan 3M",
+              phone: "9876543213",
+              start_date: "2026-10-01",
+              expiry_date: "2026-12-29",
+            },
+          },
+          {
+            rowId: "r-blank-nodur",
+            sourceRowNumber: 6,
+            raw: {
+              ...emptyRaw,
+              full_name: "Blank Plan Fee",
+              phone: "9876543214",
+              agreed_fee: "2000",
+            },
+          },
+        ],
+        activePlans: plans,
+      });
+
+      expect(rows[0].status).toBe("VALID");
+      expect(rows[0].parsed.planId).toBeNull();
+      expect(rows[0].parsed.agreedFee).toBeNull();
+
+      expect(rows[1].status).toBe("VALID");
+      expect(rows[1].warnings.some((w) => w.includes("differs from plan price"))).toBe(true);
+
+      expect(rows[2].status).toBe("INVALID");
+      expect(rows[3].status).toBe("INVALID");
+      expect(rows[3].durationBucketGroup).toBe("3m");
+
+      expect(rows[4].status).toBe("INVALID");
+      expect(rows[4].durationBucketGroup).toBeNull();
+
+      const counts = computeMigrationCounts(rows);
+      expect(counts.total).toBe(5);
+      expect(counts.ready).toBe(2);
+      expect(counts.notImported).toBe(3);
+      expect(counts.ready + counts.notImported).toBe(counts.total);
+      expect(counts.warnings).toBe(1);
+      expect(counts.warnings).toBeLessThanOrEqual(counts.ready);
+    });
+
+    it("recognizes required Excel aliases including pending_amount and flags missing headers for column mapping", async () => {
+      expect(resolveMigrationHeaderField("pending_amount")).toBe("opening_due_amount");
+      expect(resolveMigrationHeaderField("Member")).toBe("full_name");
+      expect(resolveMigrationHeaderField("Mob No")).toBe("phone");
+      expect(resolveMigrationHeaderField("DOJ")).toBe("joining_date");
+      expect(resolveMigrationHeaderField("Plan Type")).toBe("plan_name");
+      expect(resolveMigrationHeaderField("Received")).toBe("opening_paid_amount");
+      expect(resolveMigrationHeaderField("Pending")).toBe("opening_due_amount");
+      expect(resolveMigrationHeaderField("Status")).toBe("payment_status");
+
+      const csv = "Unknown Col A,Unknown Col B\nAlice,9876543210";
+      const parsed = await parseMigrationSpreadsheet({
+        fileName: "custom.csv",
+        bytes: new TextEncoder().encode(csv),
+      });
+      expect(parsed.valid).toBe(false);
+      if (!parsed.valid) {
+        expect(parsed.needsColumnMapping).toBe(true);
+        expect(parsed.detectedHeaders).toEqual(["Unknown Col A", "Unknown Col B"]);
+      }
+    });
+
+    it("accepts 500 rows and rejects 501 rows cleanly", async () => {
+      const makeCsv = (count: number) => {
+        const lines = ["Full Name,Phone"];
+        for (let i = 0; i < count; i++) {
+          lines.push(`Member ${i},9${String(100000000 + i)}`);
+        }
+        return lines.join("\n");
+      };
+
+      const ok = await parseMigrationSpreadsheet({
+        fileName: "500.csv",
+        bytes: new TextEncoder().encode(makeCsv(500)),
+      });
+      expect(ok.valid).toBe(true);
+      if (ok.valid) expect(ok.rows).toHaveLength(500);
+
+      const over = await parseMigrationSpreadsheet({
+        fileName: "501.csv",
+        bytes: new TextEncoder().encode(makeCsv(501)),
+      });
+      expect(over.valid).toBe(false);
+      if (!over.valid) expect(over.error).toMatch(/500/);
+    });
+
+    it("XLSX round-trip preserves literal +91 phones, -500, dates, blank vs populated financials, Row Ref UUIDs, and ignores diagnostic columns", async () => {
+      const rowRef1 = "11111111-1111-4111-8111-111111111111";
+      const rowRef2 = "22222222-2222-4222-8222-222222222222";
+
+      const rejectedRows = [
+        {
+          rowId: rowRef1,
+          raw: {
+            ...emptyRaw,
+            full_name: "Negative Fee",
+            phone: "+91 97652 00001",
+            plan_name: "Monthly Standard",
+            start_date: "2026-12-01",
+            expiry_date: "2026-12-30",
+            agreed_fee: "-500",
+            opening_paid_amount: "",
+            opening_due_amount: "",
+            notes: "Keep raw",
+          },
+          importStatus: "Not Imported",
+          reason: "Amount to Pay cannot be negative",
+          suggestedFix: "Enter a non-negative amount",
+        },
+        {
+          rowId: rowRef2,
+          raw: {
+            ...emptyRaw,
+            full_name: "Existing Duplicate",
+            phone: "09876543212",
+            plan_name: "Quarterly Fitness",
+            start_date: "2026-11-01",
+            expiry_date: "2027-01-29",
+            agreed_fee: "4000",
+            opening_paid_amount: "2500",
+            opening_due_amount: "1500",
+          },
+          importStatus: "Skipped",
+          reason: "Already exists in gym",
+          suggestedFix: "Skip or verify phone",
+        },
+      ];
+
+      const xlsxBytes = buildNotImportedXlsxBytes(rejectedRows);
+      const reparsed = await parseMigrationSpreadsheet({
+        fileName: "GymApra_Not_Imported_Members.xlsx",
+        bytes: xlsxBytes,
+      });
+
+      expect(reparsed.valid).toBe(true);
+      if (!reparsed.valid) return;
+      expect(reparsed.rows).toHaveLength(2);
+
+      // No apostrophe added to +91 phone or -500
+      expect(reparsed.rows[0].rowId).toBe(rowRef1);
+      expect(reparsed.rows[0].raw.phone).toBe("+91 97652 00001");
+      expect(reparsed.rows[0].raw.agreed_fee).toBe("-500");
+      expect(reparsed.rows[0].raw.opening_paid_amount).toBe("");
+      expect(reparsed.rows[0].raw.start_date).toBe("2026-12-01");
+      expect(reparsed.rows[0].raw.expiry_date).toBe("2026-12-30");
+
+      // Duplicate row retains original financials & Row Ref
+      expect(reparsed.rows[1].rowId).toBe(rowRef2);
+      expect(reparsed.rows[1].raw.phone).toBe("09876543212");
+      expect(reparsed.rows[1].raw.agreed_fee).toBe("4000");
+      expect(reparsed.rows[1].raw.opening_paid_amount).toBe("2500");
+      expect(reparsed.rows[1].raw.opening_due_amount).toBe("1500");
+
+      // Simulate fixing row 1 and re-validating with already-imported phone in DB
+      const fixedInputs = [
+        { ...reparsed.rows[0], raw: { ...reparsed.rows[0].raw, agreed_fee: "1500" } },
+        reparsed.rows[1],
+      ];
+      const revalidated = validateMigrationRows({
+        todayIST: "2026-12-27",
+        inputs: fixedInputs,
+        activePlans: plans,
+        existingDbPhones: new Set(["9876543212"]),
+      });
+      expect(revalidated[0].status).toBe("VALID");
+      expect(revalidated[1].status).toBe("ALREADY_EXISTS");
+    });
+
+    it("CSV export escapes formula-injection characters without mutating in-memory raw values", () => {
+      const sourceRow = {
+        rowId: "33333333-3333-4333-8333-333333333333",
+        raw: {
+          ...emptyRaw,
+          full_name: "=SUM(A1)",
+          phone: "+91 97652 00001",
+          agreed_fee: "-500",
+          notes: "@cmd",
+        },
+        importStatus: "Not Imported",
+        reason: "Formula test",
+        suggestedFix: "Clean cell",
+      };
+
+      const csv = buildNotImportedCsvText([sourceRow]);
+      expect(csv).toContain(`"'=SUM(A1)"`);
+      expect(csv).toContain(`"'-500"`);
+      expect(csv).toContain(`"'@cmd"`);
+      expect(csv).toContain(`"+91 97652 00001"`);
+
+      // In-memory raw values remain completely unmutated
+      expect(sourceRow.raw.full_name).toBe("=SUM(A1)");
+      expect(sourceRow.raw.agreed_fee).toBe("-500");
+      expect(sourceRow.raw.notes).toBe("@cmd");
+    });
+
+    it("classifies all 5 reconciliation states cleanly", () => {
+      const importedMap = new Map([["r-imp", "mem-1"]]);
+      const phoneMap = new Map([["9876543211", "mem-2"]]);
+
+      const ownerResults = classifyReconciliationRows({
+        isOwnerGymWide: true,
+        rows: [
+          { rowId: "r-imp", normalizedPhone: "9876543210" },
+          { rowId: "r-dup", normalizedPhone: "9876543211" },
+          { rowId: "r-abs", normalizedPhone: "9876543212" },
+        ],
+        memberIdByMigrationRowId: importedMap,
+        memberIdByNormalizedPhone: phoneMap,
+      });
+      expect(ownerResults.map((r) => r.status)).toEqual([
+        "confirmed_imported",
+        "confirmed_duplicate",
+        "confirmed_absent",
+      ]);
+
+      const managerResults = classifyReconciliationRows({
+        isOwnerGymWide: false,
+        rows: [{ rowId: "r-mgr", normalizedPhone: "9876543212" }],
+        memberIdByMigrationRowId: importedMap,
+        memberIdByNormalizedPhone: phoneMap,
+      });
+      expect(managerResults[0].status).toBe("unverified");
+
+      const errorResults = classifyReconciliationRows({
+        isOwnerGymWide: true,
+        dbError: "connection reset",
+        rows: [{ rowId: "r-err", normalizedPhone: "9876543212" }],
+      });
+      expect(errorResults[0].status).toBe("outcome_unknown");
+    });
+
+    it("maps mixed RPC statuses including failed rows without row_id using 1-based row_index fallback", async () => {
+      const id1 = "44444444-4444-4444-8444-000000000001";
+      const id2 = "44444444-4444-4444-8444-000000000002";
+      const id3 = "44444444-4444-4444-8444-000000000003";
+      const id4 = "44444444-4444-4444-8444-000000000004";
+
+      mockRpcOutcomeGenerator = () => ({
+        data: [
+          { row_index: 1, row_id: id1, status: "imported", member_id: "m-1" },
+          { row_index: 2, row_id: id2, status: "already_imported", member_id: "m-2" },
+          { row_index: 3, row_id: id3, status: "skipped", reason: "Possible duplicate" },
+          { row_index: 4, status: "failed", reason: "Opening amounts do not reconcile" },
+        ],
+        error: null,
+      });
+
+      const res = await bulkImportMembersAction(gymId, branchId, [
+        {
+          rowId: id1,
+          rowIndex: 1,
+          sourceRowNumber: 2,
+          raw: { ...emptyRaw, full_name: "One", phone: "9876543210" },
+          full_name: "One",
+          phone: "9876543210",
+          email: null,
+          notes: null,
+          joining_date: null,
+          plan_id: null,
+          start_date: null,
+          end_date: null,
+          agreed_fee: null,
+          opening_paid_amount: null,
+          opening_due_amount: null,
+        },
+        {
+          rowId: id2,
+          rowIndex: 2,
+          sourceRowNumber: 3,
+          raw: { ...emptyRaw, full_name: "Two", phone: "9876543211" },
+          full_name: "Two",
+          phone: "9876543211",
+          email: null,
+          notes: null,
+          joining_date: null,
+          plan_id: null,
+          start_date: null,
+          end_date: null,
+          agreed_fee: null,
+          opening_paid_amount: null,
+          opening_due_amount: null,
+        },
+        {
+          rowId: id3,
+          rowIndex: 3,
+          sourceRowNumber: 4,
+          raw: { ...emptyRaw, full_name: "Three", phone: "9876543212" },
+          full_name: "Three",
+          phone: "9876543212",
+          email: null,
+          notes: null,
+          joining_date: null,
+          plan_id: null,
+          start_date: null,
+          end_date: null,
+          agreed_fee: null,
+          opening_paid_amount: null,
+          opening_due_amount: null,
+        },
+        {
+          rowId: id4,
+          rowIndex: 4,
+          sourceRowNumber: 5,
+          raw: { ...emptyRaw, full_name: "Four", phone: "9876543213" },
+          full_name: "Four",
+          phone: "9876543213",
+          email: null,
+          notes: null,
+          joining_date: null,
+          plan_id: null,
+          start_date: null,
+          end_date: null,
+          agreed_fee: null,
+          opening_paid_amount: null,
+          opening_due_amount: null,
+        },
+      ]);
+
+      expect(res.success).toBe(true);
+      expect(res.importedCount).toBe(1);
+      expect(res.alreadyImportedCount).toBe(1);
+      expect(res.skippedCount).toBe(1);
+      expect(res.failedCount).toBe(1);
+      expect(res.rowResults[3].rowId).toBe(id4);
+      expect(res.failedRows[0].rowId).toBe(id4);
     });
   });
 });

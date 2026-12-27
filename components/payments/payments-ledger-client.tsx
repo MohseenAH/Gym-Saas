@@ -38,6 +38,10 @@ import {
 } from "@/lib/actions/payments";
 import { shiftISTDateString } from "@/lib/attendance-utils";
 import { formatDisplayDate } from "@/lib/member-form-utils";
+import {
+  summarizeMigratedBalances,
+  type MigratedBalanceRow,
+} from "@/lib/payments/migrated-balances";
 
 export interface PaymentLedgerItem {
   id: string;
@@ -77,6 +81,8 @@ interface PaymentsLedgerClientProps {
   gymLogoUrl?: string | null;
   todayStr: string;
   payments: PaymentLedgerItem[] | null;
+  migratedBalances?: MigratedBalanceRow[];
+  initialView?: "live" | "migrated";
   members: RecordPaymentMemberOption[];
   branches: { id: string; name: string }[];
 }
@@ -305,11 +311,22 @@ export function PaymentsLedgerClient({
   gymLogoUrl,
   todayStr,
   payments: initialPayments,
+  migratedBalances = [],
+  initialView = "live",
   members,
   branches,
 }: PaymentsLedgerClientProps) {
   const router = useRouter();
   const isMultiBranch = branches.length > 1;
+  const [ledgerView, setLedgerView] = useState<"live" | "migrated">(
+    initialView === "migrated" && migratedBalances.length > 0
+      ? "migrated"
+      : "live"
+  );
+  const migratedSummary = useMemo(
+    () => summarizeMigratedBalances(migratedBalances),
+    [migratedBalances]
+  );
 
   const [statusOverrides, setStatusOverrides] = useState<
     Record<string, { paymentStatus: string; notes?: string | null }>
@@ -820,6 +837,170 @@ export function PaymentsLedgerClient({
 
       {initialPayments !== null && (
         <>
+          {migratedBalances.length > 0 && (
+            <div
+              role="tablist"
+              aria-label="Payments view"
+              className="inline-flex items-center gap-1 p-1 rounded-[11px] bg-muted border border-border w-full sm:w-auto"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ledgerView === "live"}
+                onClick={() => setLedgerView("live")}
+                className={`flex-1 sm:flex-none min-h-[34px] px-3 rounded-[8px] text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  ledgerView === "live"
+                    ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                    : "text-muted-foreground hover:text-foreground border border-transparent"
+                }`}
+              >
+                Live Payments ({paymentsList.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ledgerView === "migrated"}
+                onClick={() => setLedgerView("migrated")}
+                className={`flex-1 sm:flex-none min-h-[34px] px-3 rounded-[8px] text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  ledgerView === "migrated"
+                    ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                    : "text-muted-foreground hover:text-foreground border border-transparent"
+                }`}
+              >
+                Migrated Balances ({migratedBalances.length})
+              </button>
+            </div>
+          )}
+
+          {ledgerView === "migrated" && migratedBalances.length > 0 ? (
+            <section className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-[14px] border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Historical Paid (Imported)
+                  </p>
+                  <p className="text-2xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                    ₹{migratedSummary.historicalPaidTotal.toLocaleString("en-IN")}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Excluded from live cash &amp; Today&apos;s Collection
+                  </p>
+                </div>
+                <div className="rounded-[14px] border border-warning-border bg-warning-bg/60 p-4 shadow-[var(--shadow-card)]">
+                  <p className="text-xs font-medium text-warning-foreground">
+                    Remaining Migrated Dues
+                  </p>
+                  <p className="text-2xl font-bold tracking-tight text-warning-foreground tabular-nums mt-1">
+                    ₹{migratedSummary.remainingDueTotal.toLocaleString("en-IN")}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    {migratedSummary.unpaidCount} contract{migratedSummary.unpaidCount === 1 ? "" : "s"} with confirmed balance due
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+                <div className="hidden md:grid grid-cols-[1.4fr_1.3fr_0.8fr_0.8fr_0.8fr_auto] gap-3 px-4 py-2.5 bg-card-elevated border-b border-border text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <span>Member</span>
+                  <span>Plan &amp; Dates</span>
+                  <span className="text-right">Agreed Fee</span>
+                  <span className="text-right">Previously Paid</span>
+                  <span className="text-right">Pending Due</span>
+                  <span className="text-right">Action</span>
+                </div>
+                <div className="divide-y divide-divider">
+                  {migratedBalances.map((row) => {
+                    const hasDue = row.isBalanceKnown && (row.currentDue ?? 0) > 0;
+                    return (
+                      <div
+                        key={row.membershipId}
+                        className="p-3.5 md:px-4 md:py-3 grid grid-cols-1 md:grid-cols-[1.4fr_1.3fr_0.8fr_0.8fr_0.8fr_auto] gap-2 md:gap-3 md:items-center hover:bg-hover/40 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <Link
+                            href={`/app/${gymId}/members/${row.memberId}`}
+                            className="text-sm font-semibold text-foreground hover:text-primary truncate block"
+                          >
+                            {row.memberName}
+                          </Link>
+                          <p className="text-xs text-muted-foreground font-mono truncate">
+                            {row.memberPhone}
+                            {isMultiBranch && row.branchName ? ` · ${row.branchName}` : ""}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground truncate">
+                            {row.planName}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground tabular-nums">
+                            {formatDisplayDate(row.startDate)} → {formatDisplayDate(row.endDate)}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
+                          <span className="md:hidden text-muted-foreground">Agreed Fee</span>
+                          <span className="font-medium text-foreground">
+                            {row.agreedFee !== null
+                              ? `₹${row.agreedFee.toLocaleString("en-IN")}`
+                              : "—"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
+                          <span className="md:hidden text-muted-foreground">Previously Paid</span>
+                          <span className="font-semibold text-success-foreground">
+                            {row.openingPaidAmount !== null
+                              ? `₹${row.openingPaidAmount.toLocaleString("en-IN")}`
+                              : "—"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
+                          <span className="md:hidden text-muted-foreground">Pending Due</span>
+                          <span
+                            className={
+                              hasDue
+                                ? "font-bold text-warning-foreground"
+                                : "font-medium text-muted-foreground"
+                            }
+                          >
+                            {row.isBalanceKnown && row.currentDue !== null
+                              ? `₹${row.currentDue.toLocaleString("en-IN")}`
+                              : "Unknown"}
+                          </span>
+                        </div>
+                        <div className="flex justify-end pt-1 md:pt-0">
+                          {hasDue ? (
+                            <RecordPaymentModal
+                              gymId={gymId}
+                              branches={branches}
+                              members={members}
+                              initialMemberId={row.memberId}
+                              initialMembershipId={row.membershipId}
+                              initialAmount={
+                                row.currentDue !== null ? String(row.currentDue) : undefined
+                              }
+                              renderTrigger={(openModal) => (
+                                <button
+                                  type="button"
+                                  onClick={openModal}
+                                  className="min-h-[34px] px-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  Collect Due
+                                </button>
+                              )}
+                            />
+                          ) : (
+                            <span className="text-[11px] font-semibold text-success-foreground px-2 py-1 rounded-md bg-success-bg border border-success-border">
+                              Settled
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          ) : (
+          <>
           {/* Custom Date Range Panel */}
           {dateFilter === "custom" && (
             <section className="rounded-[14px] border border-border bg-card p-3.5 shadow-[var(--shadow-card)] space-y-2.5">
@@ -1538,6 +1719,8 @@ export function PaymentsLedgerClient({
                 )}
               </section>
             </div>
+          )}
+          </>
           )}
 
           <VerifyPaymentDrawer

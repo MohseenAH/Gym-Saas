@@ -17,6 +17,31 @@ export const CANONICAL_MIGRATION_HEADERS = [
   "Notes",
 ] as const;
 
+export const DIAGNOSTIC_MIGRATION_HEADERS = [
+  "Import Status",
+  "Reason",
+  "Suggested Fix",
+  "Row Ref",
+] as const;
+
+export const NOT_IMPORTED_WORKBOOK_HEADERS = [
+  ...CANONICAL_MIGRATION_HEADERS,
+  ...DIAGNOSTIC_MIGRATION_HEADERS,
+] as const;
+
+export const NOT_IMPORTED_WORKBOOK_FILENAME_BASE = "GymApra_Not_Imported_Members";
+
+const IGNORED_DIAGNOSTIC_HEADERS = new Set([
+  "import status",
+  "reason",
+  "suggested fix",
+]);
+
+const ROW_REF_HEADER = "row ref";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export type CanonicalMigrationHeader = (typeof CANONICAL_MIGRATION_HEADERS)[number];
 
 export type MigrationFieldKey =
@@ -205,6 +230,7 @@ const HEADER_ALIAS_MAP: Record<string, MigrationFieldKey> = {
   "opening due": "opening_due_amount",
   "due amount": "opening_due_amount",
   "pending balance": "opening_due_amount",
+  "pending amount": "opening_due_amount",
   "balance amt": "opening_due_amount",
   pending: "opening_due_amount",
   due: "opening_due_amount",
@@ -268,6 +294,8 @@ export type ParseSpreadsheetResult =
   | {
       valid: false;
       error: string;
+      needsColumnMapping?: boolean;
+      detectedHeaders?: string[];
     };
 
 export function normalizeHeaderName(rawHeader: string): string {
@@ -565,6 +593,38 @@ export function addDaysIST(isoDate: string, days: number): string {
 
 export function subtractDaysIST(isoDate: string, days: number): string {
   return addDaysIST(isoDate, -days);
+}
+
+/**
+ * Inclusive membership end date helper matching `calculateMembershipEndDate` (`lib/utils.ts:241`)
+ * and `computeMembershipEndDate` (`lib/member-form-utils.ts:70`):
+ * end_date = start_date + (durationDays - 1).
+ */
+export function addDaysInclusiveIST(startIsoDate: string, durationDays: number): string {
+  const safeDuration = Math.max(1, Math.round(durationDays));
+  return addDaysIST(startIsoDate, safeDuration - 1);
+}
+
+/**
+ * Inclusive membership start date back-calculation:
+ * start_date = end_date - (durationDays - 1).
+ */
+export function subtractDaysInclusiveIST(endIsoDate: string, durationDays: number): string {
+  const safeDuration = Math.max(1, Math.round(durationDays));
+  return subtractDaysIST(endIsoDate, safeDuration - 1);
+}
+
+/**
+ * Computes inclusive calendar day span between two YYYY-MM-DD dates (same day = 1).
+ */
+export function diffDaysInclusiveIST(startIsoDate: string, endIsoDate: string): number | null {
+  const sm = startIsoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const em = endIsoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!sm || !em) return null;
+  const startMs = Date.UTC(Number(sm[1]), Number(sm[2]) - 1, Number(sm[3]));
+  const endMs = Date.UTC(Number(em[1]), Number(em[2]) - 1, Number(em[3]));
+  const diff = Math.round((endMs - startMs) / 86400000);
+  return diff + 1;
 }
 
 /**
@@ -977,11 +1037,21 @@ function buildRowsFromMatrix(
   const columnBindings: Array<{ colIndex: number; field: MigrationFieldKey }> = [];
   const seenFields = new Set<MigrationFieldKey>();
   const detectedHeaders: string[] = [];
+  let rowRefColIndex: number | null = null;
 
   for (let c = 0; c < headerRow.length; c++) {
     const rawHeader = headerRow[c] == null ? "" : String(headerRow[c]).trim();
     if (!rawHeader) continue;
     detectedHeaders.push(rawHeader);
+    const normalized = normalizeHeaderName(rawHeader);
+    // Silently ignore exported diagnostic columns on re-upload
+    if (IGNORED_DIAGNOSTIC_HEADERS.has(normalized)) {
+      continue;
+    }
+    if (normalized === ROW_REF_HEADER) {
+      rowRefColIndex = c;
+      continue;
+    }
     const field = resolveMigrationHeaderField(rawHeader);
     if (!field) continue;
     if (seenFields.has(field)) {
@@ -999,6 +1069,8 @@ function buildRowsFromMatrix(
       valid: false,
       error:
         "Missing required headers 'Full Name' and 'Phone'. Download the GymApra CSV or XLSX migration template.",
+      needsColumnMapping: true,
+      detectedHeaders,
     };
   }
 
@@ -1052,8 +1124,14 @@ function buildRowsFromMatrix(
         }
       }
 
-      const rowId =
-        typeof globalThis.crypto?.randomUUID === "function"
+      // Reuse a valid UUID from `Row Ref` strictly as the idempotency rowId (never as ownership proof)
+      const rawRowRef =
+        rowRefColIndex !== null && rowCells[rowRefColIndex] != null
+          ? String(rowCells[rowRefColIndex]).trim()
+          : "";
+      const rowId = UUID_PATTERN.test(rawRowRef)
+        ? rawRowRef
+        : typeof globalThis.crypto?.randomUUID === "function"
           ? globalThis.crypto.randomUUID()
           : `${Date.now()}-${sourceRowNumber}`;
 
@@ -1313,6 +1391,50 @@ function rowsToMatrix(
     if (Array.isArray(row)) return row;
     return orderedKeys.map((k) => row[k] ?? "");
   });
+}
+
+export interface NotImportedDiagnosticRow {
+  rowId: string;
+  raw: Record<MigrationFieldKey, string>;
+  importStatus: string;
+  reason: string;
+  suggestedFix: string;
+}
+
+/**
+ * Formats rejected/skipped rows as 12 canonical unmutated `raw` columns + 4 diagnostic columns.
+ * Used identically for XLSX export (verbatim `inlineStr`) and CSV export (formula-safe serialization).
+ */
+export function buildNotImportedWorkbookMatrix(
+  rows: ReadonlyArray<NotImportedDiagnosticRow>
+): Array<Array<string>> {
+  const orderedKeys = Object.keys(HEADER_KEY_BY_FIELD) as MigrationFieldKey[];
+  return rows.map((row) => [
+    ...orderedKeys.map((k) => row.raw[k] ?? ""),
+    row.importStatus,
+    row.reason,
+    row.suggestedFix,
+    row.rowId,
+  ]);
+}
+
+export function buildNotImportedXlsxBytes(
+  rows: ReadonlyArray<NotImportedDiagnosticRow>
+): Uint8Array {
+  return buildMigrationXlsxBytes({
+    headers: NOT_IMPORTED_WORKBOOK_HEADERS,
+    rows: buildNotImportedWorkbookMatrix(rows),
+    sheetName: "Not Imported",
+  });
+}
+
+export function buildNotImportedCsvText(
+  rows: ReadonlyArray<NotImportedDiagnosticRow>
+): string {
+  return serializeMigrationCsv(
+    NOT_IMPORTED_WORKBOOK_HEADERS,
+    buildNotImportedWorkbookMatrix(rows)
+  );
 }
 
 export function triggerMigrationDownload(params: {

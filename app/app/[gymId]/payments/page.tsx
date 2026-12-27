@@ -6,6 +6,10 @@ import { cookies } from "next/headers";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
 import { getTodayIST } from "@/lib/utils";
 import { computeMembershipFinancials } from "@/lib/utils/membership-dues";
+import {
+  hasMigratedBalanceEvidence,
+  type MigratedBalanceRow,
+} from "@/lib/payments/migrated-balances";
 import { PaymentsLedgerClient, PaymentLedgerItem } from "@/components/payments/payments-ledger-client";
 import {
   resolvePrivateStorageUrls,
@@ -14,7 +18,7 @@ import {
 
 interface PaymentsPageProps {
   params: Promise<{ gymId: string }>;
-  searchParams?: Promise<{ branchId?: string; memberId?: string }>;
+  searchParams?: Promise<{ branchId?: string; memberId?: string; view?: string }>;
 }
 
 function extractUtrFromNotes(notes?: string | null): string | null {
@@ -38,7 +42,9 @@ function extractProofUrlFromNotes(notes?: string | null): string | null {
 export default async function PaymentsPage({ params, searchParams }: PaymentsPageProps) {
   const [{ gymId }, resolvedSearchParams, cookieStore, authContext] = await Promise.all([
     params,
-    searchParams ? searchParams : Promise.resolve({} as { branchId?: string; memberId?: string }),
+    searchParams
+      ? searchParams
+      : Promise.resolve({} as { branchId?: string; memberId?: string; view?: string }),
     cookies(),
     params.then(({ gymId: id }) => getAuthorizedActionContext({ gymId: id, capability: "payments:record" })),
   ]);
@@ -334,6 +340,10 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     }>
   >();
 
+  const memberLookupById = new Map(members.map((m) => [m.id, m]));
+  const branchNameById = new Map((branches || []).map((b) => [b.id, b.name]));
+  const migratedBalances: MigratedBalanceRow[] = [];
+
   if (canViewLedger && !hasLedgerError) {
     for (const ms of membershipsRes.data || []) {
       const plan = ms.membership_plans as unknown as {
@@ -363,6 +373,35 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
         isBalanceKnown: financials.isBalanceKnown,
       });
       contractsByMemberId.set(ms.member_id, existing);
+
+      if (
+        hasMigratedBalanceEvidence({
+          isImported: ms.is_imported,
+          agreedFee: ms.agreed_fee,
+          openingPaidAmount: ms.opening_paid_amount,
+          openingDueAmount: ms.opening_due_amount,
+        })
+      ) {
+        const memberObj = memberLookupById.get(ms.member_id);
+        if (memberObj) {
+          migratedBalances.push({
+            membershipId: ms.id,
+            memberId: ms.member_id,
+            memberName: memberObj.full_name,
+            memberPhone: memberObj.phone,
+            branchId: ms.branch_id || memberObj.branch_id,
+            branchName: branchNameById.get(ms.branch_id || memberObj.branch_id) || "",
+            planName: plan?.name || "Membership",
+            startDate: ms.start_date,
+            endDate: ms.end_date,
+            status: ms.status,
+            agreedFee: financials.effectiveAgreedFee,
+            openingPaidAmount: financials.openingPaidAmount,
+            currentDue: financials.currentDue,
+            isBalanceKnown: financials.isBalanceKnown,
+          });
+        }
+      }
     }
   }
 
@@ -412,6 +451,8 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
         gymLogoUrl={gymLogoUrl}
         todayStr={todayStr}
         payments={canViewLedger && !hasLedgerError ? formattedLedger : null}
+        migratedBalances={canViewLedger && !hasLedgerError ? migratedBalances : []}
+        initialView={resolvedSearchParams.view === "migrated" ? "migrated" : "live"}
         members={modalMembers}
         branches={modalBranches}
       />
