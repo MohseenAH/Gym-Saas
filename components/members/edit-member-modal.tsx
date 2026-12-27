@@ -23,6 +23,9 @@ import {
   CountryPhoneInput,
   ResponsiveMemberDialog,
 } from "@/components/members/member-form-primitives";
+import { FormField } from "@/components/ui/form-field";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import {
   UserCog,
@@ -679,55 +682,39 @@ function EditMemberForm({
 
             {/* Branch selector (only when multiple branches exist) */}
             {branches.length > 1 && (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="edit-member-branch"
-                  className="block text-sm font-medium text-foreground"
-                >
-                  Branch
-                </label>
-                <div className="relative flex items-center">
-                  <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                  <select
-                    id="edit-member-branch"
-                    value={branchId}
-                    onChange={(e) => setBranchId(e.target.value)}
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id} className="bg-card text-foreground">
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              <FormField label="Branch" htmlFor="edit-member-branch">
+                <SelectField
+                  id="edit-member-branch"
+                  value={branchId}
+                  onChange={setBranchId}
+                  options={branches.map((b) => ({
+                    value: b.id,
+                    label: b.name,
+                  }))}
+                  leftIcon={<Building2 className="w-4 h-4" />}
+                  ariaLabel="Branch"
+                />
+              </FormField>
             )}
 
             {/* Joining Date */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="edit-member-joining-date"
-                className="block text-sm font-medium text-foreground"
-              >
-                Joining date{" "}
-                <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-              </label>
-              <div className="relative flex items-center">
-                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                <input
-                  id="edit-member-joining-date"
-                  type="date"
-                  max={todayIST}
-                  value={joiningDate}
-                  onChange={(e) => {
-                    setJoiningDate(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                />
-              </div>
-            </div>
+            <FormField
+              label="Joining date"
+              htmlFor="edit-member-joining-date"
+              optional
+            >
+              <DatePicker
+                id="edit-member-joining-date"
+                max={todayIST}
+                value={joiningDate}
+                onChange={(iso) => {
+                  setJoiningDate(iso);
+                  if (error) setError(null);
+                }}
+                clearable
+                ariaLabel="Joining date"
+              />
+            </FormField>
 
             {/* Account Status */}
             <div className="space-y-2 pt-2 border-t border-divider">
@@ -871,20 +858,17 @@ function EditMemberForm({
                     </span>
                   )}
                 </div>
-                <div className="relative flex items-center">
-                  <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                  <input
-                    id="edit-member-dob"
-                    type="date"
-                    max={todayIST}
-                    value={dateOfBirth}
-                    onChange={(e) => {
-                      setDateOfBirth(e.target.value);
-                      if (error) setError(null);
-                    }}
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                  />
-                </div>
+                <DatePicker
+                  id="edit-member-dob"
+                  max={todayIST}
+                  value={dateOfBirth}
+                  onChange={(iso) => {
+                    setDateOfBirth(iso);
+                    if (error) setError(null);
+                  }}
+                  clearable
+                  ariaLabel="Date of birth"
+                />
               </div>
 
               <div className="space-y-1.5">

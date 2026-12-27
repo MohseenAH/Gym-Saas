@@ -14,6 +14,9 @@ import {
   PlusCircle,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { FormField } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { SelectField } from "@/components/ui/select-field";
 import { createPlanAction, updatePlanAction } from "@/lib/actions/plans";
 import { createPlanSchema, updatePlanSchema } from "@/lib/validations/plans";
 
@@ -340,54 +343,34 @@ function PlanFormBody(props: PlanFormModalProps) {
                 </div>
 
                 <div className={mode === "create" || branches.length > 1 ? undefined : "md:col-span-2"}>
-                  <label
-                    htmlFor={`${formId}-price`}
-                    className="block text-sm font-medium text-foreground mb-1.5"
-                  >
-                    Plan price (₹)<span className="ml-0.5 text-destructive-foreground">*</span>
-                  </label>
-                  <div className="relative flex items-center">
-                    <IndianRupee className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                    <input
+                  <FormField label="Plan price (₹)" htmlFor={`${formId}-price`} required>
+                    <MoneyInput
                       id={`${formId}-price`}
-                      type="number"
-                      inputMode="decimal"
                       min={0}
-                      step="any"
+                      stepAmount={100}
                       required
                       value={price}
-                      onChange={(e) => setPrice(e.target.value)}
-                      placeholder="e.g. 1500"
-                      className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-bold text-foreground tabular-nums placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                      onChange={setPrice}
+                      placeholder="1500"
                     />
-                  </div>
+                  </FormField>
                 </div>
 
                 {(mode === "create" || branches.length > 1) && (
-                  <div>
-                    <label
-                      htmlFor={`${formId}-branch`}
-                      className="block text-sm font-medium text-foreground mb-1.5"
-                    >
-                      Target branch<span className="ml-0.5 text-destructive-foreground">*</span>
-                    </label>
-                    <div className="relative flex items-center">
-                      <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                      <select
-                        id={`${formId}-branch`}
-                        value={branchId}
-                        onChange={(e) => setBranchId(e.target.value)}
-                        required
-                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                      >
-                        {branches.map((b) => (
-                          <option key={b.id} value={b.id} className="bg-card text-foreground">
-                            {b.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                  <FormField label="Target branch" htmlFor={`${formId}-branch`} required>
+                    <SelectField
+                      id={`${formId}-branch`}
+                      value={branchId}
+                      onChange={setBranchId}
+                      options={branches.map((b) => ({
+                        value: b.id,
+                        label: b.name,
+                      }))}
+                      leftIcon={<Building2 className="w-4 h-4" />}
+                      required
+                      ariaLabel="Target branch"
+                    />
+                  </FormField>
                 )}
               </div>
 

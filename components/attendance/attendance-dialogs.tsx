@@ -13,6 +13,8 @@ import {
   UserCheck,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { FormField } from "@/components/ui/form-field";
+import { SelectField } from "@/components/ui/select-field";
 import { formatDisplayDate, formatMemberCode, getInitials } from "@/lib/member-form-utils";
 import {
   formatAttendanceTimeIST,
@@ -57,10 +59,12 @@ export function UndoCheckInDialog({
   error,
   onClose,
   onConfirm,
+  showBranch = false,
 }: {
   target: UndoCheckInTarget | null;
   isSubmitting: boolean;
   error: string | null;
+  showBranch?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -137,15 +141,17 @@ export function UndoCheckInDialog({
               {formatAttendanceTimeIST(target.checkInTime)}
             </span>
           </div>
-          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
-              <MapPin className="w-3.5 h-3.5 shrink-0" />
-              Branch
-            </span>
-            <span className="font-semibold text-foreground text-right truncate min-w-0">
-              {target.branchName}
-            </span>
-          </div>
+          {showBranch && target.branchName && (
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                Branch
+              </span>
+              <span className="font-semibold text-foreground text-right truncate min-w-0">
+                {target.branchName}
+              </span>
+            </div>
+          )}
           <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
             <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
               <UserCheck className="w-3.5 h-3.5 shrink-0" />
@@ -385,28 +391,18 @@ export function GraceOverrideDialog({
         </div>
 
         <div className="space-y-2">
-          <label
-            htmlFor="override-reason-select"
-            className="block text-sm font-medium text-foreground"
-          >
-            Override reason
-          </label>
-          <select
-            id="override-reason-select"
-            value={selectedReason}
-            onChange={(e) => setSelectedReason(e.target.value)}
-            className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-foreground text-base md:text-sm font-normal focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring transition-colors cursor-pointer"
-          >
-            {OVERRIDE_PRESET_REASONS.map((reason) => (
-              <option
-                key={reason}
-                value={reason}
-                className="bg-card text-foreground"
-              >
-                {reason}
-              </option>
-            ))}
-          </select>
+          <FormField label="Override reason" htmlFor="override-reason-select">
+            <SelectField
+              id="override-reason-select"
+              value={selectedReason}
+              onChange={setSelectedReason}
+              options={OVERRIDE_PRESET_REASONS.map((reason) => ({
+                value: reason,
+                label: reason,
+              }))}
+              ariaLabel="Override reason"
+            />
+          </FormField>
 
           <textarea
             value={note}

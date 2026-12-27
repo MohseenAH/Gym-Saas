@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { getTodayIST, getStatusBadgeClass } from "@/lib/utils";
+import { SelectField } from "@/components/ui/select-field";
 
 export interface ReportPayment {
   id: string;
@@ -362,20 +363,21 @@ export function ReportsViewClient({
 
           {/* Branch filter */}
           {branches.length > 1 && (
-            <div className="flex items-center gap-2 h-10 px-3 bg-muted/40 border border-border rounded-xl text-sm font-semibold text-foreground">
-              <Building className="w-3.5 h-3.5 text-muted-foreground" />
-              <select
+            <div className="w-[180px]">
+              <SelectField
                 value={selectedBranchId}
-                onChange={(e) => setSelectedBranchId(e.target.value)}
-                className="bg-transparent focus:outline-hidden font-bold text-foreground cursor-pointer"
-              >
-                <option value="all" className="bg-card text-card-foreground">All Branches</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id} className="bg-card text-card-foreground">
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedBranchId}
+                leftIcon={<Building className="w-3.5 h-3.5" />}
+                ariaLabel="Filter by branch"
+                className="h-10 md:h-10 text-sm font-semibold"
+                options={[
+                  { value: "all", label: "All Branches" },
+                  ...branches.map((b) => ({
+                    value: b.id,
+                    label: b.name,
+                  })),
+                ]}
+              />
             </div>
           )}
 

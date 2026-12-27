@@ -62,6 +62,10 @@ import {
   type FollowUpScriptItem,
 } from "@/lib/follow-ups/scripts";
 import { formatDisplayDate } from "@/lib/member-form-utils";
+import { FormField } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 
 export interface FollowUpStateRecord {
   memberId: string;
@@ -1377,7 +1381,7 @@ export function FollowUpsClient({
       fullName: "Aarav Sharma",
       phone: "9822011223",
       branchId: branches[0]?.id || "b1",
-      branchName: branches[0]?.name || "Main Branch",
+      branchName: branches.length > 1 ? branches[0]?.name || "" : "",
       planId: "p1",
       planName: "Quarterly Plan",
       planPrice: 4500,
@@ -1749,77 +1753,87 @@ export function FollowUpsClient({
             {/* Expandable Filter Controls */}
             {filtersOpen && (
               <div className="rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)] flex flex-wrap items-center gap-2">
-                <select
-                  value={activeTab}
-                  onChange={(e) => {
-                    setActiveTab(e.target.value as CategoryTab);
-                    setCurrentPage(1);
-                  }}
-                  aria-label="Filter by category"
-                  className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-                >
-                  <option value="all">All follow-ups</option>
-                  {canViewFinancials && (
-                    <option value="pending">Pending dues</option>
-                  )}
-                  <option value="expiring">Expiring soon</option>
-                  <option value="overdue">Expired</option>
-                  {showTrialCard && (
-                    <option value="trial_ending">Trial ending</option>
-                  )}
-                  {promisedMembers.length > 0 && (
-                    <option value="promised">Promised</option>
-                  )}
-                </select>
-
-                {visiblePlans.length > 0 && (
-                  <select
-                    value={selectedPlanId}
-                    onChange={(e) => {
-                      setSelectedPlanId(e.target.value);
+                <div className="w-full sm:w-[165px]">
+                  <SelectField
+                    value={activeTab}
+                    onChange={(val) => {
+                      setActiveTab(val as CategoryTab);
                       setCurrentPage(1);
                     }}
-                    aria-label="Filter by plan"
-                    className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-                  >
-                    <option value="all">All plans</option>
-                    {visiblePlans.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Filter by category"
+                    className="h-[38px] md:h-[38px] text-xs font-semibold"
+                    options={[
+                      { value: "all", label: "All follow-ups" },
+                      ...(canViewFinancials
+                        ? [{ value: "pending", label: "Pending dues" }]
+                        : []),
+                      { value: "expiring", label: "Expiring soon" },
+                      { value: "overdue", label: "Expired" },
+                      ...(showTrialCard
+                        ? [{ value: "trial_ending", label: "Trial ending" }]
+                        : []),
+                      ...(promisedMembers.length > 0
+                        ? [{ value: "promised", label: "Promised" }]
+                        : []),
+                    ]}
+                  />
+                </div>
+
+                {visiblePlans.length > 0 && (
+                  <div className="w-full sm:w-[165px]">
+                    <SelectField
+                      value={selectedPlanId}
+                      onChange={(val) => {
+                        setSelectedPlanId(val);
+                        setCurrentPage(1);
+                      }}
+                      ariaLabel="Filter by plan"
+                      className="h-[38px] md:h-[38px] text-xs font-semibold"
+                      options={[
+                        { value: "all", label: "All plans" },
+                        ...visiblePlans.map((p) => ({
+                          value: p.id,
+                          label: p.name,
+                        })),
+                      ]}
+                    />
+                  </div>
                 )}
 
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  aria-label="Sort follow-ups"
-                  className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-                >
-                  <option value="urgency">Sort: Priority</option>
-                  {canViewFinancials && (
-                    <option value="balance">Sort: Highest dues</option>
-                  )}
-                  <option value="name">Sort: Name A–Z</option>
-                </select>
+                <div className="w-full sm:w-[175px]">
+                  <SelectField
+                    value={sortBy}
+                    onChange={(val) => setSortBy(val as SortOption)}
+                    ariaLabel="Sort follow-ups"
+                    className="h-[38px] md:h-[38px] text-xs font-semibold"
+                    options={[
+                      { value: "urgency", label: "Sort: Priority" },
+                      ...(canViewFinancials
+                        ? [{ value: "balance", label: "Sort: Highest dues" }]
+                        : []),
+                      { value: "name", label: "Sort: Name A–Z" },
+                    ]}
+                  />
+                </div>
 
                 {isMultiBranch && (
-                  <select
-                    value={selectedBranchId}
-                    onChange={(e) => handleBranchFilterChange(e.target.value)}
-                    aria-label="Filter by branch"
-                    className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-                  >
-                    {canSelectAllBranches && (
-                      <option value="all">All branches</option>
-                    )}
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-full sm:w-[170px]">
+                    <SelectField
+                      value={selectedBranchId}
+                      onChange={handleBranchFilterChange}
+                      ariaLabel="Filter by branch"
+                      className="h-[38px] md:h-[38px] text-xs font-semibold"
+                      options={[
+                        ...(canSelectAllBranches
+                          ? [{ value: "all", label: "All branches" }]
+                          : []),
+                        ...branches.map((b) => ({
+                          value: b.id,
+                          label: b.name,
+                        })),
+                      ]}
+                    />
+                  </div>
                 )}
 
                 <button
@@ -2423,19 +2437,22 @@ export function FollowUpsClient({
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
-                  <select
-                    value={rowsPerPage}
-                    onChange={(e) => {
-                      setRowsPerPage(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    aria-label="Rows per page"
-                    className="h-8 px-2 rounded-lg border border-border bg-input-bg text-foreground font-semibold"
-                  >
-                    <option value={12}>12</option>
-                    <option value={24}>24</option>
-                    <option value={48}>48</option>
-                  </select>
+                  <div className="w-[74px] shrink-0">
+                    <SelectField
+                      value={String(rowsPerPage)}
+                      onChange={(val) => {
+                        setRowsPerPage(Number(val));
+                        setCurrentPage(1);
+                      }}
+                      ariaLabel="Rows per page"
+                      className="h-8 md:h-8 text-xs font-semibold px-2"
+                      options={[
+                        { value: "12", label: "12" },
+                        { value: "24", label: "24" },
+                        { value: "48", label: "48" },
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -2481,20 +2498,23 @@ export function FollowUpsClient({
               />
             </div>
 
-            <select
-              value={logChannelFilter}
-              onChange={(e) =>
-                setLogChannelFilter(e.target.value as "all" | LogChannel)
-              }
-              aria-label="Filter communication channel"
-              className="min-h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground"
-            >
-              <option value="all">All channels</option>
-              <option value="Call">Calls</option>
-              <option value="WhatsApp">WhatsApp</option>
-              <option value="Desk">Desk</option>
-              <option value="Promise">Promises</option>
-            </select>
+            <div className="w-full sm:w-[155px] shrink-0">
+              <SelectField
+                value={logChannelFilter}
+                onChange={(val) =>
+                  setLogChannelFilter(val as "all" | LogChannel)
+                }
+                ariaLabel="Filter communication channel"
+                className="h-[38px] md:h-[38px] text-xs font-semibold"
+                options={[
+                  { value: "all", label: "All channels" },
+                  { value: "Call", label: "Calls" },
+                  { value: "WhatsApp", label: "WhatsApp" },
+                  { value: "Desk", label: "Desk" },
+                  { value: "Promise", label: "Promises" },
+                ]}
+              />
+            </div>
           </div>
 
           {filteredLogs.length === 0 ? (
@@ -2640,23 +2660,24 @@ export function FollowUpsClient({
               )}
             </label>
 
-            <select
-              value={scriptCategoryFilter}
-              onChange={(e) =>
-                setScriptCategoryFilter(
-                  e.target.value as "all" | FollowUpScriptCategory
-                )
-              }
-              aria-label="Filter scripts by category"
-              className="h-[42px] px-3 rounded-[10px] bg-card border border-border-strong text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              <option value="all">All categories</option>
-              {Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => (
-                <option key={val} value={val}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <div className="w-full sm:w-[180px] shrink-0">
+              <SelectField
+                value={scriptCategoryFilter}
+                onChange={(val) =>
+                  setScriptCategoryFilter(
+                    val as "all" | FollowUpScriptCategory
+                  )
+                }
+                ariaLabel="Filter scripts by category"
+                options={[
+                  { value: "all", label: "All categories" },
+                  ...Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => ({
+                    value: val,
+                    label,
+                  })),
+                ]}
+              />
+            </div>
           </div>
 
           {/* Responsive 2-column numbered script cards matching libraryPage() */}
@@ -2802,67 +2823,48 @@ export function FollowUpsClient({
             </div>
           )}
 
-          <div>
-            <label
-              htmlFor="fu-channel"
-              className="block text-sm font-medium text-foreground mb-1.5"
-            >
-              Channel
-            </label>
-            <select
+          <FormField label="Channel" htmlFor="fu-channel">
+            <SelectField
               id="fu-channel"
               value={logChannel}
-              onChange={(e) => setLogChannel(e.target.value as LogChannel)}
-              className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
-            >
-              <option value="Call">Call</option>
-              <option value="WhatsApp">WhatsApp</option>
-              <option value="Desk">Front desk</option>
-              <option value="Promise">Promise-to-pay date</option>
-            </select>
-          </div>
+              onChange={(val) => setLogChannel(val as LogChannel)}
+              options={[
+                { value: "Call", label: "Call" },
+                { value: "WhatsApp", label: "WhatsApp" },
+                { value: "Desk", label: "Front desk" },
+                { value: "Promise", label: "Promise-to-pay date" },
+              ]}
+              ariaLabel="Channel"
+            />
+          </FormField>
 
           {logChannel === "Promise" ? (
             <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="fu-promise-date"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Promised payment date
-                </label>
-                <input
+              <FormField label="Promised payment date" htmlFor="fu-promise-date" required>
+                <DatePicker
                   id="fu-promise-date"
-                  type="date"
                   required
                   min={todayStr}
                   value={promiseDateInput}
-                  onChange={(e) => setPromiseDateInput(e.target.value)}
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
+                  onChange={setPromiseDateInput}
+                  ariaLabel="Promised payment date"
                 />
-              </div>
+              </FormField>
               {canViewFinancials && (
-                <div>
-                  <label
-                    htmlFor="fu-promise-amount"
-                    className="block text-sm font-medium text-foreground mb-1.5"
-                  >
-                    Promised amount (₹){" "}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      (optional)
-                    </span>
-                  </label>
-                  <input
+                <FormField
+                  label="Promised amount (₹)"
+                  htmlFor="fu-promise-amount"
+                  optional
+                >
+                  <MoneyInput
                     id="fu-promise-amount"
-                    type="number"
-                    min="1"
-                    step="any"
+                    min={0}
+                    stepAmount={100}
                     value={promiseAmountInput}
-                    onChange={(e) => setPromiseAmountInput(e.target.value)}
-                    placeholder="e.g. 1500"
-                    className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70"
+                    onChange={setPromiseAmountInput}
+                    placeholder="1500"
                   />
-                </div>
+                </FormField>
               )}
               <p className="text-xs text-muted-foreground">
                 Recording a promise schedules a reminder only and does not
@@ -2871,45 +2873,35 @@ export function FollowUpsClient({
             </div>
           ) : (
             <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="fu-outcome"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Outcome
-                </label>
-                <select
+              <FormField label="Outcome" htmlFor="fu-outcome">
+                <SelectField
                   id="fu-outcome"
                   value={logOutcome}
-                  onChange={(e) => setLogOutcome(e.target.value)}
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
-                >
-                  <option value="Spoke to member">Spoke to member</option>
-                  <option value="Sent reminder">Sent reminder</option>
-                  <option value="No answer">No answer</option>
-                  <option value="Busy / call later">Busy / call later</option>
-                  <option value="Confirmed renewal">Confirmed renewal</option>
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor="fu-next-date"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Next follow-up date{" "}
-                  <span className="text-xs font-normal text-muted-foreground">
-                    (optional)
-                  </span>
-                </label>
-                <input
+                  onChange={setLogOutcome}
+                  options={[
+                    { value: "Spoke to member", label: "Spoke to member" },
+                    { value: "Sent reminder", label: "Sent reminder" },
+                    { value: "No answer", label: "No answer" },
+                    { value: "Busy / call later", label: "Busy / call later" },
+                    { value: "Confirmed renewal", label: "Confirmed renewal" },
+                  ]}
+                  ariaLabel="Outcome"
+                />
+              </FormField>
+              <FormField
+                label="Next follow-up date"
+                htmlFor="fu-next-date"
+                optional
+              >
+                <DatePicker
                   id="fu-next-date"
-                  type="date"
                   min={todayStr}
                   value={nextFollowUpDateInput}
-                  onChange={(e) => setNextFollowUpDateInput(e.target.value)}
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
+                  onChange={setNextFollowUpDateInput}
+                  clearable
+                  ariaLabel="Next follow-up date"
                 />
-              </div>
+              </FormField>
             </div>
           )}
 
@@ -3027,28 +3019,22 @@ export function FollowUpsClient({
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="script-category"
-                className="block text-sm font-medium text-foreground mb-1.5"
-              >
-                Category
-              </label>
-              <select
+            <FormField label="Category" htmlFor="script-category">
+              <SelectField
                 id="script-category"
                 value={draftCategory}
-                onChange={(e) =>
-                  setDraftCategory(e.target.value as FollowUpScriptCategory)
+                onChange={(val) =>
+                  setDraftCategory(val as FollowUpScriptCategory)
                 }
-                className="w-full min-h-[40px] px-3 rounded-lg border border-input bg-input-bg text-base md:text-sm font-normal text-foreground"
-              >
-                {Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => (
-                  <option key={val} value={val}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
+                options={Object.entries(SCRIPT_CATEGORY_LABELS).map(
+                  ([val, label]) => ({
+                    value: val,
+                    label,
+                  })
+                )}
+                ariaLabel="Category"
+              />
+            </FormField>
           </div>
 
           <div>

@@ -3,6 +3,8 @@ import { jsPDF } from "jspdf";
 export interface ReceiptPdfInput {
   gymName: string;
   gymPhone?: string;
+  branchName?: string;
+  showBranch?: boolean;
   receiptNo: string;
   docLabel: string;
   statusLabel: string;
@@ -76,11 +78,16 @@ export function buildReceiptPdf(input: ReceiptPdfInput): jsPDF {
   });
 
   y += 9;
-  if (input.gymPhone) {
+  const visibleBranchName =
+    input.showBranch === true ? input.branchName?.trim() || "" : "";
+  const leftHeaderMeta = [visibleBranchName, input.gymPhone?.trim() || ""]
+    .filter(Boolean)
+    .join(" · ");
+  if (leftHeaderMeta) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
-    doc.text(input.gymPhone, margin, y);
+    doc.text(leftHeaderMeta, margin, y);
   }
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);

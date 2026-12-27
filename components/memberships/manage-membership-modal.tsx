@@ -18,6 +18,9 @@ import {
   Phone,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { FormField } from "@/components/ui/form-field";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { manageMembershipAction } from "@/lib/actions/memberships";
 import { formatDate, calculateMembershipEndDate } from "@/lib/utils";
 import { shiftISTDateString } from "@/lib/attendance-utils";
@@ -409,29 +412,19 @@ function ManageMembershipBody({
               </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="manage-expiry-date"
-                className="block text-sm font-medium text-foreground mb-1.5"
-              >
-                Adjust expiry date<span className="ml-0.5 text-destructive-foreground">*</span>
-              </label>
-              <div className="relative flex items-center">
-                <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                <input
-                  id="manage-expiry-date"
-                  type="date"
-                  value={customEndDate}
-                  min={membership.startDate}
-                  onChange={(e) => {
-                    setCustomEndDate(e.target.value);
-                    setFreezeDays(null);
-                  }}
-                  required
-                  className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer tabular-nums transition-colors"
-                />
-              </div>
-            </div>
+            <FormField label="Adjust expiry date" htmlFor="manage-expiry-date" required>
+              <DatePicker
+                id="manage-expiry-date"
+                value={customEndDate}
+                min={membership.startDate}
+                onChange={(iso) => {
+                  setCustomEndDate(iso);
+                  setFreezeDays(null);
+                }}
+                required
+                ariaLabel="Adjust expiry date"
+              />
+            </FormField>
 
             {/* Compact inline expiry summary */}
             <div className="rounded-[10px] border border-border bg-card-elevated px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
@@ -498,27 +491,21 @@ function ManageMembershipBody({
             onSubmit={handleSaveChangePlan}
             className="space-y-3.5"
           >
-            <div>
-              <label
-                htmlFor="manage-new-plan"
-                className="block text-sm font-medium text-foreground mb-1.5"
-              >
-                Select new membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
-              </label>
-              <select
+            <FormField label="Select new membership plan" htmlFor="manage-new-plan" required>
+              <SelectField
                 id="manage-new-plan"
                 value={selectedNewPlanId}
-                onChange={(e) => setSelectedNewPlanId(e.target.value)}
+                onChange={setSelectedNewPlanId}
+                options={plans.map((p) => ({
+                  value: p.id,
+                  label: `${p.name} — ₹${p.price.toLocaleString("en-IN")}`,
+                  description: `${p.durationDays} days validity`,
+                }))}
+                searchable={plans.length > 5}
                 required
-                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-              >
-                {plans.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-card text-foreground">
-                    {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
-                  </option>
-                ))}
-              </select>
-            </div>
+                ariaLabel="Select new membership plan"
+              />
+            </FormField>
 
             {selectedNewPlan && (
               <div className="rounded-[10px] border border-border bg-card-elevated px-3.5 py-2.5 space-y-1.5 text-xs">

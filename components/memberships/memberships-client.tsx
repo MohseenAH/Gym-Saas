@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, startTransition, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { SelectField } from "@/components/ui/select-field";
 import {
   AlertTriangle,
   ArrowRight,
@@ -1484,35 +1485,45 @@ export function MembershipsClient({
               </div>
 
               <div className="flex items-center gap-2">
-                <select
-                  value={filterTab}
-                  onChange={(e) => {
-                    setFilterTab(e.target.value as MembershipFilterTab);
-                    setCurrentPage(1);
-                  }}
-                  aria-label="Filter membership status"
-                  className="min-h-[40px] px-3 rounded-lg bg-input-bg border border-input text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="all">
-                    All records ({stats.total + unassignedMembers.length})
-                  </option>
-                  <option value="active">Active ({stats.active})</option>
-                  <option value="expiring">Expiring ({stats.expiring})</option>
-                  <option value="expired">Expired ({stats.expired})</option>
-                  {stats.trial > 0 && (
-                    <option value="trial">Trial ({stats.trial})</option>
-                  )}
-                  {unassignedMembers.length > 0 && (
-                    <option value="unassigned">
-                      Unassigned ({unassignedMembers.length})
-                    </option>
-                  )}
-                  {stats.pendingPayment > 0 && (
-                    <option value="pending">
-                      Payment pending ({stats.pendingPayment})
-                    </option>
-                  )}
-                </select>
+                <div className="w-[185px] shrink-0">
+                  <SelectField
+                    value={filterTab}
+                    onChange={(val) => {
+                      setFilterTab(val as MembershipFilterTab);
+                      setCurrentPage(1);
+                    }}
+                    ariaLabel="Filter membership status"
+                    className="h-[40px] md:h-[40px] text-xs font-semibold"
+                    options={[
+                      {
+                        value: "all",
+                        label: `All records (${stats.total + unassignedMembers.length})`,
+                      },
+                      { value: "active", label: `Active (${stats.active})` },
+                      { value: "expiring", label: `Expiring (${stats.expiring})` },
+                      { value: "expired", label: `Expired (${stats.expired})` },
+                      ...(stats.trial > 0
+                        ? [{ value: "trial", label: `Trial (${stats.trial})` }]
+                        : []),
+                      ...(unassignedMembers.length > 0
+                        ? [
+                            {
+                              value: "unassigned",
+                              label: `Unassigned (${unassignedMembers.length})`,
+                            },
+                          ]
+                        : []),
+                      ...(stats.pendingPayment > 0
+                        ? [
+                            {
+                              value: "pending",
+                              label: `Payment pending (${stats.pendingPayment})`,
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                </div>
               </div>
             </div>
 

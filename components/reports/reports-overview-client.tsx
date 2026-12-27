@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
+import { SelectField } from "@/components/ui/select-field";
 import {
   Users,
   CalendarCheck,
@@ -721,17 +722,19 @@ export function ReportsOverviewClient({
 
         {/* Mobile Period Dropdown */}
         <div className="sm:hidden w-full">
-          <select
+          <SelectField
             value={period}
-            onChange={(e) => setPeriod(e.target.value as ReportPeriod)}
-            className="w-full px-3 py-2 text-xs font-medium rounded-xl border border-border bg-card text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-[var(--shadow-card)]"
-          >
-            <option value="today">Today</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-            <option value="last_month">Last Month</option>
-            <option value="all_time">All Time</option>
-          </select>
+            onChange={(val) => setPeriod(val as ReportPeriod)}
+            ariaLabel="Reporting period"
+            className="h-9 md:h-9 text-xs font-medium"
+            options={[
+              { value: "today", label: "Today" },
+              { value: "weekly", label: "Weekly" },
+              { value: "monthly", label: "Monthly" },
+              { value: "last_month", label: "Last Month" },
+              { value: "all_time", label: "All Time" },
+            ]}
+          />
         </div>
 
         {/* Prominent Financial Reports Link */}

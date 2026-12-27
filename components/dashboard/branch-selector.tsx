@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Building2 } from "lucide-react";
+import { SelectField } from "@/components/ui/select-field";
 
 interface BranchSelectorProps {
   gymId: string;
@@ -30,22 +31,21 @@ export function BranchSelector({
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <div className="flex items-center gap-2 px-3 py-1.5 bg-muted/60 border border-border rounded-xl text-xs font-semibold text-foreground">
-        <Building2 className="w-3.5 h-3.5 text-primary" />
-        <select
-          value={currentBranchId || "all"}
-          onChange={(e) => handleChange(e.target.value)}
-          className="bg-transparent focus:outline-hidden text-foreground font-bold cursor-pointer"
-        >
-          <option value="all">All Branches (Consolidated)</option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id} className="bg-card text-card-foreground">
-              {b.name}
-            </option>
-          ))}
-        </select>
-      </div>
+    <div className="w-[210px] sm:w-[230px]">
+      <SelectField
+        value={currentBranchId || "all"}
+        onChange={handleChange}
+        leftIcon={<Building2 className="w-3.5 h-3.5 text-primary" />}
+        ariaLabel="Select branch"
+        className="h-9 md:h-9 text-xs font-semibold"
+        options={[
+          { value: "all", label: "All Branches (Consolidated)" },
+          ...branches.map((b) => ({
+            value: b.id,
+            label: b.name,
+          })),
+        ]}
+      />
     </div>
   );
 }

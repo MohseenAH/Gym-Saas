@@ -4,6 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Bell, Loader2, CheckCircle2 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { FormField } from "@/components/ui/form-field";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   createNoticeAction,
   updateNoticeAction,
@@ -250,74 +253,57 @@ function NoticeFormBody({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label
-              htmlFor={`${formId}-priority`}
-              className="block text-sm font-medium text-foreground mb-1.5"
-            >
-              Priority level
-            </label>
-            <select
+          <FormField label="Priority level" htmlFor={`${formId}-priority`}>
+            <SelectField
               id={`${formId}-priority`}
               value={priority}
-              onChange={(e) =>
-                setPriority(e.target.value as "normal" | "important" | "urgent")
+              onChange={(val) =>
+                setPriority(val as "normal" | "important" | "urgent")
               }
-              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="normal">Normal (Informational)</option>
-              <option value="important">Important (Highlighted)</option>
-              <option value="urgent">Urgent (High Alert)</option>
-            </select>
-          </div>
+              options={[
+                { value: "normal", label: "Normal (Informational)" },
+                { value: "important", label: "Important (Highlighted)" },
+                { value: "urgent", label: "Urgent (High Alert)" },
+              ]}
+              ariaLabel="Priority level"
+            />
+          </FormField>
 
-          <div>
-            <label
-              htmlFor={`${formId}-branch`}
-              className="block text-sm font-medium text-foreground mb-1.5"
-            >
-              Target branch
-            </label>
-            <select
+          <FormField label="Target branch" htmlFor={`${formId}-branch`}>
+            <SelectField
               id={`${formId}-branch`}
               value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
-              className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              {allowGymWide && (
-                <option value="">All Branches (Gym-Wide)</option>
-              )}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
+              onChange={setBranchId}
+              options={[
+                ...(allowGymWide
+                  ? [{ value: "", label: "All Branches (Gym-Wide)" }]
+                  : []),
+                ...branches.map((b) => ({
+                  value: b.id,
+                  label: b.name,
+                })),
+              ]}
+              ariaLabel="Target branch"
+            />
+          </FormField>
         </div>
 
-        <div>
-          <label
-            htmlFor={`${formId}-expires`}
-            className="block text-sm font-medium text-foreground mb-1.5"
-          >
-            Expiry date{" "}
-            <span className="text-xs font-normal text-muted-foreground">
-              (optional, IST end of day)
-            </span>
-          </label>
-          <input
+        <FormField
+          label="Expiry date"
+          htmlFor={`${formId}-expires`}
+          hint="IST end of day"
+          optional
+          helperText="After expiry, members no longer see the announcement on their portal."
+        >
+          <DatePicker
             id={`${formId}-expires`}
-            type="date"
             min={todayIST}
             value={expiresAt}
-            onChange={(e) => setExpiresAt(e.target.value)}
-            className="w-full h-11 px-3.5 bg-background border border-input rounded-xl text-base md:text-sm font-normal text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+            onChange={setExpiresAt}
+            clearable
+            ariaLabel="Expiry date"
           />
-          <p className="text-xs text-muted-foreground mt-1">
-            After expiry, members no longer see the announcement on their portal.
-          </p>
-        </div>
+        </FormField>
       </form>
     </ResponsiveMemberDialog>
   );

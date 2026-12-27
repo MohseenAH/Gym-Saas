@@ -27,6 +27,7 @@ interface PortalPaymentsClientProps {
   gymEmail?: string;
   gymAddress?: string;
   branchName?: string;
+  showBranch?: boolean;
   memberId?: string;
   memberName?: string;
   memberPhone?: string;
@@ -43,6 +44,7 @@ export function PortalPaymentsClient({
   gymEmail,
   gymAddress,
   branchName = "",
+  showBranch = false,
   memberId,
   memberName = "Member",
   memberPhone = "",
@@ -161,6 +163,7 @@ export function PortalPaymentsClient({
           receipt={selectedReceipt}
           isOpen={true}
           onClose={() => setSelectedReceipt(null)}
+          showBranch={showBranch}
         />
       )}
     </>

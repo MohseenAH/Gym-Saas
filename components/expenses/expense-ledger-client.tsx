@@ -4,6 +4,8 @@ import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useMemo, startTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Search,
   Receipt,
@@ -515,103 +517,114 @@ export function ExpenseLedgerClient({
 
         {/* Desktop Filter Controls */}
         <div className="hidden lg:flex items-center flex-wrap gap-2">
-          <select
-            value={selectedPeriod}
-            onChange={(e) => handlePeriodChange(e.target.value as ExpensePeriod)}
-            aria-label="Filter by period"
-            className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
-          >
-            {periodOptions.map((opt) => (
-              <option key={opt.value} value={opt.value} className="bg-popover text-popover-foreground">
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <div className="w-[175px]">
+            <SelectField
+              value={selectedPeriod}
+              onChange={(val) => handlePeriodChange(val as ExpensePeriod)}
+              ariaLabel="Filter by period"
+              className="h-9 md:h-9 text-xs font-semibold"
+              options={periodOptions.map((opt) => ({
+                value: opt.value,
+                label: opt.label,
+              }))}
+            />
+          </div>
 
-          <select
-            value={selectedCategory}
-            onChange={(e) => handleCategoryChange(e.target.value)}
-            aria-label="Filter by category"
-            className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
-          >
-            <option value="all">All Categories</option>
-            {EXPENSE_CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          <div className="w-[165px]">
+            <SelectField
+              value={selectedCategory}
+              onChange={handleCategoryChange}
+              ariaLabel="Filter by category"
+              className="h-9 md:h-9 text-xs font-semibold"
+              options={[
+                { value: "all", label: "All Categories" },
+                ...EXPENSE_CATEGORIES.map((c) => ({
+                  value: c.value,
+                  label: c.label,
+                })),
+              ]}
+            />
+          </div>
 
-          <select
-            value={selectedMethod}
-            onChange={(e) => handleMethodChange(e.target.value)}
-            aria-label="Filter by payment method"
-            className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
-          >
-            <option value="all">All Methods</option>
-            {PAYMENT_METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+          <div className="w-[145px]">
+            <SelectField
+              value={selectedMethod}
+              onChange={handleMethodChange}
+              ariaLabel="Filter by payment method"
+              className="h-9 md:h-9 text-xs font-semibold"
+              options={[
+                { value: "all", label: "All Methods" },
+                ...PAYMENT_METHODS.map((m) => ({
+                  value: m.value,
+                  label: m.label,
+                })),
+              ]}
+            />
+          </div>
 
           {branches.length > 1 && (
-            <select
-              value={selectedBranchId}
-              onChange={(e) => handleBranchChange(e.target.value)}
-              aria-label="Filter by branch"
-              className="h-9 px-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
-            >
-              {canSelectAllBranches && <option value="all">All Branches</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {selectedPeriod === "custom" && (
-            <div className="flex items-center gap-1.5">
-              <input
-                type="date"
-                aria-label="Custom start date"
-                value={customStartDate}
-                onChange={(e) => {
-                  setCustomStartDate(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="h-9 px-2.5 bg-background border border-input rounded-xl text-xs font-semibold text-foreground"
-              />
-              <span className="text-xs text-muted-foreground">–</span>
-              <input
-                type="date"
-                aria-label="Custom end date"
-                value={customEndDate}
-                onChange={(e) => {
-                  setCustomEndDate(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="h-9 px-2.5 bg-background border border-input rounded-xl text-xs font-semibold text-foreground"
+            <div className="w-[155px]">
+              <SelectField
+                value={selectedBranchId}
+                onChange={handleBranchChange}
+                ariaLabel="Filter by branch"
+                className="h-9 md:h-9 text-xs font-semibold"
+                options={[
+                  ...(canSelectAllBranches
+                    ? [{ value: "all", label: "All Branches" }]
+                    : []),
+                  ...branches.map((b) => ({
+                    value: b.id,
+                    label: b.name,
+                  })),
+                ]}
               />
             </div>
           )}
 
+          {selectedPeriod === "custom" && (
+            <div className="flex items-center gap-1.5">
+              <div className="w-[145px]">
+                <DatePicker
+                  ariaLabel="Custom start date"
+                  value={customStartDate}
+                  onChange={(iso) => {
+                    setCustomStartDate(iso);
+                    setCurrentPage(1);
+                  }}
+                  className="h-9 md:h-9 text-xs font-semibold"
+                />
+              </div>
+              <span className="text-xs text-muted-foreground">–</span>
+              <div className="w-[145px]">
+                <DatePicker
+                  ariaLabel="Custom end date"
+                  value={customEndDate}
+                  onChange={(iso) => {
+                    setCustomEndDate(iso);
+                    setCurrentPage(1);
+                  }}
+                  className="h-9 md:h-9 text-xs font-semibold"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="ml-auto flex items-center gap-2">
-            <div className="relative flex items-center">
-              <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground absolute left-3 pointer-events-none" />
-              <select
+            <div className="w-[205px]">
+              <SelectField
                 value={sortBy}
-                onChange={(e) => handleSortChange(e.target.value as ExpenseSortOption)}
-                aria-label="Sort expenses"
-                className="h-9 pl-8 pr-3 bg-background border border-input rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/35 cursor-pointer"
-              >
-                <option value="date_desc">Expense Date (Newest)</option>
-                <option value="date_asc">Expense Date (Oldest)</option>
-                <option value="amount_desc">Amount (High to Low)</option>
-                <option value="amount_asc">Amount (Low to High)</option>
-              </select>
+                onChange={(val) => handleSortChange(val as ExpenseSortOption)}
+                leftIcon={<ArrowUpDown className="w-3.5 h-3.5" />}
+                ariaLabel="Sort expenses"
+                className="h-9 md:h-9 text-xs font-semibold"
+                options={[
+                  { value: "date_desc", label: "Expense Date (Newest)" },
+                  { value: "date_asc", label: "Expense Date (Oldest)" },
+                  { value: "amount_desc", label: "Amount (High to Low)" },
+                  { value: "amount_asc", label: "Amount (Low to High)" },
+                ]}
+              />
             </div>
 
             {hasActiveFilters && (
@@ -745,7 +758,7 @@ export function ExpenseLedgerClient({
               ) : (
                 paginatedExpenses.map((expense) => {
                   const branchName =
-                    expense.branch_name || expense.branches?.name || "Main Branch";
+                    expense.branch_name || expense.branches?.name || "";
                   const voucherId = formatVoucherId(expense.id);
                   return (
                     <tr key={expense.id} className="hover:bg-muted/30 transition-colors">
@@ -1069,18 +1082,16 @@ export function ExpenseLedgerClient({
                 >
                   Reporting Period
                 </label>
-                <select
+                <SelectField
                   id="mob-filter-period"
                   value={selectedPeriod}
-                  onChange={(e) => handlePeriodChange(e.target.value as ExpensePeriod)}
-                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
-                >
-                  {periodOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => handlePeriodChange(val as ExpensePeriod)}
+                  ariaLabel="Reporting Period"
+                  options={periodOptions.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                />
               </div>
 
               <div>
@@ -1090,19 +1101,19 @@ export function ExpenseLedgerClient({
                 >
                   Category
                 </label>
-                <select
+                <SelectField
                   id="mob-filter-category"
                   value={selectedCategory}
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
-                >
-                  <option value="all">All Categories</option>
-                  {EXPENSE_CATEGORIES.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleCategoryChange}
+                  ariaLabel="Category"
+                  options={[
+                    { value: "all", label: "All Categories" },
+                    ...EXPENSE_CATEGORIES.map((c) => ({
+                      value: c.value,
+                      label: c.label,
+                    })),
+                  ]}
+                />
               </div>
 
               <div>
@@ -1112,19 +1123,19 @@ export function ExpenseLedgerClient({
                 >
                   Payment Method
                 </label>
-                <select
+                <SelectField
                   id="mob-filter-method"
                   value={selectedMethod}
-                  onChange={(e) => handleMethodChange(e.target.value)}
-                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
-                >
-                  <option value="all">All Methods</option>
-                  {PAYMENT_METHODS.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleMethodChange}
+                  ariaLabel="Payment Method"
+                  options={[
+                    { value: "all", label: "All Methods" },
+                    ...PAYMENT_METHODS.map((m) => ({
+                      value: m.value,
+                      label: m.label,
+                    })),
+                  ]}
+                />
               </div>
 
               {branches.length > 1 && (
@@ -1135,19 +1146,21 @@ export function ExpenseLedgerClient({
                   >
                     Branch
                   </label>
-                  <select
+                  <SelectField
                     id="mob-filter-branch"
                     value={selectedBranchId}
-                    onChange={(e) => handleBranchChange(e.target.value)}
-                    className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
-                  >
-                    {canSelectAllBranches && <option value="all">All Branches</option>}
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={handleBranchChange}
+                    ariaLabel="Branch"
+                    options={[
+                      ...(canSelectAllBranches
+                        ? [{ value: "all", label: "All Branches" }]
+                        : []),
+                      ...branches.map((b) => ({
+                        value: b.id,
+                        label: b.name,
+                      })),
+                    ]}
+                  />
                 </div>
               )}
 
@@ -1160,15 +1173,14 @@ export function ExpenseLedgerClient({
                     >
                       From
                     </label>
-                    <input
+                    <DatePicker
                       id="mob-filter-start"
-                      type="date"
                       value={customStartDate}
-                      onChange={(e) => {
-                        setCustomStartDate(e.target.value);
+                      onChange={(iso) => {
+                        setCustomStartDate(iso);
                         setCurrentPage(1);
                       }}
-                      className="w-full h-11 px-3 bg-background border border-input rounded-xl text-xs font-medium text-foreground"
+                      ariaLabel="From date"
                     />
                   </div>
                   <div>
@@ -1178,15 +1190,14 @@ export function ExpenseLedgerClient({
                     >
                       To
                     </label>
-                    <input
+                    <DatePicker
                       id="mob-filter-end"
-                      type="date"
                       value={customEndDate}
-                      onChange={(e) => {
-                        setCustomEndDate(e.target.value);
+                      onChange={(iso) => {
+                        setCustomEndDate(iso);
                         setCurrentPage(1);
                       }}
-                      className="w-full h-11 px-3 bg-background border border-input rounded-xl text-xs font-medium text-foreground"
+                      ariaLabel="To date"
                     />
                   </div>
                 </div>
@@ -1199,17 +1210,18 @@ export function ExpenseLedgerClient({
                 >
                   Sort By
                 </label>
-                <select
+                <SelectField
                   id="mob-filter-sort"
                   value={sortBy}
-                  onChange={(e) => handleSortChange(e.target.value as ExpenseSortOption)}
-                  className="w-full h-11 px-3 bg-background border border-input rounded-xl text-sm font-medium text-foreground"
-                >
-                  <option value="date_desc">Expense Date (Newest)</option>
-                  <option value="date_asc">Expense Date (Oldest)</option>
-                  <option value="amount_desc">Amount (High to Low)</option>
-                  <option value="amount_asc">Amount (Low to High)</option>
-                </select>
+                  onChange={(val) => handleSortChange(val as ExpenseSortOption)}
+                  ariaLabel="Sort By"
+                  options={[
+                    { value: "date_desc", label: "Expense Date (Newest)" },
+                    { value: "date_asc", label: "Expense Date (Oldest)" },
+                    { value: "amount_desc", label: "Amount (High to Low)" },
+                    { value: "amount_asc", label: "Amount (Low to High)" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -1248,6 +1260,7 @@ export function ExpenseLedgerClient({
       <ViewExpenseModal
         expense={viewingExpense}
         isOpen={Boolean(viewingExpense)}
+        showBranch={showBranchColumn}
         onClose={() => setViewingExpense(null)}
         onEdit={canManage ? (exp) => setEditingExpense(exp) : undefined}
       />
@@ -1264,6 +1277,7 @@ export function ExpenseLedgerClient({
         gymId={gymId}
         expense={deletingExpense}
         isOpen={Boolean(deletingExpense)}
+        showBranch={showBranchColumn}
         canDelete={canDelete}
         onClose={() => setDeletingExpense(null)}
       />

@@ -49,4 +49,37 @@ describe("Receipt PDF generator", () => {
     const header = new TextDecoder().decode(new Uint8Array(output.slice(0, 5)));
     expect(header).toBe("%PDF-");
   });
+
+  it("omits branchName when showBranch is false or omitted and includes it when showBranch is true", () => {
+    const baseInput = {
+      gymName: "Apex Fitness",
+      gymPhone: "+91 98765 43210",
+      branchName: "Main Branch",
+      receiptNo: "#RCPT-1043",
+      docLabel: "PAYMENT RECEIPT",
+      statusLabel: "Payment Received",
+      issuedDate: "27 Dec 2026, 10:15 AM",
+      amountLabel: "Amount Received",
+      amount: 4500,
+      memberName: "Aarav Sharma",
+      planName: "Quarterly Pro",
+      methodLabel: "UPI",
+      hasOutstandingDues: false,
+      duesAmount: 0,
+    };
+
+    const soloText = new TextDecoder("latin1").decode(
+      new Uint8Array(buildReceiptPdf({ ...baseInput, showBranch: false }).output("arraybuffer"))
+    );
+    const defaultText = new TextDecoder("latin1").decode(
+      new Uint8Array(buildReceiptPdf(baseInput).output("arraybuffer"))
+    );
+    const multiText = new TextDecoder("latin1").decode(
+      new Uint8Array(buildReceiptPdf({ ...baseInput, showBranch: true }).output("arraybuffer"))
+    );
+
+    expect(soloText).not.toContain("Main Branch");
+    expect(defaultText).not.toContain("Main Branch");
+    expect(multiText).toContain("Main Branch");
+  });
 });

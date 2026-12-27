@@ -4,6 +4,8 @@ import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useMemo, startTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Wallet,
   Building2,
@@ -419,25 +421,21 @@ export function ExpenseOverviewClient({
         </h1>
 
         <div className="contents sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0">
-          <select
-            value={activePeriodOption?.value || "this_month"}
-            onChange={(e) => {
-              setPeriod(e.target.value as ExpensePeriod);
-              setCategoryFilter(null);
-            }}
-            aria-label="Select reporting period"
-            className="col-span-2 row-start-2 w-full sm:w-auto h-[38px] sm:h-[39px] px-2.5 sm:px-3 rounded-[9px] bg-card border border-border-strong text-[12.5px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-          >
-            {periodOptions.map((opt) => (
-              <option
-                key={opt.value}
-                value={opt.value}
-                className="bg-popover text-popover-foreground"
-              >
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <div className="col-span-2 row-start-2 w-full sm:w-[210px]">
+            <SelectField
+              value={activePeriodOption?.value || "this_month"}
+              onChange={(val) => {
+                setPeriod(val as ExpensePeriod);
+                setCategoryFilter(null);
+              }}
+              ariaLabel="Select reporting period"
+              className="h-[38px] sm:h-[39px] md:h-[39px] text-[12.5px] sm:text-[13px] font-semibold"
+              options={periodOptions.map((opt) => ({
+                value: opt.value,
+                label: opt.label,
+              }))}
+            />
+          </div>
 
           {canManage && (
             <button
@@ -456,21 +454,23 @@ export function ExpenseOverviewClient({
       {/* Custom Date Range Inputs (when period === 'custom') */}
       {period === "custom" && (
         <div className="rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)] flex flex-wrap items-center gap-2">
-          <input
-            type="date"
-            aria-label="Custom start date"
-            value={customStartDate}
-            onChange={(e) => setCustomStartDate(e.target.value)}
-            className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-[13px] font-semibold text-foreground"
-          />
+          <div className="w-[160px]">
+            <DatePicker
+              ariaLabel="Custom start date"
+              value={customStartDate}
+              onChange={setCustomStartDate}
+              className="h-[38px] md:h-[38px] text-[13px] font-semibold"
+            />
+          </div>
           <span className="text-[13px] text-muted-foreground">–</span>
-          <input
-            type="date"
-            aria-label="Custom end date"
-            value={customEndDate}
-            onChange={(e) => setCustomEndDate(e.target.value)}
-            className="h-[38px] px-2.5 rounded-lg bg-input-bg border border-input text-[13px] font-semibold text-foreground"
-          />
+          <div className="w-[160px]">
+            <DatePicker
+              ariaLabel="Custom end date"
+              value={customEndDate}
+              onChange={setCustomEndDate}
+              className="h-[38px] md:h-[38px] text-[13px] font-semibold"
+            />
+          </div>
         </div>
       )}
 
@@ -565,32 +565,23 @@ export function ExpenseOverviewClient({
 
           <div className="flex items-center gap-2.5">
             {isMultiBranch && (
-              <div className="relative shrink-0">
-                <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <select
+              <div className="w-[160px] shrink-0">
+                <SelectField
                   value={selectedBranchId}
-                  onChange={(e) => handleBranchChange(e.target.value)}
-                  aria-label="Filter by branch"
-                  className="h-[32px] pl-7 pr-6 rounded-lg bg-card border border-border-strong text-xs font-semibold text-foreground cursor-pointer"
-                >
-                  {canSelectAllBranches && (
-                    <option
-                      value="all"
-                      className="bg-popover text-popover-foreground"
-                    >
-                      All branches
-                    </option>
-                  )}
-                  {branches.map((b) => (
-                    <option
-                      key={b.id}
-                      value={b.id}
-                      className="bg-popover text-popover-foreground"
-                    >
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleBranchChange}
+                  leftIcon={<Building2 className="w-3.5 h-3.5" />}
+                  ariaLabel="Filter by branch"
+                  className="h-[34px] md:h-[34px] text-xs font-semibold"
+                  options={[
+                    ...(canSelectAllBranches
+                      ? [{ value: "all", label: "All branches" }]
+                      : []),
+                    ...branches.map((b) => ({
+                      value: b.id,
+                      label: b.name,
+                    })),
+                  ]}
+                />
               </div>
             )}
 

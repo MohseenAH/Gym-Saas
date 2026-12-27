@@ -3,6 +3,7 @@
 import { useState, useRef, useTransition, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SelectField } from "@/components/ui/select-field";
 import {
   Upload,
   FileSpreadsheet,
@@ -774,7 +775,9 @@ export function BulkImportModal({
       "Status / Reason",
     ];
     const rows: Array<Array<string | number>> = [
-      ["Summary", "", "Target branch", selectedBranchName, "Confirmed by server"],
+      ...(isMultiBranch
+        ? [["Summary", "", "Target branch", selectedBranchName, "Confirmed by server"]]
+        : []),
       ["Summary", "", "Imported members", executionResult.importedCount, "Saved to GymApra"],
       [
         "Summary",
@@ -1136,7 +1139,9 @@ export function BulkImportModal({
                   {submittedPayloads.length === 1 ? "member" : "members"}…
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Saving member profiles and opening balances to {selectedBranchName}. Keep this window open until confirmation returns.
+                  {isMultiBranch
+                    ? `Saving member profiles and opening balances to ${selectedBranchName}. Keep this window open until confirmation returns.`
+                    : "Saving member profiles and opening balances to your gym. Keep this window open until confirmation returns."}
                 </p>
               </div>
             </div>
@@ -1155,8 +1160,8 @@ export function BulkImportModal({
                 </span>
               </div>
 
-              {/* A. Destination branch row (selector when multi-branch, compact badge when single-branch) */}
-              {isMultiBranch ? (
+              {/* A. Destination branch row (multi-branch selector only) */}
+              {isMultiBranch && (
                 <div className="rounded-xl border border-border bg-card-elevated px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Building2 className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
@@ -1172,41 +1177,25 @@ export function BulkImportModal({
                       </p>
                     </div>
                   </div>
-                  <select
-                    id="bulk-import-branch"
-                    aria-label="Destination branch"
-                    value={effectiveBranchId}
-                    onChange={(e) => {
-                      setSelectedBranchId(e.target.value);
-                      setPreviewResult(null);
-                      setServerRequiresPlanCreation(false);
-                      setError(null);
-                    }}
-                    disabled={isPreviewing}
-                    className="rounded-lg border border-border-strong bg-input-bg px-3 py-2 text-base md:text-sm font-normal text-foreground min-h-[40px] sm:min-w-[210px]"
-                  >
-                    <option value="">Select destination branch…</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-border bg-card-elevated px-3.5 py-2.5 flex items-center gap-2.5">
-                  <Building2 className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] text-muted-foreground leading-tight">
-                      Destination branch
-                    </p>
-                    <p className="text-sm font-semibold text-foreground truncate">
-                      {selectedBranchName}
-                    </p>
+                  <div className="sm:min-w-[210px]">
+                    <SelectField
+                      id="bulk-import-branch"
+                      ariaLabel="Destination branch"
+                      value={effectiveBranchId}
+                      onChange={(val) => {
+                        setSelectedBranchId(val);
+                        setPreviewResult(null);
+                        setServerRequiresPlanCreation(false);
+                        setError(null);
+                      }}
+                      disabled={isPreviewing}
+                      placeholder="Select destination branch…"
+                      options={branches.map((b) => ({
+                        value: b.id,
+                        label: b.name,
+                      }))}
+                    />
                   </div>
-                  <span className="text-xs text-muted-foreground shrink-0">
-                    Current branch
-                  </span>
                 </div>
               )}
 
@@ -1226,7 +1215,7 @@ export function BulkImportModal({
                         Create a membership plan first
                       </h4>
                       <p className="text-xs text-warning-foreground/90 leading-relaxed">
-                        {hasZeroPlansAnywhere
+                        {hasZeroPlansAnywhere || !isMultiBranch
                           ? "Active membership plans must exist in GymApra before running Quick Migration so imported member plans match your catalog and lifecycle rules apply cleanly."
                           : `No active membership plans exist for ${selectedBranchName}. Create a plan in this branch or pick another branch above before migrating.`}
                       </p>
@@ -1493,10 +1482,15 @@ export function BulkImportModal({
                     Review member data
                   </h3>
                   <p className="text-xs sm:text-[13px] text-muted-foreground truncate">
-                    {file?.name || "Uploaded spreadsheet"} ·{" "}
-                    <span className="font-medium text-foreground">
-                      {selectedBranchName}
-                    </span>
+                    {file?.name || "Uploaded spreadsheet"}
+                    {isMultiBranch && (
+                      <>
+                        {" "}·{" "}
+                        <span className="font-medium text-foreground">
+                          {selectedBranchName}
+                        </span>
+                      </>
+                    )}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1568,23 +1562,23 @@ export function BulkImportModal({
                   <strong className="text-[13px] font-semibold text-foreground">
                     Member preview
                   </strong>
-                  <select
-                    aria-label="Filter preview rows"
-                    value={reviewFilter}
-                    onChange={(e) =>
-                      setReviewFilter(e.target.value as "all" | ImportValidationCategoryId)
-                    }
-                    className="rounded-lg border border-border-strong bg-card-elevated px-2.5 py-1.5 text-xs font-medium text-foreground min-h-[34px] max-w-[180px]"
-                  >
-                    <option value="all">
-                      All rows ({allCategorizedRows.length})
-                    </option>
-                    {VALIDATION_CATEGORY_META.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.label} ({categorized[cat.id].length})
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-[180px] shrink-0">
+                    <SelectField
+                      ariaLabel="Filter preview rows"
+                      value={reviewFilter}
+                      onChange={(val) =>
+                        setReviewFilter(val as "all" | ImportValidationCategoryId)
+                      }
+                      options={[
+                        { value: "all", label: `All rows (${allCategorizedRows.length})` },
+                        ...VALIDATION_CATEGORY_META.map((cat) => ({
+                          value: cat.id,
+                          label: `${cat.label} (${categorized[cat.id].length})`,
+                        })),
+                      ]}
+                      className="h-9 md:h-9 text-xs font-medium"
+                    />
+                  </div>
                 </div>
 
                 {filteredPreviewRows.length === 0 ? (
@@ -1787,10 +1781,12 @@ export function BulkImportModal({
                     {executionResult.error
                       ? executionResult.error
                       : executionResult.failedCount > 0
-                        ? `${executionResult.importedCount} added to ${selectedBranchName}, and ${executionResult.failedCount} need attention.`
+                        ? `${executionResult.importedCount} added to ${
+                            isMultiBranch ? selectedBranchName : "your gym"
+                          }, and ${executionResult.failedCount} need attention.`
                         : `${executionResult.importedCount} ${
                             executionResult.importedCount === 1 ? "member" : "members"
-                          } added to ${selectedBranchName}${
+                          } added to ${isMultiBranch ? selectedBranchName : "your gym"}${
                             executionResult.alreadyImportedCount > 0
                               ? ` (${executionResult.alreadyImportedCount} already imported)`
                               : ""

@@ -326,7 +326,8 @@ export function SettingsViewClient({
   }
 
   const activeBranches = branches.filter((b) => b.is_active);
-  const primaryBranch = activeBranches[0]?.name || branches[0]?.name || "Main Branch";
+  const isMultiBranch = branches.length > 1;
+  const primaryBranch = activeBranches[0]?.name || branches[0]?.name || "";
   const primaryCity = activeBranches[0]?.city || branches[0]?.city;
   const activePlansCount = plans.filter((p) => p.is_active).length;
   const gymInitial = (initialGymName?.trim()?.[0] || "G").toUpperCase();
@@ -487,21 +488,36 @@ export function SettingsViewClient({
                     <MapPin className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-foreground">
-                      {activeBranches.length} Active{" "}
-                      {activeBranches.length === 1 ? "Branch" : "Branches"}
-                    </div>
-                    <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                      Primary: {primaryBranch}
-                      {primaryCity ? ` • ${primaryCity}` : ""}
-                    </div>
+                    {isMultiBranch ? (
+                      <>
+                        <div className="text-sm font-bold text-foreground">
+                          {activeBranches.length} Active{" "}
+                          {activeBranches.length === 1 ? "Branch" : "Branches"}
+                        </div>
+                        {primaryBranch && (
+                          <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                            Primary: {primaryBranch}
+                            {primaryCity ? ` • ${primaryCity}` : ""}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-sm font-bold text-foreground">
+                          Locations
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">
+                          Add another location when your gym expands.
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
                 <Link
                   href={`/app/${gymId}/branches`}
                   className="min-h-10 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition-colors shrink-0"
                 >
-                  <span>Manage</span>
+                  <span>{isMultiBranch ? "Manage" : "Add Branch"}</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </Link>
               </div>

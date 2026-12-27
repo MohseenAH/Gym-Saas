@@ -13,6 +13,10 @@ import {
   Search,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { FormField } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { assignMembershipAction } from "@/lib/actions/memberships";
 import { assignMembershipSchema } from "@/lib/validations/memberships";
 import { getTodayIST, calculateMembershipEndDate, formatDate } from "@/lib/utils";
@@ -306,27 +310,27 @@ export function AssignMembershipModal({
                       />
                     </div>
                   )}
-                  <select
-                    aria-label="Select member"
+                  <SelectField
+                    ariaLabel="Select member"
                     value={selectedMemberId}
-                    onChange={(e) => {
-                      setSelectedMemberId(e.target.value);
+                    onChange={(val) => {
+                      setSelectedMemberId(val);
                       setSelectedPlanId("");
                       setAmountPaidOverride(null);
                     }}
+                    options={filteredMembers.map((m) => ({
+                      value: m.id,
+                      label: m.fullName,
+                      description: `${m.phone}${m.branchName ? ` · ${m.branchName}` : ""}`,
+                    }))}
+                    placeholder={
+                      filteredMembers.length === 0
+                        ? "No matching members"
+                        : "Select member"
+                    }
+                    searchable={filteredMembers.length > 5}
                     required
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                  >
-                    {filteredMembers.length === 0 ? (
-                      <option value="" className="bg-card text-foreground">No matching members</option>
-                    ) : (
-                      filteredMembers.map((m) => (
-                        <option key={m.id} value={m.id} className="bg-card text-foreground">
-                          {m.fullName} ({m.phone}) {m.branchName ? `• ${m.branchName}` : ""}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                  />
                 </div>
               ) : selectedMember ? (
                 <div className="flex items-center justify-between gap-3 p-3 rounded-[11px] bg-card-elevated border border-border">
@@ -369,43 +373,33 @@ export function AssignMembershipModal({
                     <span>No active plans for this member&apos;s branch.</span>
                   </div>
                 ) : (
-                  <select
+                  <SelectField
                     id="assign-plan-select"
                     value={effectivePlanId}
-                    onChange={(e) => handleSelectPlan(e.target.value)}
+                    onChange={handleSelectPlan}
+                    options={availablePlans.map((p) => ({
+                      value: p.id,
+                      label: `${p.name} — ₹${p.price.toLocaleString("en-IN")}`,
+                      description: `${p.durationDays} days validity`,
+                    }))}
+                    searchable={availablePlans.length > 5}
                     required
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                  >
-                    {availablePlans.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-card text-foreground">
-                        {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} days)
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Membership plan"
+                  />
                 )}
               </div>
 
               {/* Start Date & Read-only Auto-calculated Expiry Date */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div>
-                  <label
-                    htmlFor="assign-start-date"
-                    className="block text-sm font-medium text-foreground mb-1.5"
-                  >
-                    Start date<span className="ml-0.5 text-destructive-foreground">*</span>
-                  </label>
-                  <div className="relative flex items-center">
-                    <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                    <input
-                      id="assign-start-date"
-                      type="date"
-                      required
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                    />
-                  </div>
-                </div>
+                <FormField label="Start date" htmlFor="assign-start-date" required>
+                  <DatePicker
+                    id="assign-start-date"
+                    required
+                    value={startDate}
+                    onChange={setStartDate}
+                    ariaLabel="Start date"
+                  />
+                </FormField>
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
@@ -465,42 +459,24 @@ export function AssignMembershipModal({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="assign-amount-paid"
-                      className="block text-sm font-medium text-foreground mb-1.5"
-                    >
-                      Amount collected (₹)
-                    </label>
-                    <div className="relative flex items-center">
-                      <IndianRupee className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                      <input
-                        id="assign-amount-paid"
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        step="any"
-                        value={amountPaidStr}
-                        onChange={(e) => setAmountPaidOverride(e.target.value)}
-                        placeholder={currentPlan ? String(currentPlan.price) : "0"}
-                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-bold text-foreground tabular-nums placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                      />
-                    </div>
-                  </div>
+                  <FormField label="Amount collected (₹)" htmlFor="assign-amount-paid">
+                    <MoneyInput
+                      id="assign-amount-paid"
+                      min={0}
+                      stepAmount={100}
+                      value={amountPaidStr}
+                      onChange={(val) => setAmountPaidOverride(val)}
+                      placeholder={currentPlan ? String(currentPlan.price) : "0"}
+                    />
+                  </FormField>
 
-                  <div>
-                    <label
-                      htmlFor="assign-payment-method"
-                      className="block text-sm font-medium text-foreground mb-1.5"
-                    >
-                      Payment method
-                    </label>
-                    <select
+                  <FormField label="Payment method" htmlFor="assign-payment-method">
+                    <SelectField
                       id="assign-payment-method"
                       value={paymentMethod}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setPaymentMethod(
-                          e.target.value as
+                          val as
                             | "cash"
                             | "upi"
                             | "card"
@@ -509,28 +485,17 @@ export function AssignMembershipModal({
                             | "other"
                         )
                       }
-                      className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                    >
-                      <option value="upi" className="bg-card text-foreground">
-                        UPI / GPay / PhonePe
-                      </option>
-                      <option value="cash" className="bg-card text-foreground">
-                        Cash
-                      </option>
-                      <option value="card" className="bg-card text-foreground">
-                        Card
-                      </option>
-                      <option value="bank_transfer" className="bg-card text-foreground">
-                        Bank Transfer
-                      </option>
-                      <option value="cheque" className="bg-card text-foreground">
-                        Cheque
-                      </option>
-                      <option value="other" className="bg-card text-foreground">
-                        Other
-                      </option>
-                    </select>
-                  </div>
+                      options={[
+                        { value: "upi", label: "UPI / GPay / PhonePe" },
+                        { value: "cash", label: "Cash" },
+                        { value: "card", label: "Card" },
+                        { value: "bank_transfer", label: "Bank Transfer" },
+                        { value: "cheque", label: "Cheque" },
+                        { value: "other", label: "Other" },
+                      ]}
+                      ariaLabel="Payment method"
+                    />
+                  </FormField>
                 </div>
               </div>
 

@@ -23,6 +23,7 @@ import { OfferItem } from "@/lib/validations/offers";
 import { formatDisplayDate } from "@/lib/member-form-utils";
 import { getTodayIST } from "@/lib/utils";
 import { OFFERS_ENABLED } from "@/lib/navigation/app-nav";
+import { SelectField } from "@/components/ui/select-field";
 
 export interface PlanDetailItem {
   id: string;
@@ -413,20 +414,22 @@ export function PlansManagerClient({
                   >
                     Status
                   </label>
-                  <select
+                  <SelectField
                     id="catalog-status-filter"
                     value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(e.target.value as CatalogStatusFilter)
+                    onChange={(val) =>
+                      setStatusFilter(val as CatalogStatusFilter)
                     }
-                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="all">All statuses</option>
-                    <option value="active">Active</option>
-                    <option value="scheduled">Scheduled (offers)</option>
-                    <option value="expired">Expired (offers)</option>
-                    <option value="archived">Archived</option>
-                  </select>
+                    className="h-[38px] md:h-[38px] text-xs font-medium"
+                    ariaLabel="Status"
+                    options={[
+                      { value: "all", label: "All statuses" },
+                      { value: "active", label: "Active" },
+                      { value: "scheduled", label: "Scheduled (offers)" },
+                      { value: "expired", label: "Expired (offers)" },
+                      { value: "archived", label: "Archived" },
+                    ]}
+                  />
                 </div>
 
                 {isMultiBranch && !selectedBranchId && (
@@ -437,19 +440,20 @@ export function PlansManagerClient({
                     >
                       Branch
                     </label>
-                    <select
+                    <SelectField
                       id="catalog-branch-filter"
                       value={branchFilter}
-                      onChange={(e) => setBranchFilter(e.target.value)}
-                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="all">All branches</option>
-                      {branches.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setBranchFilter}
+                      className="h-[38px] md:h-[38px] text-xs font-medium"
+                      ariaLabel="Branch"
+                      options={[
+                        { value: "all", label: "All branches" },
+                        ...branches.map((b) => ({
+                          value: b.id,
+                          label: b.name,
+                        })),
+                      ]}
+                    />
                   </div>
                 )}
 
@@ -534,14 +538,14 @@ export function PlansManagerClient({
           </h2>
 
           <div className="flex items-center gap-2.5">
-            <span className="text-[12.5px] text-muted-foreground">
-              {selectedBranchId
-                ? branches.find((b) => b.id === selectedBranchId)?.name ||
-                  "Selected branch"
-                : isMultiBranch
-                  ? "All branches"
-                  : branches[0]?.name || "Main branch"}
-            </span>
+            {isMultiBranch && (
+              <span className="text-[12.5px] text-muted-foreground">
+                {selectedBranchId
+                  ? branches.find((b) => b.id === selectedBranchId)?.name ||
+                    "Selected branch"
+                  : "All branches"}
+              </span>
+            )}
 
             {!hideHeaderActions && canManagePlans && (
               <button
@@ -705,12 +709,14 @@ export function PlansManagerClient({
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-muted-foreground">Availability</span>
-                        <span className="font-semibold text-foreground truncate max-w-[60%] text-right">
-                          {plan.branchName}
-                        </span>
-                      </div>
+                      {isMultiBranch && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">Availability</span>
+                          <span className="font-semibold text-foreground truncate max-w-[60%] text-right">
+                            {plan.branchName}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 

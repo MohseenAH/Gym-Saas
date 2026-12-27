@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef, type ComponentProps, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SelectField } from "@/components/ui/select-field";
 import {
   Search,
   Clock,
@@ -795,51 +796,55 @@ export function MembersTableClient({
             {/* Plan, Branch & Reset Row */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-divider">
               <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
+                <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
                   <span>Plan</span>
-                  <select
-                    value={selectedPlan}
-                    onChange={(e) => {
-                      setSelectedPlan(e.target.value);
-                      setExpandedMemberId(null);
-                      setCurrentPage(1);
-                    }}
-                    aria-label="Filter by plan"
-                    className="h-9 px-2.5 rounded-lg bg-input-bg border border-border-strong text-[12.5px] font-medium text-foreground max-w-[170px] focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    <option value="all">All plans</option>
-                    {planFilterOptions.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                    {stats.unassigned > 0 && (
-                      <option value="__unassigned__">No plan assigned</option>
-                    )}
-                  </select>
-                </label>
-
-                {isMultiBranch && (
-                  <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
-                    <span>Branch</span>
-                    <select
-                      value={selectedBranch}
-                      onChange={(e) => {
-                        setSelectedBranch(e.target.value);
+                  <div className="w-[165px]">
+                    <SelectField
+                      value={selectedPlan}
+                      onChange={(val) => {
+                        setSelectedPlan(val);
                         setExpandedMemberId(null);
                         setCurrentPage(1);
                       }}
-                      aria-label="Filter by branch"
-                      className="h-9 px-2.5 rounded-lg bg-input-bg border border-border-strong text-[12.5px] font-medium text-foreground max-w-[160px] focus:outline-none focus:ring-2 focus:ring-ring"
-                    >
-                      <option value="all">All branches</option>
-                      {branches.map((b) => (
-                        <option key={b.id} value={b.name}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      ariaLabel="Filter by plan"
+                      className="h-9 md:h-9 text-[12.5px] font-medium"
+                      options={[
+                        { value: "all", label: "All plans" },
+                        ...planFilterOptions.map((name) => ({
+                          value: name,
+                          label: name,
+                        })),
+                        ...(stats.unassigned > 0
+                          ? [{ value: "__unassigned__", label: "No plan assigned" }]
+                          : []),
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                {isMultiBranch && (
+                  <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
+                    <span>Branch</span>
+                    <div className="w-[155px]">
+                      <SelectField
+                        value={selectedBranch}
+                        onChange={(val) => {
+                          setSelectedBranch(val);
+                          setExpandedMemberId(null);
+                          setCurrentPage(1);
+                        }}
+                        ariaLabel="Filter by branch"
+                        className="h-9 md:h-9 text-[12.5px] font-medium"
+                        options={[
+                          { value: "all", label: "All branches" },
+                          ...branches.map((b) => ({
+                            value: b.name,
+                            label: b.name,
+                          })),
+                        ]}
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -883,27 +888,23 @@ export function MembersTableClient({
 
         <div className="flex items-center gap-2 shrink-0 ml-auto">
           {/* Sort Control */}
-          <div className="relative inline-flex items-center h-9 rounded-[9px] border border-border-strong bg-card hover:bg-hover transition-colors focus-within:ring-2 focus-within:ring-ring">
-            <span className="hidden sm:inline pl-2.5 text-[12px] font-medium text-muted-foreground pointer-events-none select-none">
-              Sort by
-            </span>
-            <select
+          <div className="w-[140px] sm:w-[155px]">
+            <SelectField
               value={sortBy}
-              onChange={(e) => {
-                setSortBy(e.target.value as SortType);
+              onChange={(val) => {
+                setSortBy(val as SortType);
                 setExpandedMemberId(null);
                 setCurrentPage(1);
               }}
-              aria-label="Sort members"
-              className="appearance-none h-full bg-transparent pl-2.5 sm:pl-1.5 pr-7 text-[12.5px] font-semibold text-foreground cursor-pointer focus:outline-none"
-            >
-              <option value="default">Recent</option>
-              <option value="name">Name</option>
-              {canViewFinancials && <option value="due">Highest dues</option>}
-            </select>
-            <ChevronDown
-              className="w-3.5 h-3.5 text-muted-foreground absolute right-2 pointer-events-none"
-              aria-hidden="true"
+              ariaLabel="Sort members"
+              className="h-9 md:h-9 text-[12.5px] font-semibold"
+              options={[
+                { value: "default", label: "Recent" },
+                { value: "name", label: "Name" },
+                ...(canViewFinancials
+                  ? [{ value: "due", label: "Highest dues" }]
+                  : []),
+              ]}
             />
           </div>
 
@@ -1338,21 +1339,24 @@ export function MembersTableClient({
 
               <div className="hidden sm:flex items-center gap-1.5">
                 <span>Rows per page</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setExpandedMemberId(null);
-                    setCurrentPage(1);
-                  }}
-                  aria-label="Rows per page"
-                  className="h-9 px-2.5 rounded-[9px] bg-input-bg border border-border-strong text-[12.5px] text-foreground font-semibold focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
-                >
-                  <option value={5}>5</option>
-                  <option value={10}>10</option>
-                  <option value={15}>15</option>
-                  <option value={25}>25</option>
-                </select>
+                <div className="w-[74px]">
+                  <SelectField
+                    value={String(pageSize)}
+                    onChange={(val) => {
+                      setPageSize(Number(val));
+                      setExpandedMemberId(null);
+                      setCurrentPage(1);
+                    }}
+                    ariaLabel="Rows per page"
+                    className="h-9 md:h-9 text-[12.5px] font-semibold px-2"
+                    options={[
+                      { value: "5", label: "5" },
+                      { value: "10", label: "10" },
+                      { value: "15", label: "15" },
+                      { value: "25", label: "25" },
+                    ]}
+                  />
+                </div>
               </div>
             </div>
           </div>

@@ -9,6 +9,8 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Wallet,
   Users,
@@ -967,29 +969,30 @@ export function UnifiedReportsClient({
               Reports
             </h1>
             <p className="text-[12.5px] font-medium text-muted-foreground truncate mt-0.5">
-              <span className="text-foreground font-semibold">{activeBranchName}</span>
-              {" · "}
+              {isMultiBranchScope && (
+                <>
+                  <span className="text-foreground font-semibold">{activeBranchName}</span>
+                  {" · "}
+                </>
+              )}
               <span>Cash-basis operational summary</span>
             </p>
           </div>
 
-          <label className="inline-flex items-center shrink-0">
-            <span className="sr-only">Reporting period</span>
-            <select
-              aria-label="Reporting period"
+          <div className="w-[155px] sm:w-[175px] shrink-0">
+            <SelectField
+              ariaLabel="Reporting period"
               value={period}
-              onChange={(e) =>
-                handlePeriodChange(e.target.value as UnifiedReportPeriod)
+              onChange={(val) =>
+                handlePeriodChange(val as UnifiedReportPeriod)
               }
-              className="min-h-[38px] rounded-[10px] border border-border bg-card hover:border-border-strong px-2.5 sm:px-3 py-1.5 text-[12.5px] sm:text-[13px] font-semibold text-foreground shadow-[var(--shadow-card)] max-w-[160px] sm:max-w-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              {PERIOD_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              className="min-h-[38px] h-[38px] md:h-[38px] text-[12.5px] sm:text-[13px] font-semibold"
+              options={PERIOD_OPTIONS.map((opt) => ({
+                value: opt.id,
+                label: opt.label,
+              }))}
+            />
+          </div>
         </div>
 
         {/* Segmented Category Tabs */}
@@ -1045,30 +1048,28 @@ export function UnifiedReportsClient({
         {/* Preserved Inline Custom Date Range Controls */}
         {period === "custom" && (
           <div className="flex flex-wrap items-end gap-2 pt-0.5 rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
-            <label className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground">
+            <div className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground w-[150px]">
               <span>From</span>
-              <input
-                type="date"
-                aria-label="Custom start date"
+              <DatePicker
+                ariaLabel="Custom start date"
                 min="2020-01-01"
                 max={todayStr}
                 value={customDraftStart}
-                onChange={(e) => setCustomDraftStart(e.target.value)}
-                className="min-h-[38px] rounded-[9px] border border-border bg-input-bg px-2.5 py-1.5 text-[13px] font-semibold text-foreground"
+                onChange={setCustomDraftStart}
+                className="h-[38px] md:h-[38px] text-[13px] font-semibold"
               />
-            </label>
-            <label className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground">
+            </div>
+            <div className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground w-[150px]">
               <span>To</span>
-              <input
-                type="date"
-                aria-label="Custom end date"
+              <DatePicker
+                ariaLabel="Custom end date"
                 min="2020-01-01"
                 max={todayStr}
                 value={customDraftEnd}
-                onChange={(e) => setCustomDraftEnd(e.target.value)}
-                className="min-h-[38px] rounded-[9px] border border-border bg-input-bg px-2.5 py-1.5 text-[13px] font-semibold text-foreground"
+                onChange={setCustomDraftEnd}
+                className="h-[38px] md:h-[38px] text-[13px] font-semibold"
               />
-            </label>
+            </div>
             <button
               type="button"
               onClick={handleApplyCustomRange}

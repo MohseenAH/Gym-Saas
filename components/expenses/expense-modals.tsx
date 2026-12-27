@@ -427,7 +427,7 @@ function ExpenseFormDialogInner({
     expense?.branch_name ||
     expense?.branches?.name ||
     branches.find((b) => b.id === expense?.branch_id)?.name ||
-    "Main Branch";
+    "";
 
   return (
     <ResponsiveMemberDialog
@@ -847,6 +847,7 @@ export function EditExpenseModal({
 interface ViewExpenseModalProps {
   expense: ExpenseItem | null;
   isOpen: boolean;
+  showBranch?: boolean;
   onClose: () => void;
   onEdit?: (expense: ExpenseItem) => void;
 }
@@ -854,6 +855,7 @@ interface ViewExpenseModalProps {
 export function ViewExpenseModal({
   expense,
   isOpen,
+  showBranch = false,
   onClose,
   onEdit,
 }: ViewExpenseModalProps) {
@@ -890,8 +892,7 @@ export function ViewExpenseModal({
   }
 
   const voucherId = formatVoucherId(expense.id);
-  const branchName =
-    expense.branch_name || expense.branches?.name || "Main Branch";
+  const branchName = expense.branch_name || expense.branches?.name || "";
 
   return (
     <ResponsiveMemberDialog
@@ -993,15 +994,17 @@ export function ViewExpenseModal({
               </div>
             </div>
 
-            <div className="min-w-0 space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                Branch
+            {showBranch && branchName && (
+              <div className="min-w-0 space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <Building2 className="w-3.5 h-3.5 shrink-0" />
+                  Branch
+                </div>
+                <div className="text-sm font-semibold text-foreground truncate">
+                  {branchName}
+                </div>
               </div>
-              <div className="text-sm font-semibold text-foreground truncate">
-                {branchName}
-              </div>
-            </div>
+            )}
 
             {expense.created_by_name && (
               <div className="min-w-0 space-y-1">
@@ -1076,6 +1079,7 @@ interface DeleteExpenseModalProps {
   gymId: string;
   expense: ExpenseItem | null;
   isOpen: boolean;
+  showBranch?: boolean;
   canDelete: boolean;
   onClose: () => void;
   onSuccess?: () => void;
@@ -1085,6 +1089,7 @@ export function DeleteExpenseModal({
   gymId,
   expense,
   isOpen,
+  showBranch = false,
   canDelete,
   onClose,
   onSuccess,
@@ -1115,8 +1120,7 @@ export function DeleteExpenseModal({
   if (!isOpen || !expense || typeof document === "undefined") return null;
 
   const voucherId = formatVoucherId(expense.id);
-  const branchName =
-    expense.branch_name || expense.branches?.name || "Main Branch";
+  const branchName = expense.branch_name || expense.branches?.name || "";
 
   async function handleDelete() {
     if (!expense || submittingRef.current || loading || !canDelete) return;
@@ -1281,7 +1285,7 @@ export function DeleteExpenseModal({
               </span>
             </div>
 
-            {(expense.branch_name || expense.branches?.name) && (
+            {showBranch && branchName && (
               <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
                 <span className="text-muted-foreground font-medium flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 shrink-0" />

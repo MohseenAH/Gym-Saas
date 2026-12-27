@@ -225,14 +225,6 @@ function InviteStaffModalInner({
     }
   }
 
-  const selectedBranchNames = useMemo(
-    () =>
-      branches
-        .filter((b) => selectedBranches.includes(b.id))
-        .map((b) => b.name),
-    [branches, selectedBranches]
-  );
-
   const formId = "invite-staff-form";
 
   return (
@@ -475,7 +467,7 @@ function InviteStaffModalInner({
             </fieldset>
           </div>
 
-          {/* Branch Assignment (Authorized Branches) */}
+          {/* Branch Assignment (Authorized Branches — hidden for single-branch gyms; defaults silently) */}
           {branches.length > 1 ? (
             <div className="min-w-0 space-y-2 pt-1 border-t border-divider">
               <div className="flex items-center justify-between gap-2 pt-2">
@@ -519,21 +511,11 @@ function InviteStaffModalInner({
                 </p>
               )}
             </div>
-          ) : branches.length === 1 ? (
-            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-border bg-card-elevated px-3 py-2 text-xs sm:text-sm">
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
-                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Assigned branch</span>
-              </span>
-              <span className="font-semibold text-foreground truncate">
-                {selectedBranchNames[0] || branches[0].name}
-              </span>
-            </div>
-          ) : (
+          ) : branches.length === 0 ? (
             <div className="text-xs leading-snug text-muted-foreground">
               No branches configured for this workspace yet.
             </div>
-          )}
+          ) : null}
 
           <p className="text-xs leading-snug text-muted-foreground">
             A secure invitation link will be generated to share with this team member.

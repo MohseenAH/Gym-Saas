@@ -3,6 +3,8 @@
 import { useState, useMemo, startTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   AlertCircle,
   Banknote,
@@ -774,24 +776,27 @@ export function PaymentsLedgerClient({
 
         <div className="contents min-[360px]:flex min-[360px]:items-center gap-1.5 sm:gap-2 shrink-0">
           {initialPayments !== null && (
-            <select
-              value={dateFilter}
-              onChange={(e) => {
-                setDateFilter(e.target.value as DateFilterType);
-                setRangeError(null);
-                setCurrentPage(1);
-              }}
-              aria-label="Collection period"
-              className="col-span-2 row-start-2 w-full min-[360px]:w-auto h-[36px] sm:h-[39px] px-2.5 sm:px-3 rounded-[9px] border border-border-strong bg-card text-[12px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              <option value="today">Today</option>
-              <option value="7d">Last 7 days</option>
-              <option value="this_month">This month</option>
-              <option value="last_month">Last month</option>
-              <option value="this_year">This year</option>
-              <option value="custom">Custom range</option>
-              <option value="all">All time</option>
-            </select>
+            <div className="col-span-2 row-start-2 w-full min-[360px]:w-[155px]">
+              <SelectField
+                value={dateFilter}
+                onChange={(val) => {
+                  setDateFilter(val as DateFilterType);
+                  setRangeError(null);
+                  setCurrentPage(1);
+                }}
+                ariaLabel="Collection period"
+                className="h-[38px] sm:h-[39px] md:h-[39px] text-[12.5px] sm:text-[13px] font-semibold"
+                options={[
+                  { value: "today", label: "Today" },
+                  { value: "7d", label: "Last 7 days" },
+                  { value: "this_month", label: "This month" },
+                  { value: "last_month", label: "Last month" },
+                  { value: "this_year", label: "This year" },
+                  { value: "custom", label: "Custom range" },
+                  { value: "all", label: "All time" },
+                ]}
+              />
+            </div>
           )}
 
           <RecordPaymentModal
@@ -819,26 +824,26 @@ export function PaymentsLedgerClient({
           {dateFilter === "custom" && (
             <section className="rounded-[14px] border border-border bg-card p-3.5 shadow-[var(--shadow-card)] space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
-                <label className="text-xs font-semibold text-foreground grid gap-1">
+                <div className="text-xs font-semibold text-foreground grid gap-1">
                   <span>From</span>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={customFrom}
                     max={todayStr}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                    className="h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
+                    onChange={setCustomFrom}
+                    ariaLabel="From date"
+                    className="h-[38px] md:h-[38px] text-xs font-semibold"
                   />
-                </label>
-                <label className="text-xs font-semibold text-foreground grid gap-1">
+                </div>
+                <div className="text-xs font-semibold text-foreground grid gap-1">
                   <span>To</span>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={customTo}
                     max={todayStr}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                    className="h-[38px] px-2.5 rounded-lg border border-input bg-input-bg text-xs text-foreground"
+                    onChange={setCustomTo}
+                    ariaLabel="To date"
+                    className="h-[38px] md:h-[38px] text-xs font-semibold"
                   />
-                </label>
+                </div>
                 <button
                   type="button"
                   onClick={handleApplyCustomRange}
@@ -1018,7 +1023,8 @@ export function PaymentsLedgerClient({
                               {renderMethodPill(p.paymentMethod)}
                             </div>
                             <p className="text-[12px] text-muted-foreground truncate tabular-nums">
-                              {getShortReceiptRef(p)} · {p.branchName} ·{" "}
+                              {getShortReceiptRef(p)}
+                              {isMultiBranch && p.branchName ? ` · ${p.branchName}` : ""} ·{" "}
                               {formatDisplayDate(p.paymentDate)}
                             </p>
                           </div>
@@ -1105,23 +1111,26 @@ export function PaymentsLedgerClient({
                   )}
                 </label>
 
-                <select
-                  value={methodFilter}
-                  onChange={(e) => {
-                    setMethodFilter(e.target.value as MethodFilterType);
-                    setCurrentPage(1);
-                  }}
-                  aria-label="Filter payment method"
-                  className="h-[42px] px-2.5 sm:px-3 rounded-[10px] border border-border-strong bg-card text-[12.5px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                >
-                  <option value="all">All methods</option>
-                  <option value="digital">Digital</option>
-                  <option value="upi">UPI</option>
-                  <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="bank_transfer">Bank</option>
-                  <option value="cheque">Cheque</option>
-                </select>
+                <div className="w-[140px] sm:w-[155px] shrink-0">
+                  <SelectField
+                    value={methodFilter}
+                    onChange={(val) => {
+                      setMethodFilter(val as MethodFilterType);
+                      setCurrentPage(1);
+                    }}
+                    ariaLabel="Filter payment method"
+                    className="h-[42px] md:h-[42px] text-[12.5px] sm:text-[13px] font-semibold"
+                    options={[
+                      { value: "all", label: "All methods" },
+                      { value: "digital", label: "Digital" },
+                      { value: "upi", label: "UPI" },
+                      { value: "cash", label: "Cash" },
+                      { value: "card", label: "Card" },
+                      { value: "bank_transfer", label: "Bank" },
+                      { value: "cheque", label: "Cheque" },
+                    ]}
+                  />
+                </div>
               </div>
 
               {/* Optional compact status strip only when rejected records exist or status filter is active */}
@@ -1190,13 +1199,13 @@ export function PaymentsLedgerClient({
                   </span>
                 </div>
 
-                {/* Desktop Table Columns: Member | Branch | Date | Method | Amount | Receipt */}
+                {/* Desktop Table Columns: Member | (Branch) | Date | Method | Amount | Receipt */}
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-muted/70 text-muted-foreground font-semibold border-b border-border text-[11px]">
                       <tr>
                         <th className="py-2.5 pl-4 pr-3">Member</th>
-                        <th className="py-2.5 px-3">Branch</th>
+                        {isMultiBranch && <th className="py-2.5 px-3">Branch</th>}
                         <th className="py-2.5 px-3">Date</th>
                         <th className="py-2.5 px-3">Method</th>
                         <th className="py-2.5 px-3 text-right">Amount</th>
@@ -1206,7 +1215,7 @@ export function PaymentsLedgerClient({
                     <tbody className="divide-y divide-divider">
                       {paginatedPayments.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-4">
+                          <td colSpan={isMultiBranch ? 6 : 5} className="p-4">
                             <div className="rounded-xl border border-dashed border-border bg-card-elevated/60 px-4 py-7 text-center space-y-1">
                               <p className="text-[13.5px] font-semibold text-foreground">
                                 {hasActiveFilters
@@ -1258,9 +1267,11 @@ export function PaymentsLedgerClient({
                                 </div>
                               </td>
 
-                              <td className="py-3 px-3 text-muted-foreground truncate max-w-[160px]">
-                                {p.branchName}
-                              </td>
+                              {isMultiBranch && (
+                                <td className="py-3 px-3 text-muted-foreground truncate max-w-[160px]">
+                                  {p.branchName}
+                                </td>
+                              )}
 
                               <td className="py-3 px-3 text-muted-foreground whitespace-nowrap tabular-nums">
                                 {formatDisplayDate(p.paymentDate)}
@@ -1506,19 +1517,22 @@ export function PaymentsLedgerClient({
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
-                      <select
-                        value={rowsPerPage}
-                        onChange={(e) => {
-                          setRowsPerPage(Number(e.target.value));
-                          setCurrentPage(1);
-                        }}
-                        aria-label="Rows per page"
-                        className="h-8 px-2 rounded-lg border border-border bg-input-bg text-foreground font-semibold"
-                      >
-                        <option value={10}>10</option>
-                        <option value={25}>25</option>
-                        <option value={50}>50</option>
-                      </select>
+                      <div className="w-[74px] shrink-0">
+                        <SelectField
+                          value={String(rowsPerPage)}
+                          onChange={(val) => {
+                            setRowsPerPage(Number(val));
+                            setCurrentPage(1);
+                          }}
+                          ariaLabel="Rows per page"
+                          className="h-8 md:h-8 text-xs font-semibold px-2"
+                          options={[
+                            { value: "10", label: "10" },
+                            { value: "25", label: "25" },
+                            { value: "50", label: "50" },
+                          ]}
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1542,6 +1556,7 @@ export function PaymentsLedgerClient({
               receipt={selectedReceipt}
               isOpen={true}
               onClose={() => setSelectedReceipt(null)}
+              showBranch={isMultiBranch}
             />
           )}
         </>

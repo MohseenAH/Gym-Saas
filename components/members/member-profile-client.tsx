@@ -36,6 +36,10 @@ import {
   MembershipPlanOption,
 } from "@/components/members/renew-membership-modal";
 import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
+import { FormField } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { GraceOverrideDialog } from "@/components/attendance/attendance-dialogs";
 import { performManualCheckIn } from "@/lib/attendance/manual-checkin-client";
@@ -1085,21 +1089,22 @@ export function MemberProfileClient({
                 </p>
               </div>
 
-              <select
-                value={attendancePeriodFilter}
-                onChange={(e) =>
-                  setAttendancePeriodFilter(
-                    e.target.value as "all" | VisitPeriod
-                  )
-                }
-                aria-label="Filter visits by time of day"
-                className="h-9 px-2.5 rounded-lg border border-input bg-input-bg text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="all">All Time</option>
-                <option value="Morning">Morning</option>
-                <option value="Afternoon">Afternoon</option>
-                <option value="Evening">Evening</option>
-              </select>
+              <div className="w-[140px] shrink-0">
+                <SelectField
+                  value={attendancePeriodFilter}
+                  onChange={(val) =>
+                    setAttendancePeriodFilter(val as "all" | VisitPeriod)
+                  }
+                  options={[
+                    { value: "all", label: "All Time" },
+                    { value: "Morning", label: "Morning" },
+                    { value: "Afternoon", label: "Afternoon" },
+                    { value: "Evening", label: "Evening" },
+                  ]}
+                  ariaLabel="Filter visits by time of day"
+                  className="h-9 md:h-9 text-xs font-semibold"
+                />
+              </div>
             </div>
 
             {filteredAttendance.length === 0 ? (
@@ -1270,40 +1275,27 @@ export function MemberProfileClient({
             </div>
           )}
 
-          <div>
-            <label
-              htmlFor="mp-pay-amount"
-              className="block text-sm font-medium text-foreground mb-1.5"
-            >
-              Amount (₹)
-            </label>
-            <input
+          <FormField label="Amount (₹)" htmlFor="mp-pay-amount" required>
+            <MoneyInput
               id="mp-pay-amount"
-              type="number"
-              min="1"
-              step="any"
+              min={0}
+              max={isBalanceKnown && outstandingDues > 0 ? outstandingDues : undefined}
+              stepAmount={100}
               required
               value={payAmount}
-              onChange={(e) => setPayAmount(e.target.value)}
-              placeholder="Enter amount"
-              className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-base md:text-sm font-normal tabular-nums text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onChange={setPayAmount}
+              placeholder="0"
             />
-          </div>
+          </FormField>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="mp-pay-method"
-                className="block text-sm font-medium text-foreground mb-1.5"
-              >
-                Method
-              </label>
-              <select
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField label="Method" htmlFor="mp-pay-method" required>
+              <SelectField
                 id="mp-pay-method"
                 value={payMethod}
-                onChange={(e) =>
+                onChange={(val) =>
                   setPayMethod(
-                    e.target.value as
+                    val as
                       | "cash"
                       | "upi"
                       | "card"
@@ -1312,32 +1304,26 @@ export function MemberProfileClient({
                       | "other"
                   )
                 }
-                className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="upi">UPI</option>
-                <option value="cash">Cash</option>
-                <option value="card">Card</option>
-                <option value="bank_transfer">Bank Transfer</option>
-                <option value="cheque">Cheque</option>
-                <option value="other">Other</option>
-              </select>
-            </div>
-            <div>
-              <label
-                htmlFor="mp-pay-date"
-                className="block text-sm font-medium text-foreground mb-1.5"
-              >
-                Payment date
-              </label>
-              <input
+                options={[
+                  { value: "upi", label: "UPI" },
+                  { value: "cash", label: "Cash" },
+                  { value: "card", label: "Card" },
+                  { value: "bank_transfer", label: "Bank Transfer" },
+                  { value: "cheque", label: "Cheque" },
+                  { value: "other", label: "Other" },
+                ]}
+                ariaLabel="Payment method"
+              />
+            </FormField>
+            <FormField label="Payment date" htmlFor="mp-pay-date" required>
+              <DatePicker
                 id="mp-pay-date"
-                type="date"
                 required
                 value={payDate}
-                onChange={(e) => setPayDate(e.target.value)}
-                className="w-full min-h-[42px] px-3 rounded-lg bg-input-bg border border-input text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onChange={setPayDate}
+                ariaLabel="Payment date"
               />
-            </div>
+            </FormField>
           </div>
 
           <div>
@@ -1407,6 +1393,7 @@ export function MemberProfileClient({
           receipt={selectedReceipt}
           isOpen={true}
           onClose={() => setSelectedReceipt(null)}
+          showBranch={isMultiBranch}
         />
       )}
     </div>

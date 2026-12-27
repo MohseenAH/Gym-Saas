@@ -10,6 +10,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   AlertTriangle,
   Calendar,
@@ -1557,26 +1558,13 @@ export function StaffCheckInClient({
                   Yesterday
                 </button>
 
-                <div
-                  onClick={() => dateInputRef.current?.showPicker?.()}
-                  className={`relative min-h-[38px] px-3 rounded-[9px] border inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-ring shrink-0 ${
-                    selectedDate !== todayDate && selectedDate !== yesterdayDate
-                      ? "bg-primary/10 border-primary/40 text-primary"
-                      : "bg-card border-border text-foreground hover:bg-hover"
-                  }`}
-                >
-                  <Calendar className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline text-[12.5px] font-semibold whitespace-nowrap">
-                    {formatDisplayDate(selectedDate)}
-                  </span>
-                  <input
-                    ref={dateInputRef}
-                    type="date"
+                <div className="w-[142px] shrink-0">
+                  <DatePicker
                     value={selectedDate}
                     max={todayDate}
-                    onChange={(e) => handleNavigateHistoryDate(e.target.value)}
-                    aria-label="Pick attendance history date"
-                    className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                    onChange={handleNavigateHistoryDate}
+                    ariaLabel="Pick attendance history date"
+                    className="h-9 md:h-9 text-[12.5px] font-semibold"
                   />
                 </div>
               </div>
@@ -2372,6 +2360,7 @@ export function StaffCheckInClient({
         target={undoTarget}
         isSubmitting={undoSubmitting}
         error={undoError}
+        showBranch={hasMultipleBranches}
         onClose={() => setUndoTarget(null)}
         onConfirm={handleConfirmUndo}
       />

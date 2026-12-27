@@ -100,6 +100,7 @@ describe("Module 6 — Attendance V1 UI", () => {
         },
         isSubmitting: false,
         error: null,
+        showBranch: true,
         onClose: vi.fn(),
         onConfirm: vi.fn(),
       })
@@ -114,5 +115,25 @@ describe("Module 6 — Attendance V1 UI", () => {
     expect(html).toContain("Main Branch");
     expect(html).toContain("Mohsin");
     expect(html).not.toContain("#MEM-1122");
+
+    const soloHtml = renderToStaticMarkup(
+      React.createElement(UndoCheckInDialog, {
+        target: {
+          id: "att-1",
+          memberId: "m-1",
+          memberName: "Aarav Checked",
+          checkInDate: "2026-12-24",
+          checkInTime: "2026-12-24T02:00:00Z",
+          branchName: "Main Branch",
+          verifiedByName: "Mohsin",
+        },
+        isSubmitting: false,
+        error: null,
+        showBranch: false,
+        onClose: vi.fn(),
+        onConfirm: vi.fn(),
+      })
+    );
+    expect(soloHtml).not.toContain("Main Branch");
   });
 });

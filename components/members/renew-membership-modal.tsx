@@ -11,6 +11,10 @@ import {
   Lock,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { FormField } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { renewMembershipAction } from "@/lib/actions/members";
 import {
   getTodayIST,
@@ -338,27 +342,21 @@ export function RenewMembershipModal({
                 </h3>
               </div>
 
-              <div>
-                <label
-                  htmlFor="renew-plan-select"
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Renewal plan<span className="ml-0.5 text-destructive-foreground">*</span>
-                </label>
-                <select
+              <FormField label="Renewal plan" htmlFor="renew-plan-select" required>
+                <SelectField
                   id="renew-plan-select"
                   value={selectedPlanId}
-                  onChange={(e) => handlePlanChange(e.target.value)}
+                  onChange={handlePlanChange}
+                  options={plans.map((p) => ({
+                    value: p.id,
+                    label: `${p.name} — ₹${p.price.toLocaleString("en-IN")}`,
+                    description: `${p.durationDays} days validity`,
+                  }))}
+                  searchable={plans.length > 5}
                   required
-                  className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                >
-                  {plans.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-card text-foreground">
-                      {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} days)
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  ariaLabel="Renewal plan"
+                />
+              </FormField>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {/* New Start Date: Read-only if active stacking, editable if expired/no active */}
@@ -387,22 +385,18 @@ export function RenewMembershipModal({
                       <span>{formatDate(effectiveStartDate)}</span>
                     </div>
                   ) : (
-                    <div className="relative flex items-center">
-                      <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                      <input
-                        id="renew-start-date"
-                        type="date"
-                        required
-                        min={
-                          currentMembership && currentMembership.status === "active"
-                            ? todayIST
-                            : undefined
-                        }
-                        value={editableStartDate ?? todayIST}
-                        onChange={(e) => setEditableStartDate(e.target.value)}
-                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                      />
-                    </div>
+                    <DatePicker
+                      id="renew-start-date"
+                      required
+                      min={
+                        currentMembership && currentMembership.status === "active"
+                          ? todayIST
+                          : undefined
+                      }
+                      value={editableStartDate ?? todayIST}
+                      onChange={(iso) => setEditableStartDate(iso)}
+                      ariaLabel="New start date"
+                    />
                   )}
                 </div>
 
@@ -486,41 +480,24 @@ export function RenewMembershipModal({
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div>
-                  <label
-                    htmlFor="renew-amount-paid"
-                    className="block text-sm font-medium text-foreground mb-1.5"
-                  >
-                    Amount collected (₹)
-                  </label>
-                  <div className="relative flex items-center">
-                    <IndianRupee className="w-4 h-4 absolute left-3 text-muted-foreground pointer-events-none" />
-                    <input
-                      id="renew-amount-paid"
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      step="any"
-                      value={amountPaid}
-                      onChange={(e) => setAmountPaid(Number(e.target.value))}
-                      className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-bold text-foreground tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                    />
-                  </div>
-                </div>
+                <FormField label="Amount collected (₹)" htmlFor="renew-amount-paid">
+                  <MoneyInput
+                    id="renew-amount-paid"
+                    min={0}
+                    stepAmount={100}
+                    value={String(amountPaid)}
+                    onChange={(val) => setAmountPaid(val === "" ? 0 : Number(val))}
+                    placeholder="0"
+                  />
+                </FormField>
 
-                <div>
-                  <label
-                    htmlFor="renew-payment-method"
-                    className="block text-sm font-medium text-foreground mb-1.5"
-                  >
-                    Payment method
-                  </label>
-                  <select
+                <FormField label="Payment method" htmlFor="renew-payment-method">
+                  <SelectField
                     id="renew-payment-method"
                     value={paymentMethod}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setPaymentMethod(
-                        e.target.value as
+                        val as
                           | "cash"
                           | "upi"
                           | "card"
@@ -529,28 +506,17 @@ export function RenewMembershipModal({
                           | "other"
                       )
                     }
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                  >
-                    <option value="upi" className="bg-card text-foreground">
-                      UPI / GPay / PhonePe
-                    </option>
-                    <option value="cash" className="bg-card text-foreground">
-                      Cash
-                    </option>
-                    <option value="card" className="bg-card text-foreground">
-                      Card
-                    </option>
-                    <option value="bank_transfer" className="bg-card text-foreground">
-                      Bank Transfer
-                    </option>
-                    <option value="cheque" className="bg-card text-foreground">
-                      Cheque
-                    </option>
-                    <option value="other" className="bg-card text-foreground">
-                      Other
-                    </option>
-                  </select>
-                </div>
+                    options={[
+                      { value: "upi", label: "UPI / GPay / PhonePe" },
+                      { value: "cash", label: "Cash" },
+                      { value: "card", label: "Card" },
+                      { value: "bank_transfer", label: "Bank Transfer" },
+                      { value: "cheque", label: "Cheque" },
+                      { value: "other", label: "Other" },
+                    ]}
+                    ariaLabel="Payment method"
+                  />
+                </FormField>
               </div>
 
               <div>

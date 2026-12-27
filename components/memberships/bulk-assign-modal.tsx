@@ -14,6 +14,9 @@ import {
 } from "lucide-react";
 import { bulkAssignMembershipsAction, SkippedBulkMember } from "@/lib/actions/memberships";
 import { getTodayIST, calculateMembershipEndDate, formatDate } from "@/lib/utils";
+import { FormField } from "@/components/ui/form-field";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 
 export interface AssignableUnassignedMember {
   id: string;
@@ -323,50 +326,40 @@ function BulkAssignModalInner({
                   </div>
 
                   {/* Plan Selector */}
-                  <div>
-                    <label
-                      htmlFor="bulk-assign-plan"
-                      className="block text-sm font-medium text-foreground mb-1.5"
-                    >
-                      Select membership plan<span className="ml-0.5 text-destructive-foreground">*</span>
-                    </label>
-                    <select
+                  <FormField
+                    label="Select membership plan"
+                    htmlFor="bulk-assign-plan"
+                    required
+                  >
+                    <SelectField
                       id="bulk-assign-plan"
                       value={effectivePlanId}
-                      onChange={(e) => setSelectedPlanId(e.target.value)}
-                      className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                    >
-                      {availablePlans.map((p) => (
-                        <option key={p.id} value={p.id} className="bg-card text-foreground">
-                          {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} Days)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      onChange={setSelectedPlanId}
+                      options={availablePlans.map((p) => ({
+                        value: p.id,
+                        label: `${p.name} — ₹${p.price.toLocaleString("en-IN")}`,
+                        description: `${p.durationDays} days validity`,
+                      }))}
+                      searchable={availablePlans.length > 5}
+                      ariaLabel="Select membership plan"
+                    />
+                  </FormField>
 
                   {/* Start Date */}
-                  <div>
-                    <label
-                      htmlFor="bulk-assign-start-date"
-                      className="block text-sm font-medium text-foreground mb-1.5"
-                    >
-                      Contract start date<span className="ml-0.5 text-destructive-foreground">*</span>
-                    </label>
-                    <div className="relative flex items-center">
-                      <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-                      <input
-                        id="bulk-assign-start-date"
-                        type="date"
-                        value={startDate}
-                        onChange={(e) => setStartDate(e.target.value)}
-                        required
-                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                      />
-                    </div>
-                    <span className="text-xs text-muted-foreground mt-1 block">
-                      Supports past dates for gym migration history or future dates.
-                    </span>
-                  </div>
+                  <FormField
+                    label="Contract start date"
+                    htmlFor="bulk-assign-start-date"
+                    required
+                    helperText="Supports past dates for gym migration history or future dates."
+                  >
+                    <DatePicker
+                      id="bulk-assign-start-date"
+                      value={startDate}
+                      onChange={setStartDate}
+                      required
+                      ariaLabel="Contract start date"
+                    />
+                  </FormField>
 
                   {/* Compact Inline Confirmation Summary */}
                   {selectedPlan && (

@@ -67,6 +67,7 @@ interface ReceiptModalProps {
   receipt: ReceiptData;
   isOpen: boolean;
   onClose: () => void;
+  showBranch?: boolean;
 }
 
 function getInitials(name: string): string {
@@ -177,7 +178,12 @@ async function copyTextSafely(text: string): Promise<boolean> {
   }
 }
 
-export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
+export function ReceiptModal({
+  receipt,
+  isOpen,
+  onClose,
+  showBranch = false,
+}: ReceiptModalProps) {
   const [copiedUtr, setCopiedUtr] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -348,9 +354,10 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
   const canShareWhatsApp = cleanPhone.length >= 7;
   const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
 
-  const branchLocationText = [receipt.branchName, receipt.gymAddress]
-    .filter(Boolean)
-    .join(" · ");
+  const visibleBranchName = showBranch ? receipt.branchName : "";
+  const branchLocationText = visibleBranchName
+    ? [visibleBranchName, receipt.gymAddress].filter(Boolean).join(" · ")
+    : "";
 
   const duesWaLine = hasOutstandingDues
     ? duesAmount > 0
@@ -364,7 +371,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
     `Issued: ${formattedDate}${paymentTimeStr ? `, ${paymentTimeStr}` : ""} (${istDateStr})\n` +
     `Member: ${receipt.memberName}\n` +
     (receipt.memberPhone ? `Phone: ${receipt.memberPhone}\n` : "") +
-    (receipt.branchName ? `Branch: ${receipt.branchName}\n` : "") +
+    (visibleBranchName ? `Branch: ${visibleBranchName}\n` : "") +
     `Membership: ${sanitizedPlanName}\n` +
     (membershipPeriodText ? `Validity: ${membershipPeriodText}\n` : "") +
     `${statusMeta.amountLabel}: ${formatINR(receipt.amount)}\n` +
@@ -386,6 +393,8 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
       downloadReceiptPdf({
         gymName: receipt.gymName,
         gymPhone: receipt.gymPhone,
+        branchName: visibleBranchName || undefined,
+        showBranch,
         receiptNo,
         docLabel: statusMeta.docLabel,
         statusLabel: statusMeta.pillLabel,
@@ -605,7 +614,7 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
                 </div>
               )}
 
-              {!receipt.branchName && receipt.gymAddress && (
+              {!visibleBranchName && receipt.gymAddress && (
                 <div className="flex items-start gap-1.5 text-[12px] text-slate-600">
                   <MapPin
                     className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0"
