@@ -110,6 +110,8 @@ export interface MemberProfileClientProps {
     planName: string;
     planPrice: number;
     currentDue?: number | null;
+    isImported?: boolean;
+    openingPaidAmount?: number | null;
     durationDays?: number;
     startDate: string;
     endDate: string;
@@ -882,11 +884,48 @@ export function MemberProfileClient({
               )}
             </div>
 
-            {payments.length === 0 ? (
-              <div className="p-8 text-center text-xs text-muted-foreground">
-                No payment records yet.
-              </div>
-            ) : (
+            {(() => {
+              const importedWithPaid = memberships.filter(
+                (m) => m.isImported && (m.openingPaidAmount ?? 0) > 0
+              );
+              const showImportedNotice = importedWithPaid.length > 0;
+              return (
+                <>
+                  {showImportedNotice && (
+                    <div className="divide-y divide-divider border-b border-divider bg-info-bg/40">
+                      {importedWithPaid.map((m) => (
+                        <div
+                          key={`imported-paid-${m.id}`}
+                          className="p-3.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="w-9 h-9 rounded-lg bg-info-bg text-info-foreground border border-info-border flex items-center justify-center shrink-0">
+                              <FileText className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[13px] font-semibold text-foreground truncate">
+                                Opening Balance Paid (Imported)
+                              </p>
+                              <p className="text-xs text-muted-foreground truncate mt-0.5">
+                                {m.planName} · Brought over during Quick Migration (not a live cash receipt)
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-sm font-bold text-info-foreground tabular-nums shrink-0">
+                            ₹{(m.openingPaidAmount ?? 0).toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {payments.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-muted-foreground">
+                      {showImportedNotice
+                        ? "No live payment receipts recorded since migration."
+                        : "No payment records yet."}
+                    </div>
+                  ) : (
               <div className="divide-y divide-divider">
                 {payments.map((p) => (
                   <div
@@ -927,7 +966,10 @@ export function MemberProfileClient({
                   </div>
                 ))}
               </div>
-            )}
+                  )}
+                </>
+              );
+            })()}
           </section>
         </div>
       )}

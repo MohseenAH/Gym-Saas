@@ -39,6 +39,7 @@ function makeRawRow(
     agreed_fee: "",
     opening_paid_amount: "",
     opening_due_amount: "",
+    payment_status: "",
     notes: "",
     ...overrides,
   };
@@ -88,6 +89,7 @@ describe("Quick Member Migration V2 — Spreadsheet Validation & Category Mappin
       "Amount to Pay",
       "Previously Paid",
       "Pending Dues",
+      "Payment Status",
       "Notes",
     ]);
 
@@ -208,15 +210,15 @@ describe("Quick Member Migration V2 — Spreadsheet Validation & Category Mappin
     expect(grouped.invalid[0].row.reasons[0]).toContain("Ambiguous date");
   });
 
-  it("aligns AI conversion prompt with the 11-column migration template and unknown-balance safety rules", () => {
+  it("aligns AI conversion prompt with the 12-column smart migration template", () => {
     expect(AI_CONVERSION_PROMPT).toContain(
-      "Full Name, Phone, Email, Joining Date, Membership Plan, Start Date, Expiry Date, Amount to Pay, Previously Paid, Pending Dues, Notes"
+      "Full Name,Phone,Email,Joining Date,Membership Plan,Start Date,Expiry Date,Amount to Pay,Previously Paid,Pending Dues,Payment Status,Notes"
     );
     expect(AI_CONVERSION_PROMPT).toContain("one row per member");
-    expect(AI_CONVERSION_PROMPT).toContain('never guess "0"');
-    expect(AI_CONVERSION_PROMPT).toContain("YYYY-MM-DD");
-    expect(AI_CONVERSION_PROMPT).toContain("Do not add formulas, merged cells");
-    expect(AI_CONVERSION_PROMPT).toContain("duplicate phone numbers");
+    expect(AI_CONVERSION_PROMPT).toContain("never guess 0");
+    expect(AI_CONVERSION_PROMPT).toContain("DD-MM-YYYY");
+    expect(AI_CONVERSION_PROMPT).toContain("Payment Status");
+    expect(AI_CONVERSION_PROMPT).toContain("1 Month Plan");
   });
 
   it("renders Dashboard and Members entry-point triggers cleanly across branches", () => {

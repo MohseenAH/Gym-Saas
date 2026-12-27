@@ -31,10 +31,12 @@ import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import {
   previewBulkImportMembersAction,
   bulkImportMembersAction,
+  createStandardMigrationPlansAction,
   type BulkImportExecutionResult,
   type BulkImportPreviewResult,
   type BulkImportRowPayload,
   type PreviewImportRow,
+  type StandardPlanCreateInput,
 } from "@/lib/actions/members";
 import {
   CANONICAL_MIGRATION_HEADERS,
@@ -54,16 +56,16 @@ import { ResponsiveMemberDialog } from "@/components/members/member-form-primiti
 export const CSV_SUPPORTED_HEADERS = CANONICAL_MIGRATION_HEADERS;
 export { MAX_IMPORT_ROWS, MAX_IMPORT_FILE_BYTES };
 
-export const AI_CONVERSION_PROMPT = `Convert my existing gym member records into a GymApra spreadsheet using these exact column headers in order:
-Full Name, Phone, Email, Joining Date, Membership Plan, Start Date, Expiry Date, Amount to Pay, Previously Paid, Pending Dues, Notes
+export const AI_CONVERSION_PROMPT = `Convert my gym member register photo / spreadsheet into a clean GymApra CSV using these exact 12 column headers in order:
+Full Name,Phone,Email,Joining Date,Membership Plan,Start Date,Expiry Date,Amount to Pay,Previously Paid,Pending Dues,Payment Status,Notes
 
 Rules:
-1. Include one row per member. Leave any unknown field completely blank—never guess "0" for unknown fees, payments, or dues.
-2. Preserve full names and Indian phone numbers as plain text (do not format phones in scientific notation or drop digits).
-3. Use unambiguous YYYY-MM-DD dates (for example 2026-03-15) for Joining Date, Start Date, and Expiry Date. Do not use ambiguous DD/MM/YY or numeric XX/YY formats.
-4. Copy Membership Plan names accurately so they match the gym's active plans in GymApra.
-5. Do not add formulas, merged cells, extra summary rows, or currency symbols inside number cells.
-6. Flag duplicate phone numbers or illegible values in a separate list outside the table for manual review.`;
+1. Output raw CSV only (one row per member, no extra commentary or formulas inside cells).
+2. Normalize plan names to: "1 Month Plan", "3 Months Plan", "6 Months Plan", or "1 Year Plan" when clear (otherwise copy the exact label).
+3. Use DD-MM-YYYY dates (e.g., 27-12-2026). Leave unreadable or unknown dates blank.
+4. Preserve Indian 10-digit phone numbers as plain text (no scientific notation).
+5. Put plain numbers only in money cells (no Rs/₹ symbols). Leave unknown fees, paid amounts, and dues blank — never guess 0.
+6. Use Payment Status values: Paid, Partial, or Unpaid when clear from the register.`;
 
 const UNMATCHED_PLAN_REASON_PATTERNS = [
   "membership plan",
@@ -103,6 +105,7 @@ function mapLegacyCsvRowToRaw(
     agreed_fee: "",
     opening_paid_amount: "",
     opening_due_amount: "",
+    payment_status: "",
     notes: "",
   };
   headers.forEach((h, idx) => {
@@ -429,6 +432,9 @@ export function BulkImportModal({
   const [promptCopied, setPromptCopied] = useState(false);
   const [showPromptBox, setShowPromptBox] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<"all" | ImportValidationCategoryId>("all");
+  const [planMappings, setPlanMappings] = useState<Record<string, string>>({});
+  const [isCreatingPlans, setIsCreatingPlans] = useState(false);
+  const [planPriceDrafts, setPlanPriceDrafts] = useState<Record<string, string>>({});
 
   const effectiveBranchId = useMemo(() => {
     if (!isMultiBranch) {
@@ -591,13 +597,7 @@ export function BulkImportModal({
     }
   };
 
-  const handleReviewRecords = async () => {
-    if (isBlockedByMissingPlans) {
-      setError(
-        "Create at least one active membership plan in the destination branch before migrating members."
-      );
-      return;
-    }
+  const runPreview = async (nextMappings: Record<string, string>) => {
     if (!effectiveBranchId) {
       setError("Select a destination branch before reviewing records.");
       return;
@@ -614,11 +614,20 @@ export function BulkImportModal({
       const res = await previewBulkImportMembersAction(
         gymId,
         effectiveBranchId,
-        parsedRows
+        parsedRows,
+        nextMappings
       );
 
-      if (res.requiresPlanCreation) {
-        setServerRequiresPlanCreation(true);
+      setServerRequiresPlanCreation(Boolean(res.requiresPlanCreation));
+
+      if (res.suggestedStandardPlans?.length) {
+        setPlanPriceDrafts((prev) => {
+          const next = { ...prev };
+          for (const sp of res.suggestedStandardPlans!) {
+            if (!next[sp.bucket]) next[sp.bucket] = String(sp.price);
+          }
+          return next;
+        });
       }
 
       if (!res.success) {
@@ -636,6 +645,51 @@ export function BulkImportModal({
       );
     } finally {
       setIsPreviewing(false);
+    }
+  };
+
+  const handleReviewRecords = async () => {
+    setPlanMappings({});
+    await runPreview({});
+  };
+
+  const handleOverridePlanMapping = async (
+    normalizedKey: string,
+    targetValue: string
+  ) => {
+    const nextMappings = { ...planMappings, [normalizedKey]: targetValue };
+    setPlanMappings(nextMappings);
+    await runPreview(nextMappings);
+  };
+
+  const handleCreateSuggestedPlans = async () => {
+    const suggested = previewResult?.suggestedStandardPlans || [];
+    if (!effectiveBranchId || suggested.length === 0) return;
+
+    setIsCreatingPlans(true);
+    setError(null);
+    try {
+      const payload: StandardPlanCreateInput[] = suggested.map((sp) => {
+        const draftNum = Number(planPriceDrafts[sp.bucket]);
+        return {
+          ...sp,
+          price:
+            Number.isFinite(draftNum) && draftNum >= 0 ? draftNum : sp.price,
+        };
+      });
+      const res = await createStandardMigrationPlansAction(
+        gymId,
+        effectiveBranchId,
+        payload
+      );
+      if (!res.success) {
+        setError(res.error || "Could not create standard plans.");
+        return;
+      }
+      setServerRequiresPlanCreation(false);
+      await runPreview(planMappings);
+    } finally {
+      setIsCreatingPlans(false);
     }
   };
 
@@ -1352,7 +1406,7 @@ export function BulkImportModal({
                       Migration template
                     </h4>
                     <p className="text-xs text-muted-foreground">
-                      Use the supported 11-column format. Leave unknown amounts blank.
+                      Smart 12-column format with Payment Status &amp; auto-expiry support.
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto">
@@ -1520,37 +1574,182 @@ export function BulkImportModal({
                 </div>
               </div>
 
-              {/* 4-column Summary Metrics */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {/* 1-Click Create Missing Standard Plans Banner */}
+              {(previewResult.suggestedStandardPlans?.length ?? 0) > 0 && (
+                <div className="rounded-xl border border-warning-border bg-warning-bg/70 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="text-xs sm:text-sm font-semibold text-warning-foreground flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          Create missing standard plans ({previewResult.suggestedStandardPlans!.length})
+                        </span>
+                      </h4>
+                      <p className="text-[11.5px] text-muted-foreground mt-0.5">
+                        Prices are inferred from your file. Adjust if needed, then create in 1 click to auto-map matching rows.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isCreatingPlans || isPreviewing}
+                      onClick={handleCreateSuggestedPlans}
+                      className="min-h-[36px] px-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {isCreatingPlans && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      )}
+                      <span>Create &amp; Auto-Map</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {previewResult.suggestedStandardPlans!.map((sp) => (
+                      <label
+                        key={sp.bucket}
+                        className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] flex flex-col gap-1"
+                      >
+                        <span className="font-semibold text-foreground truncate">
+                          {sp.name} ({sp.durationDays}d)
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <span className="text-muted-foreground">₹</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={planPriceDrafts[sp.bucket] ?? String(sp.price)}
+                            onChange={(e) =>
+                              setPlanPriceDrafts((prev) => ({
+                                ...prev,
+                                [sp.bucket]: e.target.value.replace(/[^\d.]/g, ""),
+                              }))
+                            }
+                            className="w-full bg-input-bg border border-input rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums text-foreground"
+                          />
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Smart Plan Mapping Panel */}
+              {(previewResult.detectedPlans?.length ?? 0) > 0 && (
+                <div className="rounded-xl border border-border bg-card overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Tag className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
+                      <strong className="text-[13px] font-semibold text-foreground">
+                        Plan mapping
+                      </strong>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      {previewResult.detectedPlans!.length} plan label(s) detected
+                    </span>
+                  </div>
+                  <div className="divide-y divide-divider">
+                    {previewResult.detectedPlans!.map((dp) => {
+                      const selectVal =
+                        planMappings[dp.normalizedKey] ||
+                        (dp.source === "unassigned" ? "__unassigned__" : dp.matchedPlanId || "");
+                      const activeList = previewResult.activePlans || [];
+                      return (
+                        <div
+                          key={dp.normalizedKey}
+                          className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-foreground truncate">
+                              &ldquo;{dp.rawLabel}&rdquo;
+                            </span>
+                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                              ({dp.rowCount} {dp.rowCount === 1 ? "row" : "rows"})
+                            </span>
+                            <span
+                              className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full border ${
+                                dp.source === "exact" || dp.source === "override"
+                                  ? "bg-success-bg text-success-foreground border-success-border"
+                                  : dp.source === "auto_matched"
+                                    ? "bg-info-bg text-info-foreground border-info-border"
+                                    : dp.source === "unassigned"
+                                      ? "bg-muted text-muted-foreground border-border"
+                                      : "bg-warning-bg text-warning-foreground border-warning-border"
+                              }`}
+                            >
+                              {dp.source === "exact"
+                                ? "Exact match"
+                                : dp.source === "override"
+                                  ? "Custom map"
+                                  : dp.source === "auto_matched"
+                                    ? "Matched by intent"
+                                    : dp.source === "unassigned"
+                                      ? "Unassigned"
+                                      : "Needs plan"}
+                            </span>
+                          </div>
+                          <div className="w-full sm:w-[220px] shrink-0">
+                            <SelectField
+                              ariaLabel={`Map plan ${dp.rawLabel}`}
+                              value={selectVal}
+                              disabled={isPreviewing || isCreatingPlans}
+                              placeholder="Choose GymApra plan…"
+                              className="h-9 md:h-9 text-xs font-medium"
+                              onChange={(val) =>
+                                handleOverridePlanMapping(dp.normalizedKey, val)
+                              }
+                              options={[
+                                ...activeList.map((ap) => ({
+                                  value: ap.id,
+                                  label: `${ap.name} (₹${ap.price.toLocaleString("en-IN")})`,
+                                })),
+                                { value: "__unassigned__", label: "Leave unassigned" },
+                              ]}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 5-column Smart Summary Metrics */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 <div className="rounded-xl border border-border bg-card p-3 min-w-0">
-                  <p className="text-[11px] sm:text-xs text-muted-foreground">
-                    Total rows
+                  <p className="text-[11px] text-muted-foreground">
+                    With membership
                   </p>
-                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-foreground tabular-nums mt-1">
-                    {previewResult.summary.totalRows}
+                  <p className="text-lg sm:text-xl font-bold tracking-tight text-success-foreground tabular-nums mt-0.5">
+                    {previewResult.summary.readyWithMembership}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-card p-3 min-w-0">
-                  <p className="text-[11px] sm:text-xs text-muted-foreground">
-                    Ready to import
+                  <p className="text-[11px] text-muted-foreground">
+                    Pending dues
                   </p>
-                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-success-foreground tabular-nums mt-1">
-                    {previewResult.summary.validCount}
+                  <p className="text-lg sm:text-xl font-bold tracking-tight text-warning-foreground tabular-nums mt-0.5">
+                    ₹{(previewResult.summary.pendingDuesTotal || 0).toLocaleString("en-IN")}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-card p-3 min-w-0">
-                  <p className="text-[11px] sm:text-xs text-muted-foreground">
-                    Duplicates / existing
+                  <p className="text-[11px] text-muted-foreground">
+                    Unassigned
                   </p>
-                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-warning-foreground tabular-nums mt-1">
+                  <p className="text-lg sm:text-xl font-bold tracking-tight text-foreground tabular-nums mt-0.5">
+                    {previewResult.summary.readyUnassigned}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
+                  <p className="text-[11px] text-muted-foreground">
+                    Duplicates
+                  </p>
+                  <p className="text-lg sm:text-xl font-bold tracking-tight text-muted-foreground tabular-nums mt-0.5">
                     {duplicateAndExistingCount}
                   </p>
                 </div>
-                <div className="rounded-xl border border-border bg-card p-3 min-w-0">
-                  <p className="text-[11px] sm:text-xs text-muted-foreground">
+                <div className="rounded-xl border border-border bg-card p-3 min-w-0 col-span-2 sm:col-span-1">
+                  <p className="text-[11px] text-muted-foreground">
                     Needs attention
                   </p>
-                  <p className="text-xl sm:text-2xl font-bold tracking-tight text-destructive-foreground tabular-nums mt-1">
+                  <p className="text-lg sm:text-xl font-bold tracking-tight text-destructive-foreground tabular-nums mt-0.5">
                     {needsAttentionCount}
                   </p>
                 </div>
@@ -1672,6 +1871,11 @@ export function BulkImportModal({
                                         ? "Opening balance: Not recorded"
                                         : `Fee ${formatPreviewMoney(row.parsed.agreedFee)} · Paid ${formatPreviewMoney(row.parsed.openingPaidAmount)} · Due ${formatPreviewMoney(row.parsed.openingDueAmount)}`}
                                     </p>
+                                    {row.autoNotes && row.autoNotes.length > 0 && (
+                                      <p className="text-[10.5px] text-info-foreground font-medium">
+                                        {row.autoNotes.join(" · ")}
+                                      </p>
+                                    )}
                                   </>
                                 ) : (
                                   <p className="text-muted-foreground">

@@ -525,6 +525,11 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
           planName: m.planName,
           planPrice: m.planPrice,
           currentDue: duesByContract.get(m.id) ?? null,
+          isImported: m.isMigrated,
+          openingPaidAmount:
+            m.openingPaidAmount !== null && m.openingPaidAmount !== undefined
+              ? Number(m.openingPaidAmount)
+              : null,
           durationDays: m.durationDays,
           startDate: m.startDate,
           endDate: m.endDate,

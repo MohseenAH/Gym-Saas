@@ -16,14 +16,28 @@ import {
 } from "@/lib/member-form-utils";
 import { roundMoney } from "@/lib/utils/membership-dues";
 import {
+  addDaysIST,
   MAX_IMPORT_JSON_BYTES,
   MAX_IMPORT_ROWS,
   type MigrationFieldKey,
   type ParsedMigrationRowInput,
-  parseStrictMigrationDate,
-  parseStrictMigrationMoney,
+  parsePaymentStatusHint,
+  parseSmartMigrationDate,
+  parseSmartMigrationMoney,
   resolveMigrationHeaderField,
+  subtractDaysIST,
+  triangulateOpeningFinancials,
 } from "@/lib/migration/spreadsheet";
+import {
+  type ActiveBranchPlanRef,
+  detectPlanIntent,
+  inferDefaultPriceForBucket,
+  normalizePlanKey,
+  type PlanDurationBucket,
+  type PlanResolutionSource,
+  resolvePlanForRow,
+  STANDARD_MIGRATION_PLANS,
+} from "@/lib/migration/plan-intent";
 
 function revalidateGymWorkflowPaths(gymId: string, memberId?: string): void {
   const routes = [
@@ -675,14 +689,41 @@ export interface PreviewImportRow {
   };
   status: ImportRowStatus;
   reasons: string[];
+  autoNotes?: string[];
+}
+
+export interface DetectedPlanSummary {
+  normalizedKey: string;
+  rawLabel: string;
+  rowCount: number;
+  source: PlanResolutionSource;
+  matchedPlanId: string | null;
+  matchedPlanName: string | null;
+  suggestedBucket: PlanDurationBucket | null;
+  suggestedPlanName: string | null;
+  suggestedPrice: number | null;
+}
+
+export interface StandardPlanCreateInput {
+  bucket: PlanDurationBucket;
+  name: string;
+  durationDays: number;
+  price: number;
 }
 
 export interface BulkImportPreviewResult {
   success: boolean;
   requiresPlanCreation?: boolean;
+  activePlans?: ActiveBranchPlanRef[];
+  detectedPlans?: DetectedPlanSummary[];
+  suggestedStandardPlans?: StandardPlanCreateInput[];
   summary: {
     totalRows: number;
     validCount: number;
+    readyWithMembership: number;
+    readyWithPendingDues: number;
+    pendingDuesTotal: number;
+    readyUnassigned: number;
     alreadyExistsCount: number;
     invalidCount: number;
     unmatchedPlanCount: number;
@@ -749,6 +790,10 @@ function emptyPreviewSummary(): BulkImportPreviewResult["summary"] {
   return {
     totalRows: 0,
     validCount: 0,
+    readyWithMembership: 0,
+    readyWithPendingDues: 0,
+    pendingDuesTotal: 0,
+    readyUnassigned: 0,
     alreadyExistsCount: 0,
     invalidCount: 0,
     unmatchedPlanCount: 0,
@@ -788,6 +833,7 @@ function normalizeIncomingPreviewInput(
         agreed_fee: String(typed.raw.agreed_fee ?? "").trim(),
         opening_paid_amount: String(typed.raw.opening_paid_amount ?? "").trim(),
         opening_due_amount: String(typed.raw.opening_due_amount ?? "").trim(),
+        payment_status: String(typed.raw.payment_status ?? "").trim(),
         notes: String(typed.raw.notes ?? "").trim(),
       },
       dateErrors: typed.dateErrors,
@@ -809,6 +855,7 @@ function normalizeIncomingPreviewInput(
     agreed_fee: "",
     opening_paid_amount: "",
     opening_due_amount: "",
+    payment_status: "",
     notes: "",
   };
 
@@ -834,10 +881,139 @@ function formatPlanLookupKey(planName: string): string {
   return planName.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+export async function createStandardMigrationPlansAction(
+  gymId: string,
+  branchId: string,
+  plansToCreate: StandardPlanCreateInput[]
+): Promise<{
+  success: boolean;
+  createdCount: number;
+  activePlans: ActiveBranchPlanRef[];
+  error?: string;
+}> {
+  try {
+    if (!gymId || !branchId) {
+      return { success: false, createdCount: 0, activePlans: [], error: "Gym ID and Branch ID are required." };
+    }
+    const context = await getAuthorizedActionContext({ gymId });
+    assertQuickMigrationBranchAccess(context, branchId);
+
+    if (!Array.isArray(plansToCreate) || plansToCreate.length === 0) {
+      return { success: false, createdCount: 0, activePlans: [], error: "No plans specified." };
+    }
+
+    const supabase = await createClient();
+    const { data: branchRow, error: branchErr } = await supabase
+      .from("branches")
+      .select("id, is_active")
+      .eq("id", branchId)
+      .eq("gym_id", context.gymId)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (branchErr || !branchRow) {
+      return {
+        success: false,
+        createdCount: 0,
+        activePlans: [],
+        error: branchErr?.message || "Destination branch is inactive or not permitted.",
+      };
+    }
+
+    const { data: existingData, error: existingErr } = await supabase
+      .from("membership_plans")
+      .select("id, name, price, duration_days, is_active")
+      .eq("branch_id", branchId)
+      .eq("is_active", true);
+
+    if (existingErr) {
+      return {
+        success: false,
+        createdCount: 0,
+        activePlans: [],
+        error: `Could not read existing plans: ${existingErr.message}`,
+      };
+    }
+
+    const existing = (existingData || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      price: Number(p.price),
+      duration_days: Number(p.duration_days),
+    }));
+    const existingKeys = new Set(existing.map((p) => normalizePlanKey(p.name)));
+
+    let createdCount = 0;
+    for (const planInput of plansToCreate) {
+      const def = STANDARD_MIGRATION_PLANS.find((s) => s.bucket === planInput.bucket);
+      if (!def) continue;
+      const safeName = (planInput.name || def.name).trim();
+      const safePrice =
+        Number.isFinite(planInput.price) && planInput.price >= 0
+          ? roundMoney(planInput.price)
+          : def.fallbackPrice;
+      const safeDuration =
+        Number.isInteger(planInput.durationDays) && planInput.durationDays > 0
+          ? planInput.durationDays
+          : def.durationDays;
+
+      const normName = normalizePlanKey(safeName);
+      const alreadyExists =
+        existingKeys.has(normName) ||
+        existing.some(
+          (p) => p.duration_days >= def.minDays && p.duration_days <= def.maxDays
+        );
+      if (alreadyExists) continue;
+
+      const { data: inserted, error: insertErr } = await supabase
+        .from("membership_plans")
+        .insert({
+          branch_id: branchId,
+          name: safeName,
+          duration_days: safeDuration,
+          price: safePrice,
+          is_active: true,
+        })
+        .select("id, name, price, duration_days")
+        .single();
+
+      if (insertErr) {
+        return {
+          success: false,
+          createdCount,
+          activePlans: existing,
+          error: `Failed creating '${safeName}': ${insertErr.message}`,
+        };
+      }
+      if (inserted) {
+        existingKeys.add(normName);
+        existing.push({
+          id: inserted.id,
+          name: inserted.name,
+          price: Number(inserted.price),
+          duration_days: Number(inserted.duration_days),
+        });
+        createdCount += 1;
+      }
+    }
+
+    revalidateGymWorkflowPaths(context.gymId);
+    return { success: true, createdCount, activePlans: existing };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      createdCount: 0,
+      activePlans: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export async function previewBulkImportMembersAction(
   gymId: string,
   branchId: string,
-  rawRows: Array<ParsedMigrationRowInput | Record<string, unknown>>
+  rawRows: Array<ParsedMigrationRowInput | Record<string, unknown>>,
+  planMappings?: Record<string, string>
 ): Promise<BulkImportPreviewResult> {
   try {
     if (!gymId || !branchId) {
@@ -916,45 +1092,55 @@ export async function previewBulkImportMembersAction(
       };
     }
 
-    const activePlans = plansData || [];
-    if (activePlans.length === 0) {
-      return {
-        success: false,
-        requiresPlanCreation: true,
-        summary: emptyPreviewSummary(),
-        rows: [],
-        canProceed: false,
-        error:
-          "Create at least one active membership plan for this branch before importing members.",
-      };
+    const activePlans: ActiveBranchPlanRef[] = (plansData || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      price: Number(p.price),
+      duration_days: Number(p.duration_days),
+    }));
+    const hasZeroActivePlans = activePlans.length === 0;
+
+    // Normalize incoming user override keys
+    const normalizedOverrides: Record<string, string> = {};
+    if (planMappings) {
+      for (const [k, v] of Object.entries(planMappings)) {
+        if (k && v) normalizedOverrides[normalizePlanKey(k)] = v;
+      }
     }
 
-    // Build case-insensitive trimmed plan dictionary and flag duplicate active names safely
-    const plansByKey = new Map<
-      string,
-      Array<{ id: string; name: string; price: number; duration_days: number }>
-    >();
-    for (const p of activePlans) {
-      const key = formatPlanLookupKey(p.name || "");
-      const arr = plansByKey.get(key) || [];
-      arr.push({
-        id: p.id,
-        name: p.name,
-        price: Number(p.price),
-        duration_days: Number(p.duration_days),
-      });
-      plansByKey.set(key, arr);
+    // Pre-pass: normalize all inputs and gather observed prices per intent bucket
+    const normalizedInputs = rawRows.map((row, idx) =>
+      normalizeIncomingPreviewInput(row, idx)
+    );
+    const observedPricesByBucket = new Map<PlanDurationBucket, number[]>();
+    for (const ni of normalizedInputs) {
+      const intent = detectPlanIntent(ni.raw.plan_name);
+      if (!intent.bucket) continue;
+      const feeParsed = ni.raw.agreed_fee
+        ? parseSmartMigrationMoney(ni.raw.agreed_fee)
+        : null;
+      const candidatePrice =
+        feeParsed?.valid && feeParsed.amount && feeParsed.amount > 0
+          ? feeParsed.amount
+          : intent.extractedPriceHint;
+      if (candidatePrice && candidatePrice > 0) {
+        const arr = observedPricesByBucket.get(intent.bucket) || [];
+        arr.push(candidatePrice);
+        observedPricesByBucket.set(intent.bucket, arr);
+      }
     }
 
+    const detectedPlanMap = new Map<string, DetectedPlanSummary>();
     const todayIST = getTodayIST();
     const seenPhonesInFile = new Map<string, number>();
     const previewRows: PreviewImportRow[] = [];
     const validCandidatePhones: string[] = [];
 
-    for (let i = 0; i < rawRows.length; i++) {
-      const normalizedInput = normalizeIncomingPreviewInput(rawRows[i], i);
+    for (let i = 0; i < normalizedInputs.length; i++) {
+      const normalizedInput = normalizedInputs[i];
       const raw = normalizedInput.raw;
       const reasons: string[] = [];
+      const autoNotes: string[] = [];
 
       const fullName = raw.full_name.trim();
       const email = raw.email.trim() ? raw.email.trim().toLowerCase() : null;
@@ -994,12 +1180,12 @@ export async function previewBulkImportMembersAction(
         }
       }
 
-      // Dates
+      // Smart dates (accepts DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY, DD Mon YYYY, YYYY-MM-DD, Excel serial)
       let joiningDate: string | null = null;
       if (normalizedInput.dateErrors?.joining_date) {
         reasons.push(`Joining Date: ${normalizedInput.dateErrors.joining_date}`);
       } else if (raw.joining_date) {
-        const jRes = parseStrictMigrationDate(raw.joining_date);
+        const jRes = parseSmartMigrationDate(raw.joining_date);
         if (!jRes.valid) {
           reasons.push(`Joining Date: ${jRes.error}`);
         } else {
@@ -1014,7 +1200,7 @@ export async function previewBulkImportMembersAction(
       if (normalizedInput.dateErrors?.start_date) {
         reasons.push(`Start Date: ${normalizedInput.dateErrors.start_date}`);
       } else if (raw.start_date) {
-        const sRes = parseStrictMigrationDate(raw.start_date);
+        const sRes = parseSmartMigrationDate(raw.start_date);
         if (!sRes.valid) {
           reasons.push(`Start Date: ${sRes.error}`);
         } else {
@@ -1026,7 +1212,7 @@ export async function previewBulkImportMembersAction(
       if (normalizedInput.dateErrors?.expiry_date) {
         reasons.push(`Expiry Date: ${normalizedInput.dateErrors.expiry_date}`);
       } else if (raw.expiry_date) {
-        const eRes = parseStrictMigrationDate(raw.expiry_date);
+        const eRes = parseSmartMigrationDate(raw.expiry_date);
         if (!eRes.valid) {
           reasons.push(`Expiry Date: ${eRes.error}`);
         } else {
@@ -1034,101 +1220,98 @@ export async function previewBulkImportMembersAction(
         }
       }
 
-      // Financial amounts — preserve blank as null
-      let agreedFee: number | null = null;
-      if (normalizedInput.amountErrors?.agreed_fee) {
-        reasons.push(`Amount to Pay: ${normalizedInput.amountErrors.agreed_fee}`);
-      } else if (raw.agreed_fee) {
-        const feeRes = parseStrictMigrationMoney(raw.agreed_fee);
-        if (!feeRes.valid) {
-          reasons.push(`Amount to Pay: ${feeRes.error}`);
-        } else {
-          agreedFee = feeRes.amount;
-        }
-      }
-
-      let openingPaidAmount: number | null = null;
-      if (normalizedInput.amountErrors?.opening_paid_amount) {
-        reasons.push(`Previously Paid: ${normalizedInput.amountErrors.opening_paid_amount}`);
-      } else if (raw.opening_paid_amount) {
-        const paidRes = parseStrictMigrationMoney(raw.opening_paid_amount);
-        if (!paidRes.valid) {
-          reasons.push(`Previously Paid: ${paidRes.error}`);
-        } else {
-          openingPaidAmount = paidRes.amount;
-        }
-      }
-
-      let openingDueAmount: number | null = null;
-      if (normalizedInput.amountErrors?.opening_due_amount) {
-        reasons.push(`Pending Dues: ${normalizedInput.amountErrors.opening_due_amount}`);
-      } else if (raw.opening_due_amount) {
-        const dueRes = parseStrictMigrationMoney(raw.opening_due_amount);
-        if (!dueRes.valid) {
-          reasons.push(`Pending Dues: ${dueRes.error}`);
-        } else {
-          openingDueAmount = dueRes.amount;
-        }
-      }
-
-      // Reconcile opening amounts strictly matching quick_import_members_v1
-      if (agreedFee !== null && openingPaidAmount !== null && openingPaidAmount > agreedFee) {
-        reasons.push("Previously Paid cannot exceed Amount to Pay");
-      }
-      if (agreedFee !== null && openingDueAmount !== null && openingDueAmount > agreedFee) {
-        reasons.push("Pending Dues cannot exceed Amount to Pay");
-      }
-      if (
-        agreedFee !== null &&
-        openingPaidAmount !== null &&
-        openingDueAmount !== null &&
-        roundMoney(agreedFee) !== roundMoney(openingPaidAmount + openingDueAmount)
-      ) {
-        reasons.push(
-          `Opening amounts do not reconcile (Amount to Pay ₹${agreedFee} must equal Previously Paid ₹${openingPaidAmount} + Pending Dues ₹${openingDueAmount})`
-        );
-      }
-
-      // Plan matching & date prerequisites matching quick_import_members_v1
+      // Smart plan resolution (override -> exact -> intent bucket -> needs_plan)
       const rawPlanName = raw.plan_name.trim();
+      const planResolution = resolvePlanForRow(
+        rawPlanName,
+        activePlans,
+        normalizedOverrides
+      );
       let planId: string | null = null;
       let matchedPlanName: string | null = null;
       let matchedPlanPrice: number | null = null;
-      let effectiveStatus: "active" | "expired" | "upcoming" | "unassigned" = "unassigned";
+      let effectiveStatus: "active" | "expired" | "upcoming" | "unassigned" =
+        "unassigned";
 
       if (rawPlanName) {
-        const matches = plansByKey.get(formatPlanLookupKey(rawPlanName)) || [];
-        if (matches.length === 0) {
-          reasons.push(
-            `Membership Plan '${rawPlanName}' not found in destination branch active plans`
-          );
-        } else if (matches.length > 1) {
-          reasons.push(
-            `Multiple active plans match '${rawPlanName}' in this branch; ensure plan names are unique`
-          );
+        const dKey = planResolution.intent.normalizedKey;
+        const existingDet = detectedPlanMap.get(dKey);
+        if (existingDet) {
+          existingDet.rowCount += 1;
         } else {
-          planId = matches[0].id;
-          matchedPlanName = matches[0].name;
-          matchedPlanPrice = matches[0].price;
+          const suggestedBucket = planResolution.suggestedStandardPlan?.bucket || planResolution.intent.bucket || null;
+          detectedPlanMap.set(dKey, {
+            normalizedKey: dKey,
+            rawLabel: rawPlanName,
+            rowCount: 1,
+            source: planResolution.source,
+            matchedPlanId: planResolution.plan?.id || null,
+            matchedPlanName: planResolution.plan?.name || null,
+            suggestedBucket,
+            suggestedPlanName: planResolution.suggestedStandardPlan?.name || null,
+            suggestedPrice: suggestedBucket
+              ? inferDefaultPriceForBucket(
+                  observedPricesByBucket.get(suggestedBucket) || [],
+                  suggestedBucket
+                )
+              : null,
+          });
         }
 
-        if (!startDate && !normalizedInput.dateErrors?.start_date) {
-          reasons.push("Start Date is required when Membership Plan is provided");
-        }
-        if (!endDate && !normalizedInput.dateErrors?.expiry_date) {
-          reasons.push("Expiry Date is required when Membership Plan is provided");
-        }
-        if (startDate && endDate) {
-          if (endDate < startDate) {
-            reasons.push("Expiry Date cannot be earlier than Start Date");
-          } else {
-            effectiveStatus =
-              endDate < todayIST
-                ? "expired"
-                : startDate > todayIST
-                  ? "upcoming"
-                  : "active";
+        if (planResolution.plan) {
+          planId = planResolution.plan.id;
+          matchedPlanName = planResolution.plan.name;
+          matchedPlanPrice = planResolution.plan.price;
+          if (planResolution.source === "auto_matched") {
+            autoNotes.push(`Matched '${rawPlanName}' → ${matchedPlanName}`);
+          } else if (planResolution.source === "override") {
+            autoNotes.push(`Mapped '${rawPlanName}' → ${matchedPlanName}`);
           }
+
+          // Smart Auto-Dates when a plan is resolved
+          if (!startDate && !normalizedInput.dateErrors?.start_date) {
+            if (endDate) {
+              startDate = subtractDaysIST(endDate, planResolution.plan.duration_days);
+              autoNotes.push(`Start date back-calculated: ${startDate}`);
+            } else {
+              startDate = joiningDate || todayIST;
+              autoNotes.push(
+                joiningDate
+                  ? "Start date set from Joining Date"
+                  : "Start date defaulted to today"
+              );
+            }
+          }
+          if (!endDate && startDate && !normalizedInput.dateErrors?.expiry_date) {
+            endDate = addDaysIST(startDate, planResolution.plan.duration_days);
+            autoNotes.push(`Expiry auto-set to ${endDate}`);
+          }
+
+          if (startDate && endDate) {
+            if (endDate < startDate) {
+              reasons.push("Expiry Date cannot be earlier than Start Date");
+            } else {
+              effectiveStatus =
+                endDate < todayIST
+                  ? "expired"
+                  : startDate > todayIST
+                    ? "upcoming"
+                    : "active";
+            }
+          }
+        } else if (planResolution.source === "unassigned") {
+          // User explicitly mapped this label to "Leave unassigned"
+          autoNotes.push(`Left unassigned ('${rawPlanName}')`);
+        } else if (planResolution.ambiguousExactMatch) {
+          reasons.push(
+            `Multiple active plans match '${rawPlanName}' in this branch; pick one in Plan Mapping`
+          );
+        } else {
+          reasons.push(
+            planResolution.suggestedStandardPlan
+              ? `No matching active plan for '${rawPlanName}' — create or map '${planResolution.suggestedStandardPlan.name}'`
+              : `Membership Plan '${rawPlanName}' not found — map it to an active plan above`
+          );
         }
       } else {
         const hasMembershipDataWithoutPlan =
@@ -1143,6 +1326,59 @@ export async function previewBulkImportMembersAction(
           );
         }
       }
+
+      // Smart money parsing (strips ₹, Rs., INR, /-, commas, spaces; blank stays null)
+      let parsedFee: number | null = null;
+      if (normalizedInput.amountErrors?.agreed_fee) {
+        reasons.push(`Amount to Pay: ${normalizedInput.amountErrors.agreed_fee}`);
+      } else if (raw.agreed_fee) {
+        const feeRes = parseSmartMigrationMoney(raw.agreed_fee);
+        if (!feeRes.valid) {
+          reasons.push(`Amount to Pay: ${feeRes.error}`);
+        } else {
+          parsedFee = feeRes.amount;
+        }
+      }
+
+      let parsedPaid: number | null = null;
+      if (normalizedInput.amountErrors?.opening_paid_amount) {
+        reasons.push(`Previously Paid: ${normalizedInput.amountErrors.opening_paid_amount}`);
+      } else if (raw.opening_paid_amount) {
+        const paidRes = parseSmartMigrationMoney(raw.opening_paid_amount);
+        if (!paidRes.valid) {
+          reasons.push(`Previously Paid: ${paidRes.error}`);
+        } else {
+          parsedPaid = paidRes.amount;
+        }
+      }
+
+      let parsedDue: number | null = null;
+      if (normalizedInput.amountErrors?.opening_due_amount) {
+        reasons.push(`Pending Dues: ${normalizedInput.amountErrors.opening_due_amount}`);
+      } else if (raw.opening_due_amount) {
+        const dueRes = parseSmartMigrationMoney(raw.opening_due_amount);
+        if (!dueRes.valid) {
+          reasons.push(`Pending Dues: ${dueRes.error}`);
+        } else {
+          parsedDue = dueRes.amount;
+        }
+      }
+
+      // Triangulate opening balances strictly matching quick_import_members_v1
+      const statusHint = parsePaymentStatusHint(raw.payment_status);
+      const fin = triangulateOpeningFinancials({
+        agreedFee: parsedFee,
+        openingPaidAmount: parsedPaid,
+        openingDueAmount: parsedDue,
+        paymentStatusHint: statusHint,
+        priceHint: planResolution.intent.extractedPriceHint,
+        fallbackPlanPrice: matchedPlanPrice,
+      });
+      const agreedFee = fin.agreedFee;
+      const openingPaidAmount = fin.openingPaidAmount;
+      const openingDueAmount = fin.openingDueAmount;
+      reasons.push(...fin.errors);
+      autoNotes.push(...fin.notes);
 
       const isFinancialUnknown =
         Boolean(planId) &&
@@ -1165,7 +1401,10 @@ export async function previewBulkImportMembersAction(
           email,
           joiningDate,
           planId,
-          planName: matchedPlanName || (rawPlanName || null),
+          planName:
+            planResolution.source === "unassigned"
+              ? null
+              : matchedPlanName || (rawPlanName || null),
           matchedPlanPrice,
           startDate,
           endDate,
@@ -1178,6 +1417,7 @@ export async function previewBulkImportMembersAction(
         },
         status,
         reasons,
+        autoNotes,
       });
     }
 
@@ -1223,13 +1463,63 @@ export async function previewBulkImportMembersAction(
     const validRows = previewRows.filter((r) => r.status === "VALID");
     const alreadyExistsRows = previewRows.filter((r) => r.status === "ALREADY_EXISTS");
     const invalidRows = previewRows.filter((r) => r.status === "INVALID");
+    const readyWithMembership = validRows.filter((r) => Boolean(r.parsed.planId)).length;
+    const readyUnassigned = validRows.filter((r) => !r.parsed.planId).length;
+    const readyWithPendingDuesRows = validRows.filter(
+      (r) => (r.parsed.openingDueAmount ?? 0) > 0
+    );
+    const pendingDuesTotal = roundMoney(
+      readyWithPendingDuesRows.reduce(
+        (sum, r) => sum + (r.parsed.openingDueAmount ?? 0),
+        0
+      )
+    );
+    const detectedPlans = Array.from(detectedPlanMap.values()).sort(
+      (a, b) => b.rowCount - a.rowCount
+    );
+    const needsPlanBuckets = new Set<PlanDurationBucket>();
+    for (const dp of detectedPlans) {
+      if (dp.source === "needs_plan" && dp.suggestedBucket) {
+        needsPlanBuckets.add(dp.suggestedBucket);
+      }
+    }
+    const suggestedStandardPlans: StandardPlanCreateInput[] =
+      hasZeroActivePlans && needsPlanBuckets.size === 0
+        ? STANDARD_MIGRATION_PLANS.map((def) => ({
+            bucket: def.bucket,
+            name: def.name,
+            durationDays: def.durationDays,
+            price: inferDefaultPriceForBucket(
+              observedPricesByBucket.get(def.bucket) || [],
+              def.bucket
+            ),
+          }))
+        : STANDARD_MIGRATION_PLANS.filter((def) => needsPlanBuckets.has(def.bucket)).map(
+            (def) => ({
+              bucket: def.bucket,
+              name: def.name,
+              durationDays: def.durationDays,
+              price: inferDefaultPriceForBucket(
+                observedPricesByBucket.get(def.bucket) || [],
+                def.bucket
+              ),
+            })
+          );
+
     const unmatchedPlanCount = invalidRows.filter((r) =>
-      r.reasons.some((msg) => msg.includes("Membership Plan"))
+      r.reasons.some(
+        (msg) =>
+          msg.includes("Membership Plan") || msg.includes("No matching active plan")
+      )
     ).length;
 
     const summary = {
       totalRows: previewRows.length,
       validCount: validRows.length,
+      readyWithMembership,
+      readyWithPendingDues: readyWithPendingDuesRows.length,
+      pendingDuesTotal,
+      readyUnassigned,
       alreadyExistsCount: alreadyExistsRows.length,
       invalidCount: invalidRows.length,
       unmatchedPlanCount,
@@ -1241,9 +1531,13 @@ export async function previewBulkImportMembersAction(
     return JSON.parse(
       JSON.stringify({
         success: true,
+        requiresPlanCreation: hasZeroActivePlans,
+        activePlans,
+        detectedPlans,
+        suggestedStandardPlans,
         summary,
         rows: previewRows,
-        canProceed: validRows.length > 0,
+        canProceed: !hasZeroActivePlans && validRows.length > 0,
       })
     );
   } catch (err: unknown) {
@@ -1441,6 +1735,7 @@ export async function bulkImportMembersAction(
           agreed_fee: sourceItem?.rpcPayload.agreed_fee || "",
           opening_paid_amount: sourceItem?.rpcPayload.opening_paid_amount || "",
           opening_due_amount: sourceItem?.rpcPayload.opening_due_amount || "",
+          payment_status: "",
           notes: sourceItem?.rpcPayload.notes || "",
         };
 

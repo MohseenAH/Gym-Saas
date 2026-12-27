@@ -13,6 +13,7 @@ export const CANONICAL_MIGRATION_HEADERS = [
   "Amount to Pay",
   "Previously Paid",
   "Pending Dues",
+  "Payment Status",
   "Notes",
 ] as const;
 
@@ -29,6 +30,7 @@ export type MigrationFieldKey =
   | "agreed_fee"
   | "opening_paid_amount"
   | "opening_due_amount"
+  | "payment_status"
   | "notes";
 
 export const HEADER_KEY_BY_FIELD: Record<MigrationFieldKey, CanonicalMigrationHeader> = {
@@ -42,6 +44,7 @@ export const HEADER_KEY_BY_FIELD: Record<MigrationFieldKey, CanonicalMigrationHe
   agreed_fee: "Amount to Pay",
   opening_paid_amount: "Previously Paid",
   opening_due_amount: "Pending Dues",
+  payment_status: "Payment Status",
   notes: "Notes",
 };
 
@@ -56,40 +59,57 @@ export const EXAMPLE_MIGRATION_ROWS: Array<Record<MigrationFieldKey, string>> = 
     full_name: "Rahul Sharma",
     phone: "9876543210",
     email: "rahul@example.com",
-    joining_date: "2026-09-01",
-    plan_name: "Quarterly Plan",
-    start_date: "2026-11-01",
-    expiry_date: "2027-01-29",
-    agreed_fee: "3000",
-    opening_paid_amount: "2000",
-    opening_due_amount: "1000",
-    notes: "Morning batch",
+    joining_date: "01-12-2026",
+    plan_name: "1 Month Plan",
+    start_date: "01-12-2026",
+    expiry_date: "",
+    agreed_fee: "1000",
+    opening_paid_amount: "",
+    opening_due_amount: "",
+    payment_status: "Paid",
+    notes: "Auto-expiry demo (morning batch)",
   },
   {
     full_name: "Priya Patel",
     phone: "+91 98765 43211",
     email: "priya@example.com",
-    joining_date: "2026-05-10",
-    plan_name: "Monthly Standard",
-    start_date: "2026-08-01",
-    expiry_date: "2026-08-30",
-    agreed_fee: "1500",
+    joining_date: "01-11-2026",
+    plan_name: "3 Months Plan",
+    start_date: "01-11-2026",
+    expiry_date: "30-01-2027",
+    agreed_fee: "2500",
     opening_paid_amount: "1500",
-    opening_due_amount: "0",
-    notes: "Previously expired contract preserved",
+    opening_due_amount: "1000",
+    payment_status: "Partial",
+    notes: "Balance due 1000",
   },
   {
     full_name: "Amit Verma",
     phone: "09876543212",
+    email: "amit@example.com",
+    joining_date: "15-10-2026",
+    plan_name: "6 Months Plan",
+    start_date: "15-10-2026",
+    expiry_date: "13-04-2027",
+    agreed_fee: "4500",
+    opening_paid_amount: "4500",
+    opening_due_amount: "0",
+    payment_status: "Paid",
+    notes: "Full 6-month payment",
+  },
+  {
+    full_name: "Sneha Kulkarni",
+    phone: "9876543213",
     email: "",
-    joining_date: "",
-    plan_name: "Monthly Standard",
-    start_date: "2026-12-01",
-    expiry_date: "2026-12-30",
-    agreed_fee: "",
-    opening_paid_amount: "",
-    opening_due_amount: "",
-    notes: "Financials left blank when unknown",
+    joining_date: "20-12-2026",
+    plan_name: "1 Year Plan",
+    start_date: "20-12-2026",
+    expiry_date: "20-12-2027",
+    agreed_fee: "8000",
+    opening_paid_amount: "0",
+    opening_due_amount: "8000",
+    payment_status: "Unpaid",
+    notes: "Pending annual renewal",
   },
 ];
 
@@ -99,9 +119,21 @@ const HEADER_ALIAS_MAP: Record<string, MigrationFieldKey> = {
   full_name: "full_name",
   name: "full_name",
   "member name": "full_name",
+  member: "full_name",
+  student: "full_name",
+  client: "full_name",
+  "customer name": "full_name",
   phone: "phone",
   mobile: "phone",
+  mob: "phone",
+  "mob no": "phone",
+  "mobile no": "phone",
+  ph: "phone",
+  "ph no": "phone",
+  whatsapp: "phone",
+  "whatsapp number": "phone",
   contact: "phone",
+  "contact no": "phone",
   "phone number": "phone",
   "mobile number": "phone",
   email: "email",
@@ -111,37 +143,79 @@ const HEADER_ALIAS_MAP: Record<string, MigrationFieldKey> = {
   "joined date": "joining_date",
   "date of joining": "joining_date",
   "joined on": "joining_date",
+  doj: "joining_date",
+  join: "joining_date",
+  "admission date": "joining_date",
+  "reg date": "joining_date",
   "membership plan": "plan_name",
   plan: "plan_name",
   "plan name": "plan_name",
   package: "plan_name",
+  duration: "plan_name",
+  "plan type": "plan_name",
+  membership: "plan_name",
+  pack: "plan_name",
+  validity: "plan_name",
+  subscription: "plan_name",
   "start date": "start_date",
   "membership start date": "start_date",
   "plan start date": "start_date",
   "valid from": "start_date",
+  from: "start_date",
+  "from date": "start_date",
+  start: "start_date",
+  "renewal date": "start_date",
   "expiry date": "expiry_date",
   "end date": "expiry_date",
   "membership end date": "expiry_date",
   expiry: "expiry_date",
   "valid until": "expiry_date",
   "valid till": "expiry_date",
+  "valid upto": "expiry_date",
+  "exp date": "expiry_date",
+  to: "expiry_date",
+  "to date": "expiry_date",
+  end: "expiry_date",
+  "due date": "expiry_date",
   "amount to pay": "agreed_fee",
   "agreed fee": "agreed_fee",
   fee: "agreed_fee",
+  fees: "agreed_fee",
+  total: "agreed_fee",
+  "total fee": "agreed_fee",
+  "total amount": "agreed_fee",
+  "package price": "agreed_fee",
+  amount: "agreed_fee",
+  bill: "agreed_fee",
   "payable amount": "agreed_fee",
   "net payable": "agreed_fee",
   "plan fee": "agreed_fee",
   "previously paid": "opening_paid_amount",
   "paid amount": "opening_paid_amount",
+  "paid amt": "opening_paid_amount",
   "amount paid": "opening_paid_amount",
   "opening paid": "opening_paid_amount",
   paid: "opening_paid_amount",
+  received: "opening_paid_amount",
+  deposit: "opening_paid_amount",
+  advance: "opening_paid_amount",
+  collected: "opening_paid_amount",
   "pending dues": "opening_due_amount",
   "balance due": "opening_due_amount",
   "opening due": "opening_due_amount",
   "due amount": "opening_due_amount",
   "pending balance": "opening_due_amount",
+  "balance amt": "opening_due_amount",
+  pending: "opening_due_amount",
+  due: "opening_due_amount",
+  dues: "opening_due_amount",
+  remaining: "opening_due_amount",
+  unpaid: "opening_due_amount",
   balance: "opening_due_amount",
+  "payment status": "payment_status",
+  status: "payment_status",
+  "fee status": "payment_status",
+  "paid status": "payment_status",
   notes: "notes",
   note: "notes",
   remarks: "notes",
@@ -477,6 +551,267 @@ export function parseStrictMigrationMoney(value: unknown): MoneyParseOutcome {
   return { valid: true, amount: num, canonicalString: noCommas };
 }
 
+// ============================================================================
+// SMART QUICK MIGRATION V2 HELPERS (IST date math, forgiving parsers, triangulation)
+// ============================================================================
+
+export function addDaysIST(isoDate: string, days: number): string {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  dt.setUTCDate(dt.getUTCDate() + Math.round(days));
+  return formatYmd(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+export function subtractDaysIST(isoDate: string, days: number): string {
+  return addDaysIST(isoDate, -days);
+}
+
+/**
+ * Forgiving Indian gym spreadsheet date parser:
+ * accepts YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY, DD-MM-YY,
+ * DD Mon YYYY, Mon DD YYYY, Date objects, and Excel numeric serial dates.
+ */
+export function parseSmartMigrationDate(value: unknown): DateParseOutcome {
+  if (value === null || value === undefined || value === "") {
+    return { valid: true, isoDate: null };
+  }
+
+  if (value instanceof Date) {
+    return parseStrictMigrationDate(value);
+  }
+
+  if (typeof value === "number") {
+    // Excel serial date (days since 1899-12-30)
+    if (Number.isFinite(value) && value >= 20000 && value <= 80000) {
+      const epochMs = Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000;
+      const dt = new Date(epochMs);
+      const y = dt.getUTCFullYear();
+      const m = dt.getUTCMonth() + 1;
+      const d = dt.getUTCDate();
+      if (isValidCalendarYmd(y, m, d)) {
+        return { valid: true, isoDate: formatYmd(y, m, d) };
+      }
+    }
+    return {
+      valid: false,
+      isoDate: null,
+      error: "Unrecognized numeric date cell",
+    };
+  }
+
+  const trimmed = String(value).trim();
+  if (!trimmed) return { valid: true, isoDate: null };
+
+  // ISO YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD
+  const isoMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    if (!isValidCalendarYmd(y, m, d)) {
+      return { valid: false, isoDate: null, error: `Invalid calendar date '${trimmed}'` };
+    }
+    return { valid: true, isoDate: formatYmd(y, m, d) };
+  }
+
+  // Named month: "27 Dec 2026", "5 Jan 2027", "27-Dec-26"
+  const dayMonthName = trimmed.match(/^(\d{1,2})[\s./-]+([A-Za-z]{3,9})[\s,./-]+(\d{2}|\d{4})$/);
+  if (dayMonthName) {
+    const d = Number(dayMonthName[1]);
+    const m = MONTH_INDEX_BY_NAME[dayMonthName[2].toLowerCase()];
+    const rawY = Number(dayMonthName[3]);
+    const y = dayMonthName[3].length === 2 ? 2000 + rawY : rawY;
+    if (!m || !isValidCalendarYmd(y, m, d)) {
+      return { valid: false, isoDate: null, error: `Invalid calendar date '${trimmed}'` };
+    }
+    return { valid: true, isoDate: formatYmd(y, m, d) };
+  }
+
+  const monthNameDay = trimmed.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (monthNameDay) {
+    const m = MONTH_INDEX_BY_NAME[monthNameDay[1].toLowerCase()];
+    const d = Number(monthNameDay[2]);
+    const y = Number(monthNameDay[3]);
+    if (!m || !isValidCalendarYmd(y, m, d)) {
+      return { valid: false, isoDate: null, error: `Invalid calendar date '${trimmed}'` };
+    }
+    return { valid: true, isoDate: formatYmd(y, m, d) };
+  }
+
+  // Indian-first DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY, DD-MM-YY
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const m = Number(dmyMatch[2]);
+    const rawY = Number(dmyMatch[3]);
+    const y = dmyMatch[3].length === 2 ? 2000 + rawY : rawY;
+    if (isValidCalendarYmd(y, m, d)) {
+      return { valid: true, isoDate: formatYmd(y, m, d) };
+    }
+    return { valid: false, isoDate: null, error: `Invalid calendar date '${trimmed}'` };
+  }
+
+  return {
+    valid: false,
+    isoDate: null,
+    error: `Unrecognized date '${trimmed}'. Use DD-MM-YYYY or YYYY-MM-DD.`,
+  };
+}
+
+/**
+ * Forgiving money parser: strips `₹`, `Rs.`, `Rs`, `INR`, `/-`, commas, and spaces.
+ * Strictly preserves blank values as `null` (never zero).
+ */
+export function parseSmartMigrationMoney(value: unknown): MoneyParseOutcome {
+  if (value === null || value === undefined || value === "") {
+    return { valid: true, amount: null, canonicalString: null };
+  }
+  if (typeof value === "number") {
+    return parseStrictMigrationMoney(value);
+  }
+  const trimmed = String(value).trim();
+  if (!trimmed) {
+    return { valid: true, amount: null, canonicalString: null };
+  }
+  const cleaned = trimmed
+    .replace(/(?:₹|rs\.?|inr)/gi, "")
+    .replace(/\/-\s*$/g, "")
+    .replace(/[\s,]+/g, "")
+    .trim();
+  if (!cleaned) {
+    return { valid: true, amount: null, canonicalString: null };
+  }
+  return parseStrictMigrationMoney(cleaned);
+}
+
+export type NormalizedPaymentStatusHint = "paid" | "unpaid" | "partial" | null;
+
+export function parsePaymentStatusHint(raw?: string | null): NormalizedPaymentStatusHint {
+  const norm = (raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!norm) return null;
+  if (["paid", "full", "fully paid", "settled", "clear", "cleared", "done", "complete", "completed"].includes(norm)) {
+    return "paid";
+  }
+  if (["unpaid", "pending", "due", "not paid", "balance due"].includes(norm)) {
+    return "unpaid";
+  }
+  if (["partial", "partially paid", "part paid", "part"].includes(norm)) {
+    return "partial";
+  }
+  return null;
+}
+
+export interface FinancialTriangulationResult {
+  agreedFee: number | null;
+  openingPaidAmount: number | null;
+  openingDueAmount: number | null;
+  notes: string[];
+  errors: string[];
+}
+
+function roundInr(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Smartly triangulates opening balance fields while strictly preserving:
+ * - Blank + no payment status => all three stay `null`
+ * - `agreed_fee === opening_paid_amount + opening_due_amount` whenever all 3 are set
+ */
+export function triangulateOpeningFinancials(input: {
+  agreedFee: number | null;
+  openingPaidAmount: number | null;
+  openingDueAmount: number | null;
+  paymentStatusHint: NormalizedPaymentStatusHint;
+  priceHint?: number | null;
+  fallbackPlanPrice?: number | null;
+}): FinancialTriangulationResult {
+  let agreed = input.agreedFee;
+  let paid = input.openingPaidAmount;
+  let due = input.openingDueAmount;
+  const notes: string[] = [];
+  const errors: string[] = [];
+
+  const allBlank = agreed === null && paid === null && due === null;
+  if (allBlank && !input.paymentStatusHint) {
+    return {
+      agreedFee: null,
+      openingPaidAmount: null,
+      openingDueAmount: null,
+      notes,
+      errors,
+    };
+  }
+
+  // Derive agreed_fee if missing but some financial intent exists
+  if (agreed === null) {
+    if (paid !== null && due !== null) {
+      agreed = roundInr(paid + due);
+      notes.push(`Total fee derived: ₹${agreed.toLocaleString("en-IN")}`);
+    } else if (input.priceHint !== null && input.priceHint !== undefined && input.priceHint > 0) {
+      agreed = roundInr(input.priceHint);
+      notes.push(`Total fee from plan hint: ₹${agreed.toLocaleString("en-IN")}`);
+    } else if (
+      input.paymentStatusHint &&
+      input.fallbackPlanPrice !== null &&
+      input.fallbackPlanPrice !== undefined &&
+      input.fallbackPlanPrice > 0
+    ) {
+      agreed = roundInr(input.fallbackPlanPrice);
+      notes.push(`Total fee from plan price: ₹${agreed.toLocaleString("en-IN")}`);
+    }
+  }
+
+  // Apply Payment Status shorthand when paid & due are both blank
+  if (agreed !== null && paid === null && due === null) {
+    if (input.paymentStatusHint === "paid") {
+      paid = agreed;
+      due = 0;
+      notes.push("Marked paid in full from Payment Status");
+    } else if (input.paymentStatusHint === "unpaid") {
+      paid = 0;
+      due = agreed;
+      notes.push(`Pending due set to ₹${due.toLocaleString("en-IN")} from Payment Status`);
+    }
+  }
+
+  // Triangulate missing 3rd value when 2 are known
+  if (agreed !== null && paid !== null && due === null) {
+    if (paid > agreed) {
+      errors.push("Previously Paid cannot exceed Amount to Pay");
+    } else {
+      due = roundInr(agreed - paid);
+      notes.push(`Pending due calculated: ₹${due.toLocaleString("en-IN")}`);
+    }
+  } else if (agreed !== null && due !== null && paid === null) {
+    if (due > agreed) {
+      errors.push("Pending Dues cannot exceed Amount to Pay");
+    } else {
+      paid = roundInr(agreed - due);
+      notes.push(`Previously paid calculated: ₹${paid.toLocaleString("en-IN")}`);
+    }
+  } else if (agreed !== null && paid !== null && due !== null) {
+    if (paid > agreed) {
+      errors.push("Previously Paid cannot exceed Amount to Pay");
+    } else if (due > agreed) {
+      errors.push("Pending Dues cannot exceed Amount to Pay");
+    } else if (roundInr(agreed) !== roundInr(paid + due)) {
+      errors.push(
+        `Opening amounts do not reconcile (Amount to Pay ₹${agreed} must equal Previously Paid ₹${paid} + Pending Dues ₹${due})`
+      );
+    }
+  }
+
+  return {
+    agreedFee: agreed,
+    openingPaidAmount: paid,
+    openingDueAmount: due,
+    notes,
+    errors,
+  };
+}
+
 function cellToString(cell: unknown, field: MigrationFieldKey): {
   rawText: string;
   dateError?: string;
@@ -503,7 +838,7 @@ function cellToString(cell: unknown, field: MigrationFieldKey): {
     field === "start_date" ||
     field === "expiry_date"
   ) {
-    const parsed = parseStrictMigrationDate(cell);
+    const parsed = parseSmartMigrationDate(cell);
     if (!parsed.valid) {
       return {
         rawText: typeof cell === "string" ? cell.trim() : String(cell),
@@ -518,7 +853,7 @@ function cellToString(cell: unknown, field: MigrationFieldKey): {
     field === "opening_paid_amount" ||
     field === "opening_due_amount"
   ) {
-    const parsed = parseStrictMigrationMoney(cell);
+    const parsed = parseSmartMigrationMoney(cell);
     if (!parsed.valid) {
       return {
         rawText: typeof cell === "string" ? cell.trim() : String(cell),
@@ -529,7 +864,7 @@ function cellToString(cell: unknown, field: MigrationFieldKey): {
   }
 
   if (cell instanceof Date) {
-    const parsed = parseStrictMigrationDate(cell);
+    const parsed = parseSmartMigrationDate(cell);
     return { rawText: parsed.isoDate || "" };
   }
 
@@ -548,6 +883,7 @@ function createEmptyRawRecord(): Record<MigrationFieldKey, string> {
     agreed_fee: "",
     opening_paid_amount: "",
     opening_due_amount: "",
+    payment_status: "",
     notes: "",
   };
 }

@@ -228,9 +228,10 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
         { "Full Name": "Rahul Sharma", Phone: "9876543210" },
       ]);
 
-      expect(res.success).toBe(false);
+      expect(res.success).toBe(true);
       expect(res.requiresPlanCreation).toBe(true);
-      expect(res.error).toContain("Create at least one active membership plan");
+      expect(res.canProceed).toBe(false);
+      expect(res.suggestedStandardPlans?.length).toBeGreaterThan(0);
     });
 
     it("matches active plan case-insensitively, classifies expired/upcoming/active dates, and reconciles opening balances", async () => {
@@ -303,12 +304,13 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
       ]);
 
       expect(res.success).toBe(true);
-      expect(res.summary.validCount).toBe(0);
-      expect(res.summary.invalidCount).toBe(3);
+      expect(res.summary.validCount).toBe(1);
+      expect(res.summary.invalidCount).toBe(2);
       expect(res.summary.unmatchedPlanCount).toBe(1);
-      expect(res.rows[0].reasons[0]).toContain("not found in destination branch active plans");
+      expect(res.rows[0].reasons[0]).toContain("No matching active plan");
       expect(res.rows[1].reasons[0]).toContain("Opening amounts do not reconcile");
-      expect(res.rows[2].reasons[0]).toContain("Ambiguous date");
+      expect(res.rows[2].status).toBe("VALID");
+      expect(res.rows[2].parsed.joiningDate).toBe("2026-04-03");
     });
 
     it("detects existing members across gym without exposing sibling member name or branch name", async () => {
@@ -383,6 +385,7 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
             agreed_fee: "1500",
             opening_paid_amount: "1000",
             opening_due_amount: "500",
+            payment_status: "",
             notes: "Opening dues ok",
           },
           full_name: "Rohit Sharma",
@@ -412,6 +415,7 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
             agreed_fee: "",
             opening_paid_amount: "",
             opening_due_amount: "",
+            payment_status: "",
             notes: "",
           },
           full_name: "Virat K",
@@ -526,6 +530,7 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
             agreed_fee: "",
             opening_paid_amount: "",
             opening_due_amount: "",
+            payment_status: "",
             notes: "",
           },
           full_name: "Test",
