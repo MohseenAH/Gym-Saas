@@ -5,6 +5,12 @@ import {
   bulkImportMembersAction,
   type BulkImportRowPayload,
 } from "@/lib/actions/members";
+import {
+  autoBalanceRowFees,
+  buildFinalImportPayloads,
+  resolveInFileDuplicatesKeepLatest,
+  validateMigrationRows,
+} from "@/lib/migration/row-validator";
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -612,6 +618,115 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
       const emptyRows = await bulkImportMembersAction(gymId, branchId, []);
       expect(emptyRows.success).toBe(false);
       expect(emptyRows.error).toContain("No valid rows provided");
+    });
+  });
+
+  describe("V2.1 Inline Defect & Duplicate Row Validator", () => {
+    const emptyRaw = {
+      full_name: "",
+      phone: "",
+      email: "",
+      joining_date: "",
+      plan_name: "",
+      start_date: "",
+      expiry_date: "",
+      agreed_fee: "",
+      opening_paid_amount: "",
+      opening_due_amount: "",
+      payment_status: "",
+      notes: "",
+    };
+    const plans = [
+      { id: "p-1m", name: "1 Month Plan", price: 1000, duration_days: 30 },
+    ];
+
+    it("fixing a 9-digit phone turns an invalid row valid", () => {
+      const bad = validateMigrationRows({
+        inputs: [
+          {
+            rowId: "r-1",
+            sourceRowNumber: 2,
+            raw: { ...emptyRaw, full_name: "Aarav Rao", phone: "987654321" },
+          },
+        ],
+        activePlans: plans,
+      });
+      expect(bad[0].status).toBe("INVALID");
+
+      const fixed = validateMigrationRows({
+        inputs: [
+          {
+            rowId: "r-1",
+            sourceRowNumber: 2,
+            raw: { ...emptyRaw, full_name: "Aarav Rao", phone: "9876543210" },
+          },
+        ],
+        activePlans: plans,
+      });
+      expect(fixed[0].status).toBe("VALID");
+      expect(fixed[0].parsed.phone).toBe("9876543210");
+    });
+
+    it("editing a duplicate phone clears the in-file duplicate flag on both rows", () => {
+      const dupRun = validateMigrationRows({
+        inputs: [
+          { rowId: "r-1", sourceRowNumber: 2, raw: { ...emptyRaw, full_name: "One", phone: "9876543210" } },
+          { rowId: "r-2", sourceRowNumber: 3, raw: { ...emptyRaw, full_name: "Two", phone: "9876543210" } },
+        ],
+        activePlans: plans,
+      });
+      expect(dupRun[1].isInFileDuplicate).toBe(true);
+      expect(dupRun[1].status).toBe("INVALID");
+
+      const resolved = validateMigrationRows({
+        inputs: [
+          { rowId: "r-1", sourceRowNumber: 2, raw: { ...emptyRaw, full_name: "One", phone: "9876543210" } },
+          { rowId: "r-2", sourceRowNumber: 3, raw: { ...emptyRaw, full_name: "Two", phone: "9876543211" } },
+        ],
+        activePlans: plans,
+      });
+      expect(resolved[0].status).toBe("VALID");
+      expect(resolved[1].status).toBe("VALID");
+      expect(resolved[1].isInFileDuplicate).toBe(false);
+    });
+
+    it("resolveInFileDuplicatesKeepLatest keeps the row with the later expiry date and excludes the older duplicate", () => {
+      const res = resolveInFileDuplicatesKeepLatest([
+        {
+          rowId: "old-row",
+          raw: { ...emptyRaw, full_name: "Same", phone: "9876543210", expiry_date: "2026-11-30" },
+        },
+        {
+          rowId: "new-row",
+          raw: { ...emptyRaw, full_name: "Same", phone: "9876543210", expiry_date: "2027-02-28" },
+        },
+      ]);
+      expect(res.keptRowIds).toEqual(["new-row"]);
+      expect(res.newlyExcludedIds).toEqual(["old-row"]);
+    });
+
+    it("autoBalanceRowFees resolves paid + due !== agreed cleanly", () => {
+      const balanced = autoBalanceRowFees({
+        ...emptyRaw,
+        agreed_fee: "3000",
+        opening_paid_amount: "1800",
+        opening_due_amount: "900",
+      });
+      expect(balanced.agreed_fee).toBe("3000");
+      expect(balanced.opening_paid_amount).toBe("1800");
+      expect(balanced.opening_due_amount).toBe("1200");
+    });
+
+    it("omits excluded rows from the final import payload while preserving original rowId", () => {
+      const kept = buildFinalImportPayloads(
+        [
+          { rowId: "uuid-keep-1", full_name: "Keep" },
+          { rowId: "uuid-skip-2", full_name: "Skip" },
+          { rowId: "uuid-keep-3", full_name: "Keep 3" },
+        ],
+        new Set(["uuid-skip-2"])
+      );
+      expect(kept.map((r) => r.rowId)).toEqual(["uuid-keep-1", "uuid-keep-3"]);
     });
   });
 });

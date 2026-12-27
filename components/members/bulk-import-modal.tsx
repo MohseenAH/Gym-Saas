@@ -3,7 +3,6 @@
 import { useState, useRef, useTransition, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SelectField } from "@/components/ui/select-field";
 import {
   Upload,
   FileSpreadsheet,
@@ -26,8 +25,21 @@ import {
   Tag,
   Info,
   X,
+  Edit2,
+  Trash2,
+  RotateCcw,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
+import { SelectField } from "@/components/ui/select-field";
+import { FilterPillBar } from "@/components/ui/filter-pill-bar";
+import { MigrationInlineEditor } from "@/components/members/migration-inline-editor";
+import {
+  autoBalanceRowFees,
+  buildFinalImportPayloads,
+  resolveInFileDuplicatesKeepLatest,
+  validateMigrationRows,
+  type ValidatedMigrationRow,
+} from "@/lib/migration/row-validator";
 import {
   previewBulkImportMembersAction,
   bulkImportMembersAction,
@@ -435,6 +447,15 @@ export function BulkImportModal({
   const [planMappings, setPlanMappings] = useState<Record<string, string>>({});
   const [isCreatingPlans, setIsCreatingPlans] = useState(false);
   const [planPriceDrafts, setPlanPriceDrafts] = useState<Record<string, string>>({});
+  const [triageTab, setTriageTab] = useState<
+    "all" | "needs_fix" | "duplicates" | "ready" | "excluded"
+  >("all");
+  const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [excludedRowIds, setExcludedRowIds] = useState<Set<string>>(() => new Set());
+  const [dirtyPhoneRowIds, setDirtyPhoneRowIds] = useState<Set<string>>(() => new Set());
+  const [knownDbDuplicatePhones, setKnownDbDuplicatePhones] = useState<Set<string>>(
+    () => new Set()
+  );
 
   const effectiveBranchId = useMemo(() => {
     if (!isMultiBranch) {
@@ -636,6 +657,14 @@ export function BulkImportModal({
       }
 
       setPreviewResult(res);
+      const dbDups = new Set<string>();
+      for (const r of res.rows) {
+        if (r.status === "ALREADY_EXISTS" && r.parsed.phone) {
+          dbDups.add(r.parsed.phone);
+        }
+      }
+      setKnownDbDuplicatePhones(dbDups);
+      setDirtyPhoneRowIds(new Set());
       setStage(2);
     } catch (err: unknown) {
       setError(
@@ -736,13 +765,219 @@ export function BulkImportModal({
     }
   };
 
+  const liveValidatedRows: ValidatedMigrationRow[] = useMemo(() => {
+    if (!previewResult) return [];
+    const inputs: ParsedMigrationRowInput[] =
+      parsedRows.length > 0
+        ? parsedRows
+        : previewResult.rows.map((r) => ({
+            rowId: r.rowId,
+            sourceRowNumber: r.sourceRowNumber,
+            raw: r.raw,
+          }));
+    return validateMigrationRows({
+      inputs,
+      activePlans: previewResult.activePlans || [],
+      planMappings,
+      excludedIds: excludedRowIds,
+      existingDbPhones: knownDbDuplicatePhones,
+    });
+  }, [previewResult, parsedRows, planMappings, excludedRowIds, knownDbDuplicatePhones]);
+
+  const triageCounts = useMemo(() => {
+    let needsFix = 0;
+    let duplicates = 0;
+    let ready = 0;
+    let feeMismatches = 0;
+    let inFileDuplicates = 0;
+    let unfixableInvalid = 0;
+    let excluded = 0;
+    for (const r of liveValidatedRows) {
+      if (excludedRowIds.has(r.rowId)) {
+        excluded += 1;
+        continue;
+      }
+      if (r.status === "VALID") ready += 1;
+      if (r.status === "ALREADY_EXISTS" || r.isInFileDuplicate) {
+        duplicates += 1;
+        if (r.isInFileDuplicate) inFileDuplicates += 1;
+      } else if (r.status === "INVALID") {
+        needsFix += 1;
+        if (r.hasFeeMismatch) feeMismatches += 1;
+        else unfixableInvalid += 1;
+      }
+    }
+    return {
+      all: liveValidatedRows.length,
+      needsFix,
+      duplicates,
+      ready,
+      excluded,
+      feeMismatches,
+      inFileDuplicates,
+      unfixableInvalid,
+    };
+  }, [liveValidatedRows, excludedRowIds]);
+
+  const visibleTriageRows = useMemo(() => {
+    return liveValidatedRows.filter((r) => {
+      const isEx = excludedRowIds.has(r.rowId);
+      if (triageTab === "excluded") return isEx;
+      if (isEx) return false;
+      if (triageTab === "ready") return r.status === "VALID";
+      if (triageTab === "duplicates") {
+        return r.status === "ALREADY_EXISTS" || r.isInFileDuplicate;
+      }
+      if (triageTab === "needs_fix") {
+        return r.status === "INVALID" && !r.isInFileDuplicate;
+      }
+      return true;
+    });
+  }, [liveValidatedRows, excludedRowIds, triageTab]);
+
+  const handleSaveEditedRow = (
+    rowId: string,
+    nextRaw: Record<MigrationFieldKey, string>,
+    phoneChanged: boolean
+  ) => {
+    setParsedRows((prev) =>
+      prev.map((row) => (row.rowId === rowId ? { ...row, raw: nextRaw } : row))
+    );
+    if (phoneChanged) {
+      setDirtyPhoneRowIds((prev) => {
+        const next = new Set(prev);
+        next.add(rowId);
+        return next;
+      });
+    }
+    setEditingRowId(null);
+  };
+
+  const handleToggleExcludeRow = (rowId: string) => {
+    setExcludedRowIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowId)) next.delete(rowId);
+      else next.add(rowId);
+      return next;
+    });
+    if (editingRowId === rowId) setEditingRowId(null);
+  };
+
+  const handleKeepLatestDuplicates = () => {
+    const { newlyExcludedIds } = resolveInFileDuplicatesKeepLatest(
+      liveValidatedRows,
+      excludedRowIds
+    );
+    if (newlyExcludedIds.length === 0) return;
+    setExcludedRowIds((prev) => {
+      const next = new Set(prev);
+      for (const id of newlyExcludedIds) next.add(id);
+      return next;
+    });
+  };
+
+  const handleAutoBalanceAllFeeMismatches = () => {
+    const targetIds = new Set(
+      liveValidatedRows
+        .filter((r) => !excludedRowIds.has(r.rowId) && r.hasFeeMismatch)
+        .map((r) => r.rowId)
+    );
+    if (targetIds.size === 0) return;
+    setParsedRows((prev) =>
+      prev.map((row) =>
+        targetIds.has(row.rowId)
+          ? { ...row, raw: autoBalanceRowFees(row.raw) }
+          : row
+      )
+    );
+  };
+
+  const handleAutoBalanceSingleRow = (rowId: string) => {
+    setParsedRows((prev) =>
+      prev.map((row) =>
+        row.rowId === rowId
+          ? { ...row, raw: autoBalanceRowFees(row.raw) }
+          : row
+      )
+    );
+  };
+
+  const handleExcludeAllUnfixable = () => {
+    const ids = liveValidatedRows
+      .filter(
+        (r) =>
+          !excludedRowIds.has(r.rowId) &&
+          r.status === "INVALID" &&
+          !r.isInFileDuplicate &&
+          !r.hasFeeMismatch
+      )
+      .map((r) => r.rowId);
+    if (ids.length === 0) return;
+    setExcludedRowIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+  };
+
   const handleExecuteImport = async () => {
     if (!previewResult) return;
-    const validPayloads: BulkImportRowPayload[] = previewResult.rows
-      .filter((r) => r.status === "VALID")
-      .map((r) => ({
-        rowId: r.rowId,
-        rowIndex: r.rowIndex,
+
+    // If any edited row changed its phone number, run a final server DB-duplicate verification first
+    let rowsForSubmission = liveValidatedRows;
+    if (dirtyPhoneRowIds.size > 0 && effectiveBranchId) {
+      setIsPreviewing(true);
+      setError(null);
+      try {
+        const recheck = await previewBulkImportMembersAction(
+          gymId,
+          effectiveBranchId,
+          parsedRows,
+          planMappings
+        );
+        if (!recheck.success) {
+          setError(recheck.error || "Could not re-verify edited phone numbers.");
+          return;
+        }
+        const refreshedDbDups = new Set<string>();
+        const newlyCollided: string[] = [];
+        for (const r of recheck.rows) {
+          if (r.status === "ALREADY_EXISTS" && r.parsed.phone) {
+            refreshedDbDups.add(r.parsed.phone);
+            if (dirtyPhoneRowIds.has(r.rowId) && !excludedRowIds.has(r.rowId)) {
+              newlyCollided.push(r.parsed.phone);
+            }
+          }
+        }
+        setKnownDbDuplicatePhones(refreshedDbDups);
+        setDirtyPhoneRowIds(new Set());
+        setPreviewResult(recheck);
+        if (newlyCollided.length > 0) {
+          setTriageTab("duplicates");
+          setError(
+            `Edited phone number (${newlyCollided.join(", ")}) already exists in this gym. Skip or update that row before importing.`
+          );
+          return;
+        }
+        rowsForSubmission = validateMigrationRows({
+          inputs: parsedRows,
+          activePlans: recheck.activePlans || [],
+          planMappings,
+          excludedIds: excludedRowIds,
+          existingDbPhones: refreshedDbDups,
+        });
+      } finally {
+        setIsPreviewing(false);
+      }
+    }
+
+    const readyRows = buildFinalImportPayloads(
+      rowsForSubmission.filter((r) => r.status === "VALID"),
+      excludedRowIds
+    );
+    const validPayloads: BulkImportRowPayload[] = readyRows.map((r) => ({
+      rowId: r.rowId,
+      rowIndex: r.rowIndex,
         sourceRowNumber: r.sourceRowNumber,
         raw: r.raw,
         full_name: r.parsed.fullName,
@@ -1755,142 +1990,243 @@ export function BulkImportModal({
                 </div>
               </div>
 
-              {/* Filterable Responsive Preview Table */}
+              {/* V2.1 Triage Pills + Quick-Fix Toolbar + Inline Row Editor */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <FilterPillBar
+                      ariaLabel="Preview triage filter"
+                      value={triageTab}
+                      onChange={(val) => {
+                        setTriageTab(val);
+                        setEditingRowId(null);
+                      }}
+                      items={[
+                        { id: "all", label: `All (${triageCounts.all})` },
+                        { id: "needs_fix", label: `Needs Fix (${triageCounts.needsFix})` },
+                        { id: "duplicates", label: `Duplicates (${triageCounts.duplicates})` },
+                        { id: "ready", label: `Ready (${triageCounts.ready})` },
+                        { id: "excluded", label: `Excluded (${triageCounts.excluded})` },
+                      ]}
+                    />
+                  </div>
+                  {triageCounts.needsFix > 0 && triageTab !== "needs_fix" && (
+                    <button
+                      type="button"
+                      onClick={() => setTriageTab("needs_fix")}
+                      className="h-8 px-3 rounded-full bg-destructive-bg border border-destructive-border text-destructive-foreground text-[11px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                    >
+                      Review {triageCounts.needsFix} issue{triageCounts.needsFix === 1 ? "" : "s"}
+                    </button>
+                  )}
+                </div>
+
+                {/* Contextual Quick-Fix Toolbar */}
+                {(triageCounts.inFileDuplicates > 0 ||
+                  triageCounts.feeMismatches > 0 ||
+                  triageCounts.unfixableInvalid > 0) && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card-elevated px-3 py-2">
+                    <span className="text-[11px] font-semibold text-muted-foreground mr-1">
+                      Quick fix:
+                    </span>
+                    {triageCounts.inFileDuplicates > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleKeepLatestDuplicates}
+                        className="h-8 px-2.5 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-[11px] font-semibold cursor-pointer"
+                      >
+                        Keep latest &amp; skip {triageCounts.inFileDuplicates} repeat{triageCounts.inFileDuplicates === 1 ? "" : "s"}
+                      </button>
+                    )}
+                    {triageCounts.feeMismatches > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleAutoBalanceAllFeeMismatches}
+                        className="h-8 px-2.5 rounded-lg border border-info-border bg-info-bg text-info-foreground text-[11px] font-semibold cursor-pointer"
+                      >
+                        Auto-balance {triageCounts.feeMismatches} fee mismatch{triageCounts.feeMismatches === 1 ? "" : "es"}
+                      </button>
+                    )}
+                    {triageCounts.unfixableInvalid > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleExcludeAllUnfixable}
+                        className="h-8 px-2.5 rounded-lg border border-destructive-border bg-destructive-bg text-destructive-foreground text-[11px] font-semibold cursor-pointer"
+                      >
+                        Exclude all {triageCounts.unfixableInvalid} unfixable
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Filterable Responsive Preview Table with Inline Editor */}
               <div className="rounded-xl border border-border bg-card overflow-hidden">
                 <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-2">
                   <strong className="text-[13px] font-semibold text-foreground">
-                    Member preview
+                    Member preview ({visibleTriageRows.length})
                   </strong>
-                  <div className="w-[180px] shrink-0">
-                    <SelectField
-                      ariaLabel="Filter preview rows"
-                      value={reviewFilter}
-                      onChange={(val) =>
-                        setReviewFilter(val as "all" | ImportValidationCategoryId)
-                      }
-                      options={[
-                        { value: "all", label: `All rows (${allCategorizedRows.length})` },
-                        ...VALIDATION_CATEGORY_META.map((cat) => ({
-                          value: cat.id,
-                          label: `${cat.label} (${categorized[cat.id].length})`,
-                        })),
-                      ]}
-                      className="h-9 md:h-9 text-xs font-medium"
-                    />
-                  </div>
+                  {dirtyPhoneRowIds.size > 0 && (
+                    <span className="text-[11px] font-medium text-warning-foreground">
+                      {dirtyPhoneRowIds.size} edited phone{dirtyPhoneRowIds.size === 1 ? "" : "s"} will re-verify before import
+                    </span>
+                  )}
                 </div>
 
-                {filteredPreviewRows.length === 0 ? (
+                {visibleTriageRows.length === 0 ? (
                   <p className="px-3.5 py-6 text-center text-xs text-muted-foreground">
                     No records match this filter.
                   </p>
                 ) : (
-                  <div className="max-h-72 overflow-y-auto">
-                    <table className="w-full text-xs text-left border-collapse">
-                      <thead className="hidden sm:table-header-group sticky top-0 z-10 bg-card-elevated border-b border-border">
-                        <tr>
-                          <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">
-                            Row
-                          </th>
-                          <th className="px-3 py-2 font-medium text-muted-foreground">
-                            Member
-                          </th>
-                          <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">
-                            Status
-                          </th>
-                          <th className="px-3 py-2 font-medium text-muted-foreground">
-                            Details
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {filteredPreviewRows.map(({ category, row, displayName, displayPhone }) => {
-                          const meta = VALIDATION_CATEGORY_META.find((m) => m.id === category)!;
-                          const Icon = meta.icon;
-                          const hasPlan = Boolean(row.parsed?.planName);
-                          const rowNum = row.sourceRowNumber || row.rowIndex;
-                          const shortLabel: Record<ImportValidationCategoryId, string> = {
-                            ready: "Ready",
-                            existing: "Existing",
-                            unmatched_plan: "Plan missing",
-                            duplicate: "Duplicate",
-                            missing: "Missing",
-                            invalid: "Invalid",
-                          };
-                          return (
-                            <tr
-                              key={row.rowId || row.rowIndex}
-                              className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1 px-3 py-2.5 sm:table-row sm:p-0"
-                            >
-                              <td className="col-span-2 text-[11px] text-muted-foreground tabular-nums sm:px-3 sm:py-2.5 sm:align-middle sm:whitespace-nowrap">
-                                <span className="sm:hidden">Row </span>
-                                {rowNum}
-                              </td>
-                              <td className="min-w-0 sm:px-3 sm:py-2.5 sm:align-middle">
-                                <p className="text-[13px] font-semibold text-foreground truncate">
-                                  {displayName}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground font-mono truncate">
-                                  {displayPhone}
-                                </p>
-                              </td>
-                              <td className="justify-self-end self-start sm:px-3 sm:py-2.5 sm:align-middle sm:whitespace-nowrap">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${meta.badgeClass}`}
-                                >
-                                  <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                  <span>{shortLabel[category]}</span>
-                                </span>
-                              </td>
-                              <td className="col-span-2 text-[11px] sm:text-xs text-muted-foreground sm:px-3 sm:py-2.5 sm:align-middle space-y-0.5">
-                                {row.reasons.length > 0 ? (
-                                  <p
-                                    className={
-                                      category === "existing"
-                                        ? "text-info-foreground"
-                                        : category === "unmatched_plan" || category === "duplicate"
-                                          ? "text-warning-foreground"
-                                          : "text-destructive-foreground font-medium"
-                                    }
-                                  >
-                                    {row.reasons.join(" · ")}
-                                  </p>
-                                ) : hasPlan ? (
-                                  <>
-                                    <p className="text-foreground font-medium">
-                                      {row.parsed.planName}
-                                      <span className="text-muted-foreground font-normal">
-                                        {" "}· {row.parsed.effectiveStatus}
-                                        {row.parsed.startDate && row.parsed.endDate
-                                          ? ` (${row.parsed.startDate} → ${row.parsed.endDate})`
-                                          : ""}
-                                      </span>
-                                    </p>
-                                    <p className="text-[11px] text-muted-foreground">
-                                      {row.parsed.isFinancialUnknown
-                                        ? "Opening balance: Not recorded"
-                                        : `Fee ${formatPreviewMoney(row.parsed.agreedFee)} · Paid ${formatPreviewMoney(row.parsed.openingPaidAmount)} · Due ${formatPreviewMoney(row.parsed.openingDueAmount)}`}
-                                    </p>
-                                    {row.autoNotes && row.autoNotes.length > 0 && (
-                                      <p className="text-[10.5px] text-info-foreground font-medium">
-                                        {row.autoNotes.join(" · ")}
-                                      </p>
-                                    )}
-                                  </>
-                                ) : (
-                                  <p className="text-muted-foreground">
-                                    Unassigned
-                                    {row.parsed?.joiningDate
-                                      ? ` · Joined ${row.parsed.joiningDate}`
+                  <div className="max-h-96 overflow-y-auto divide-y divide-border">
+                    {visibleTriageRows.map((row) => {
+                      const isExcluded = excludedRowIds.has(row.rowId);
+                      const isEditing = editingRowId === row.rowId;
+                      const displayName = row.parsed.fullName || row.raw.full_name || "Unnamed";
+                      const displayPhone = row.parsed.phone || row.raw.phone || "—";
+                      const rowNum = row.sourceRowNumber || row.rowIndex;
+
+                      if (isEditing) {
+                        return (
+                          <div key={row.rowId} className="p-2.5">
+                            <MigrationInlineEditor
+                              rowNumber={rowNum}
+                              initialRaw={row.raw}
+                              activePlans={previewResult.activePlans || []}
+                              onSave={(nextRaw, phoneChanged) =>
+                                handleSaveEditedRow(row.rowId, nextRaw, phoneChanged)
+                              }
+                              onCancel={() => setEditingRowId(null)}
+                              onExclude={() => handleToggleExcludeRow(row.rowId)}
+                            />
+                          </div>
+                        );
+                      }
+
+                      const badgeClass = isExcluded
+                        ? "bg-muted text-muted-foreground border border-border"
+                        : row.status === "VALID"
+                          ? "bg-success-bg text-success-foreground border border-success-border"
+                          : row.status === "ALREADY_EXISTS" || row.isInFileDuplicate
+                            ? "bg-warning-bg text-warning-foreground border border-warning-border"
+                            : "bg-destructive-bg text-destructive-foreground border border-destructive-border";
+                      const badgeLabel = isExcluded
+                        ? "Excluded"
+                        : row.status === "VALID"
+                          ? "Ready"
+                          : row.status === "ALREADY_EXISTS"
+                            ? "Existing"
+                            : row.isInFileDuplicate
+                              ? "Repeat"
+                              : "Needs Fix";
+
+                      return (
+                        <div
+                          key={row.rowId}
+                          className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-hover/40 transition-colors"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] text-muted-foreground tabular-nums">
+                                #{rowNum}
+                              </span>
+                              <span className="text-[13px] font-semibold text-foreground truncate">
+                                {displayName}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground font-mono">
+                                {displayPhone}
+                              </span>
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${badgeClass}`}
+                              >
+                                {badgeLabel}
+                              </span>
+                            </div>
+
+                            {row.reasons.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setEditingRowId(row.rowId)}
+                                className="text-left text-[11px] text-destructive-foreground font-medium hover:underline cursor-pointer"
+                              >
+                                {row.reasons.join(" · ")}
+                              </button>
+                            ) : row.parsed.planName ? (
+                              <div className="text-[11px] text-muted-foreground space-y-0.5">
+                                <p className="text-foreground font-medium">
+                                  {row.parsed.planName}
+                                  <span className="text-muted-foreground font-normal">
+                                    {" "}· {row.parsed.effectiveStatus}
+                                    {row.parsed.startDate && row.parsed.endDate
+                                      ? ` (${row.parsed.startDate} → ${row.parsed.endDate})`
                                       : ""}
+                                  </span>
+                                </p>
+                                <p>
+                                  {row.parsed.isFinancialUnknown
+                                    ? "Opening balance: Not recorded"
+                                    : `Fee ${formatPreviewMoney(row.parsed.agreedFee)} · Paid ${formatPreviewMoney(row.parsed.openingPaidAmount)} · Due ${formatPreviewMoney(row.parsed.openingDueAmount)}`}
+                                </p>
+                                {row.autoNotes.length > 0 && (
+                                  <p className="text-[10.5px] text-info-foreground font-medium">
+                                    {row.autoNotes.join(" · ")}
                                   </p>
                                 )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-muted-foreground">
+                                Unassigned
+                                {row.parsed.joiningDate
+                                  ? ` · Joined ${row.parsed.joiningDate}`
+                                  : ""}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {row.hasFeeMismatch && !isExcluded && (
+                              <button
+                                type="button"
+                                onClick={() => handleAutoBalanceSingleRow(row.rowId)}
+                                className="h-8 px-2.5 rounded-lg border border-info-border bg-info-bg text-info-foreground text-[11px] font-semibold cursor-pointer"
+                              >
+                                Fix fee
+                              </button>
+                            )}
+                            {!isExcluded && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingRowId(row.rowId)}
+                                aria-label={`Edit row ${rowNum}`}
+                                className="h-8 px-2.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Edit2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleToggleExcludeRow(row.rowId)}
+                              aria-label={isExcluded ? `Restore row ${rowNum}` : `Exclude row ${rowNum}`}
+                              className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                isExcluded
+                                  ? "border-success-border bg-success-bg text-success-foreground"
+                                  : "border-border bg-card hover:bg-hover text-muted-foreground hover:text-destructive-foreground"
+                              }`}
+                            >
+                              {isExcluded ? (
+                                <>
+                                  <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                  <span>Restore</span>
+                                </>
+                              ) : (
+                                <Trash2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
