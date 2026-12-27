@@ -20,6 +20,11 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
+import { FormField } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
+import { OptionTileGroup } from "@/components/ui/option-tile-group";
 import { recordPaymentAction } from "@/lib/actions/payments";
 import { getTodayIST } from "@/lib/utils";
 
@@ -722,35 +727,28 @@ function RecordPaymentModalInner({
                         {hasContractMetadata &&
                           !isMembershipLockedByCaller &&
                           (memberContracts?.length || 0) > 0 && (
-                            <div className="space-y-1.5">
-                              <label
-                                htmlFor="record-payment-membership"
-                                className="block text-sm font-medium text-foreground"
-                              >
-                                Membership contract
-                                {contractState.hasPayableContract && (
-                                  <span className="ml-0.5 text-destructive-foreground">*</span>
-                                )}
-                              </label>
-                              <select
+                            <FormField
+                              label="Membership contract"
+                              htmlFor="record-payment-membership"
+                              required={contractState.hasPayableContract}
+                            >
+                              <SelectField
                                 id="record-payment-membership"
-                                aria-label="Membership contract"
+                                ariaLabel="Membership contract"
                                 value={effectiveMembershipId}
                                 disabled={!contractState.hasPayableContract}
-                                onChange={(e) => {
-                                  setSelectedMembershipId(e.target.value);
+                                onChange={(val) => {
+                                  setSelectedMembershipId(val);
                                   setError(null);
                                 }}
-                                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                              >
-                                {!contractState.hasPayableContract ? (
-                                  <option value="">
-                                    No contract with confirmed dues available
-                                  </option>
-                                ) : contractState.requiresExplicitChoice ? (
-                                  <option value="">Select unpaid contract…</option>
-                                ) : null}
-                                {(memberContracts || []).map((c) => {
+                                placeholder={
+                                  !contractState.hasPayableContract
+                                    ? "No contract with confirmed dues available"
+                                    : contractState.requiresExplicitChoice
+                                      ? "Select unpaid contract…"
+                                      : "Select contract"
+                                }
+                                options={(memberContracts || []).map((c) => {
                                   const isUnknown =
                                     !c.isBalanceKnown || c.currentDue === null;
                                   const isPaid =
@@ -764,25 +762,20 @@ function RecordPaymentModalInner({
                                     : isPaid
                                       ? "Paid (₹0 due)"
                                       : `₹${(c.currentDue ?? 0).toLocaleString("en-IN")} due`;
-                                  return (
-                                    <option
-                                      key={c.id}
-                                      value={c.id}
-                                      disabled={isUnknown || isPaid}
-                                    >
-                                      {c.planName}
-                                      {range ? ` (${range})` : ""}
-                                      {c.isImported ? " · Imported" : ""} — {statusText}
-                                    </option>
-                                  );
+                                  return {
+                                    value: c.id,
+                                    label: `${c.planName}${c.isImported ? " · Imported" : ""}`,
+                                    description: `${range ? `${range} · ` : ""}${statusText}`,
+                                    disabled: isUnknown || isPaid,
+                                  };
                                 })}
-                              </select>
+                              />
 
                               {selectedContract &&
                                 selectedContract.isBalanceKnown &&
                                 selectedContract.currentDue !== null &&
                                 selectedContract.currentDue > 0 && (
-                                  <p className="text-xs text-muted-foreground tabular-nums">
+                                  <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                                     {contractState.unpaidKnownContracts.length === 1
                                       ? "Auto-selected unpaid contract · "
                                       : "Selected contract · "}
@@ -793,7 +786,7 @@ function RecordPaymentModalInner({
                                 )}
 
                               {contractState.unknownBalanceContracts.length > 0 && (
-                                <p className="text-xs font-medium text-warning-foreground bg-warning-bg border border-warning-border rounded-[10px] px-3 py-2">
+                                <p className="mt-1.5 text-xs font-medium text-warning-foreground bg-warning-bg border border-warning-border rounded-[10px] px-3 py-2">
                                   {contractState.unknownBalanceContracts.length === 1
                                     ? "1 imported contract has an unknown opening balance and cannot accept direct payments."
                                     : `${contractState.unknownBalanceContracts.length} imported contracts have unknown opening balances and cannot accept direct payments.`}
@@ -803,11 +796,11 @@ function RecordPaymentModalInner({
                               {!contractState.hasPayableContract &&
                                 contractState.paidContracts.length > 0 &&
                                 contractState.unknownBalanceContracts.length === 0 && (
-                                  <p className="text-xs font-medium text-info-foreground bg-info-bg border border-info-border rounded-[10px] px-3 py-2">
+                                  <p className="mt-1.5 text-xs font-medium text-info-foreground bg-info-bg border border-info-border rounded-[10px] px-3 py-2">
                                     All recorded contracts for this member are fully paid.
                                   </p>
                                 )}
-                            </div>
+                            </FormField>
                           )}
 
                         {hasContractMetadata &&
@@ -820,89 +813,55 @@ function RecordPaymentModalInner({
 
                         {/* Amount Collected & Payment Date */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                          <div className="min-w-0">
-                            <label
-                              htmlFor="record-payment-amount"
-                              className="block text-sm font-medium text-foreground mb-1.5"
-                            >
-                              Amount collected
-                              <span className="ml-0.5 text-destructive-foreground">*</span>
-                            </label>
-                            <div className="relative flex items-center">
-                              <span className="absolute left-3.5 text-sm font-semibold text-muted-foreground pointer-events-none">
-                                ₹
-                              </span>
-                              <input
-                                id="record-payment-amount"
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                inputMode="decimal"
-                                placeholder="0.00"
-                                required
-                                value={amount}
-                                onChange={(e) => setAmount(e.target.value)}
-                                className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-8 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors tabular-nums"
-                              />
-                            </div>
-                          </div>
+                          <FormField
+                            label="Amount collected"
+                            htmlFor="record-payment-amount"
+                            required
+                          >
+                            <MoneyInput
+                              id="record-payment-amount"
+                              min={0}
+                              stepAmount={100}
+                              placeholder="0"
+                              required
+                              value={amount}
+                              onChange={setAmount}
+                            />
+                          </FormField>
 
-                          <div className="min-w-0">
-                            <label
-                              htmlFor="record-payment-date"
-                              className="block text-sm font-medium text-foreground mb-1.5"
-                            >
-                              Payment date
-                              <span className="ml-0.5 text-destructive-foreground">*</span>
-                            </label>
-                            <input
+                          <FormField
+                            label="Payment date"
+                            htmlFor="record-payment-date"
+                            required
+                          >
+                            <DatePicker
                               id="record-payment-date"
-                              type="date"
                               required
                               value={paymentDate}
-                              onChange={(e) => setPaymentDate(e.target.value)}
-                              className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                              onChange={setPaymentDate}
+                              ariaLabel="Payment date"
                             />
-                          </div>
+                          </FormField>
                         </div>
 
                         {/* Payment Method Tactile Icon + Label Tiles */}
-                        <div>
-                          <span
-                            id="record-payment-method-label"
-                            className="block text-sm font-medium text-foreground mb-1.5"
-                          >
-                            Payment method
-                            <span className="ml-0.5 text-destructive-foreground">*</span>
-                          </span>
-                          <div
-                            role="radiogroup"
-                            aria-labelledby="record-payment-method-label"
-                            className="grid grid-cols-2 sm:grid-cols-3 gap-1.5"
-                          >
-                            {PAYMENT_METHODS.map((method) => {
-                              const Icon = method.icon;
-                              const isSelected = paymentMethod === method.value;
-                              return (
-                                <button
-                                  key={method.value}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={isSelected}
-                                  onClick={() => setPaymentMethod(method.value)}
-                                  className={`min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${
-                                    isSelected
-                                      ? "border-primary bg-accent text-accent-foreground"
-                                      : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
-                                  }`}
-                                >
-                                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                  <span className="truncate max-w-full">{method.label}</span>
-                                </button>
-                              );
+                        <FormField label="Payment method" required>
+                          <OptionTileGroup
+                            options={PAYMENT_METHODS.map((m) => {
+                              const Icon = m.icon;
+                              return {
+                                value: m.value,
+                                label: m.label,
+                                icon: <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+                              };
                             })}
-                          </div>
-                        </div>
+                            value={paymentMethod}
+                            onChange={(val) => setPaymentMethod(val)}
+                            columns={3}
+                            compact
+                            ariaLabel="Payment method"
+                          />
+                        </FormField>
 
                         {/* Notes / Remarks */}
                         <div>

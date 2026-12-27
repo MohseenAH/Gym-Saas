@@ -18,6 +18,10 @@ import {
 } from "@/components/members/member-form-primitives";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { ImageUploadField } from "@/components/ui/image-upload-field";
+import { FormField, TextInput } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { SelectField } from "@/components/ui/select-field";
+import { DatePicker } from "@/components/ui/date-picker";
 import { uploadStorageImage } from "@/lib/storage/client-upload";
 import {
   UserPlus,
@@ -954,29 +958,19 @@ export function QuickEnrollModal({
 
                   {/* Conditional Branch selector (multi-branch only) */}
                   {branches.length > 1 && (
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="add-member-branch"
-                        className="block text-sm font-medium text-foreground"
-                      >
-                        Branch
-                      </label>
-                      <div className="relative flex items-center">
-                        <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                        <select
-                          id="add-member-branch"
-                          value={effectiveBranchId}
-                          onChange={(e) => setSelectedBranchId(e.target.value)}
-                          className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                        >
-                          {branches.map((b) => (
-                            <option key={b.id} value={b.id} className="bg-card text-foreground">
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
+                    <FormField label="Branch" htmlFor="add-member-branch">
+                      <SelectField
+                        id="add-member-branch"
+                        value={effectiveBranchId}
+                        onChange={(val) => setSelectedBranchId(val)}
+                        options={branches.map((b) => ({
+                          value: b.id,
+                          label: b.name,
+                        }))}
+                        leftIcon={<Building2 className="w-4 h-4" />}
+                        ariaLabel="Branch"
+                      />
+                    </FormField>
                   )}
 
                   {/* Compact Additional Information Section */}
@@ -990,80 +984,66 @@ export function QuickEnrollModal({
 
                     <div className="pt-3 mt-2 border-t border-divider space-y-3.5">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                        <div className="space-y-1.5 md:col-span-2">
-                          <label
-                            htmlFor="add-member-email"
-                            className="block text-sm font-medium text-foreground"
-                          >
-                            Email address{" "}
-                            <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                          </label>
-                          <div className="relative flex items-center">
-                            <Mail className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                            <input
-                              id="add-member-email"
-                              type="email"
-                              value={email}
-                              onChange={(e) => {
-                                setEmail(e.target.value);
-                                if (error) setError(null);
-                              }}
-                              placeholder="Enter email address"
-                              className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                            />
-                          </div>
-                        </div>
+                        <FormField
+                          label="Email address"
+                          htmlFor="add-member-email"
+                          optional
+                          className="md:col-span-2"
+                        >
+                          <TextInput
+                            id="add-member-email"
+                            type="email"
+                            leftIcon={<Mail className="w-4 h-4" />}
+                            value={email}
+                            onChange={(e) => {
+                              setEmail(e.target.value);
+                              if (error) setError(null);
+                            }}
+                            placeholder="Enter email address"
+                          />
+                        </FormField>
 
-                        <div className="space-y-1.5">
-                          <label
-                            htmlFor="add-member-joining-date"
-                            className="block text-sm font-medium text-foreground"
-                          >
-                            Joining date{" "}
-                            <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                          </label>
-                          <div className="relative flex items-center">
-                            <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                            <input
-                              id="add-member-joining-date"
-                              type="date"
-                              max={todayIST}
-                              value={joiningDate}
-                              onChange={(e) => {
-                                setJoiningDate(e.target.value);
-                                if (error) setError(null);
-                              }}
-                              className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                            />
-                          </div>
-                        </div>
+                        <FormField
+                          label="Joining date"
+                          htmlFor="add-member-joining-date"
+                          optional
+                        >
+                          <DatePicker
+                            id="add-member-joining-date"
+                            max={todayIST}
+                            value={joiningDate}
+                            onChange={(iso) => {
+                              setJoiningDate(iso);
+                              if (error) setError(null);
+                            }}
+                            clearable
+                            ariaLabel="Joining date"
+                          />
+                        </FormField>
 
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <label
-                              htmlFor="add-member-dob"
-                              className="text-sm font-medium text-foreground"
-                            >
-                              Date of birth
-                            </label>
-                            {computedAge !== null && (
+                        <FormField
+                          label="Date of birth"
+                          htmlFor="add-member-dob"
+                          hint={
+                            computedAge !== null ? (
                               <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
                                 Age {computedAge} yrs
                               </span>
-                            )}
-                          </div>
-                          <input
+                            ) : undefined
+                          }
+                        >
+                          <DatePicker
                             id="add-member-dob"
-                            type="date"
                             max={todayIST}
                             value={dateOfBirth}
-                            onChange={(e) => {
-                              setDateOfBirth(e.target.value);
+                            onChange={(iso) => {
+                              setDateOfBirth(iso);
                               if (error) setError(null);
                             }}
-                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                            clearable
+                            ariaLabel="Date of birth"
                           />
-                        </div>
+                        </FormField>
                       </div>
 
                       <div className="space-y-1.5">
@@ -1210,18 +1190,11 @@ export function QuickEnrollModal({
                     </div>
                   ) : (
                     <>
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="add-member-plan"
-                          className="block text-sm font-medium text-foreground"
-                        >
-                          Select plan<span className="ml-0.5 text-destructive-foreground">*</span>
-                        </label>
-                        <select
+                      <FormField label="Select plan" htmlFor="add-member-plan" required>
+                        <SelectField
                           id="add-member-plan"
                           value={effectivePlanId}
-                          onChange={(e) => {
-                            const nextId = e.target.value;
+                          onChange={(nextId) => {
                             setSelectedPlanId(nextId);
                             const nextPlan = plans.find((p) => p.id === nextId);
                             if (nextPlan && Number(discount) > nextPlan.price) {
@@ -1229,59 +1202,49 @@ export function QuickEnrollModal({
                             }
                             setError(null);
                           }}
-                          className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                        >
-                          {plans.map((p) => (
-                            <option key={p.id} value={p.id} className="bg-card text-foreground">
-                              {p.name} — {formatCurrency(p.price)} ({getPlanDurationDays(p)} days)
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                          options={plans.map((p) => ({
+                            value: p.id,
+                            label: `${p.name} — ${formatCurrency(p.price)}`,
+                            description: `${getPlanDurationDays(p)} days validity`,
+                          }))}
+                          placeholder="Select membership plan"
+                          searchable={plans.length > 5}
+                          ariaLabel="Select plan"
+                        />
+                      </FormField>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                        <div className="space-y-1.5">
-                          <label
-                            htmlFor="add-member-start-date"
-                            className="block text-sm font-medium text-foreground"
-                          >
-                            Start date<span className="ml-0.5 text-destructive-foreground">*</span>
-                          </label>
-                          <input
+                        <FormField label="Start date" htmlFor="add-member-start-date" required>
+                          <DatePicker
                             id="add-member-start-date"
-                            type="date"
                             value={startDate}
-                            onChange={(e) => {
-                              setStartDate(e.target.value);
+                            onChange={(iso) => {
+                              setStartDate(iso);
                               setError(null);
                             }}
-                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                            required
+                            ariaLabel="Start date"
                           />
-                        </div>
+                        </FormField>
 
-                        <div className="space-y-1.5">
-                          <label
-                            htmlFor="add-member-discount"
-                            className="block text-sm font-medium text-foreground"
-                          >
-                            Discount (₹){" "}
-                            <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                          </label>
-                          <input
+                        <FormField
+                          label="Discount (₹)"
+                          htmlFor="add-member-discount"
+                          optional
+                        >
+                          <MoneyInput
                             id="add-member-discount"
-                            type="number"
-                            min="0"
-                            step="0.01"
+                            min={0}
                             max={selectedPlan?.price ?? undefined}
+                            stepAmount={100}
                             value={discount}
-                            onChange={(e) => {
-                              setDiscount(e.target.value);
+                            onChange={(val) => {
+                              setDiscount(val);
                               if (error) setError(null);
                             }}
                             placeholder="0"
-                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal tabular-nums text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
-                        </div>
+                        </FormField>
                       </div>
 
                       {selectedPlan && (
@@ -1427,29 +1390,25 @@ export function QuickEnrollModal({
                           </fieldset>
 
                           {paymentStatus === "partial" && (
-                            <div className="space-y-1.5">
-                              <label
-                                htmlFor="add-member-amount-paid"
-                                className="block text-sm font-medium text-foreground"
-                              >
-                                Amount received (₹)<span className="ml-0.5 text-destructive-foreground">*</span>
-                              </label>
-                              <input
+                            <FormField
+                              label="Amount received (₹)"
+                              htmlFor="add-member-amount-paid"
+                              required
+                            >
+                              <MoneyInput
                                 id="add-member-amount-paid"
-                                type="number"
-                                min="0.01"
-                                step="0.01"
+                                min={0}
                                 max={netPayable}
+                                stepAmount={100}
                                 required
                                 value={partialAmount}
-                                onChange={(e) => {
-                                  setPartialAmount(e.target.value);
+                                onChange={(val) => {
+                                  setPartialAmount(val);
                                   if (error) setError(null);
                                 }}
-                                placeholder={`Enter amount less than ${formatCurrency(netPayable)}`}
-                                className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal tabular-nums text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                                placeholder={`Less than ${formatCurrency(netPayable)}`}
                               />
-                            </div>
+                            </FormField>
                           )}
                         </>
                       )}

@@ -21,6 +21,13 @@ import {
   FileSpreadsheet,
   MoreHorizontal,
   Tag,
+  Home,
+  Zap,
+  Users,
+  Dumbbell,
+  Wrench,
+  Megaphone,
+  Layers,
   FileText,
   Hash,
   User,
@@ -29,6 +36,11 @@ import {
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { ImageUploadField } from "@/components/ui/image-upload-field";
+import { FormField, TextArea } from "@/components/ui/form-field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { SelectField } from "@/components/ui/select-field";
+import { OptionTileGroup, type OptionTileItem } from "@/components/ui/option-tile-group";
 import {
   fetchPrivateSignedUrl,
   uploadStorageImage,
@@ -98,6 +110,30 @@ const PAYMENT_METHOD_ICONS: Record<
   cheque: FileSpreadsheet,
   other: MoreHorizontal,
 };
+
+const EXPENSE_CATEGORY_TILE_OPTIONS: readonly OptionTileItem<
+  (typeof EXPENSE_CATEGORIES)[number]["value"]
+>[] = [
+  { value: "rent", label: "Rent", icon: <Home className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-indigo-500/12 text-indigo-500 border-indigo-500/25" },
+  { value: "electricity", label: "Electricity", icon: <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-amber-500/12 text-amber-500 border-amber-500/25" },
+  { value: "salaries", label: "Salaries", icon: <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-violet-500/12 text-violet-500 border-violet-500/25" },
+  { value: "equipment", label: "Equipment", icon: <Dumbbell className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-sky-500/12 text-sky-500 border-sky-500/25" },
+  { value: "maintenance", label: "Repairs", icon: <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-orange-500/12 text-orange-500 border-orange-500/25" },
+  { value: "marketing", label: "Marketing", icon: <Megaphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-pink-500/12 text-pink-500 border-pink-500/25" },
+  { value: "miscellaneous", label: "Misc", icon: <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-emerald-500/12 text-emerald-500 border-emerald-500/25" },
+  { value: "other", label: "Other", icon: <MoreHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-muted text-muted-foreground border-border" },
+];
+
+const PAYMENT_METHOD_TILE_OPTIONS: readonly OptionTileItem<
+  (typeof PAYMENT_METHODS)[number]["value"]
+>[] = PAYMENT_METHODS.map((m) => {
+  const Icon = PAYMENT_METHOD_ICONS[m.value];
+  return {
+    value: m.value,
+    label: m.label,
+    icon: <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+  };
+});
 
 export function getCategoryLabel(category: string): string {
   return (
@@ -473,237 +509,120 @@ function ExpenseFormDialogInner({
           </div>
         )}
 
-        <div className="space-y-3.5">
-            {/* Description / Payee Note */}
-            <div className="min-w-0">
-              <label
-                htmlFor={`${formId}-description`}
-                className="block text-sm font-medium text-foreground mb-1.5"
+        <div className="space-y-4">
+            {/* 1. Amount (₹) & Expense Date */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <FormField
+                label="Amount (₹)"
+                htmlFor={`${formId}-amount`}
+                required
+                error={fieldErrors.amount}
               >
-                Description{" "}
-                <span className="text-xs font-normal text-muted-foreground">
-                  (Optional)
-                </span>
-              </label>
-              <textarea
-                id={`${formId}-description`}
-                rows={2}
-                maxLength={500}
-                placeholder="e.g. Monthly gym rent, equipment repair, or vendor note"
-                value={description}
-                onChange={(e) => {
-                  setDescription(e.target.value);
-                  if (fieldErrors.description) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      description: undefined,
-                    }));
-                  }
-                }}
-                aria-invalid={Boolean(fieldErrors.description)}
-                className="w-full min-h-[44px] px-3 py-2.5 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors resize-none"
-              />
-              <div className="mt-1 flex items-center justify-between text-xs">
-                <span className="text-destructive-foreground font-medium">
-                  {fieldErrors.description || ""}
-                </span>
-                <span className="text-muted-foreground tabular-nums">
-                  {description.length} / 500
-                </span>
-              </div>
+                <MoneyInput
+                  id={`${formId}-amount`}
+                  value={amount}
+                  onChange={(val) => {
+                    setAmount(val);
+                    if (fieldErrors.amount) {
+                      setFieldErrors((prev) => ({ ...prev, amount: undefined }));
+                    }
+                  }}
+                  min={0}
+                  stepAmount={100}
+                  placeholder="0"
+                  required
+                  hasError={Boolean(fieldErrors.amount)}
+                />
+              </FormField>
+
+              <FormField
+                label="Expense date"
+                htmlFor={`${formId}-date`}
+                required
+                error={fieldErrors.expenseDate}
+              >
+                <DatePicker
+                  id={`${formId}-date`}
+                  value={expenseDate}
+                  onChange={(iso) => {
+                    setExpenseDate(iso);
+                    if (fieldErrors.expenseDate) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        expenseDate: undefined,
+                      }));
+                    }
+                  }}
+                  required
+                  hasError={Boolean(fieldErrors.expenseDate)}
+                  ariaLabel="Expense date"
+                />
+              </FormField>
             </div>
 
-            {/* Amount & Expense Date */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div className="min-w-0">
-                <label
-                  htmlFor={`${formId}-amount`}
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Amount (₹)
-                  <span className="ml-0.5 text-destructive-foreground">*</span>
-                </label>
-                <div className="relative flex items-center">
-                  <span className="absolute left-3.5 text-sm font-semibold text-muted-foreground pointer-events-none">
-                    ₹
-                  </span>
-                  <input
-                    id={`${formId}-amount`}
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    required
-                    value={amount}
-                    onChange={(e) => {
-                      setAmount(e.target.value);
-                      if (fieldErrors.amount) {
-                        setFieldErrors((prev) => ({ ...prev, amount: undefined }));
-                      }
-                    }}
-                    aria-invalid={Boolean(fieldErrors.amount)}
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-8 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring tabular-nums transition-colors"
-                  />
-                </div>
-                {fieldErrors.amount && (
-                  <p className="mt-1 text-xs font-medium text-destructive-foreground">
-                    {fieldErrors.amount}
-                  </p>
-                )}
-              </div>
+            {/* 2. Category Icon Tile Grid */}
+            <FormField label="Category" required>
+              <OptionTileGroup
+                options={EXPENSE_CATEGORY_TILE_OPTIONS}
+                value={category as (typeof EXPENSE_CATEGORIES)[number]["value"]}
+                onChange={(val) => setCategory(val)}
+                columns={4}
+                compact
+                ariaLabel="Expense category"
+              />
+            </FormField>
 
-              <div className="min-w-0">
-                <label
-                  htmlFor={`${formId}-date`}
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Expense date
-                  <span className="ml-0.5 text-destructive-foreground">*</span>
-                </label>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id={`${formId}-date`}
-                    type="date"
-                    required
-                    value={expenseDate}
-                    onChange={(e) => {
-                      setExpenseDate(e.target.value);
-                      if (fieldErrors.expenseDate) {
+            {/* 3. Payment Method Icon Tile Grid */}
+            <FormField label="Payment method" required>
+              <OptionTileGroup
+                options={PAYMENT_METHOD_TILE_OPTIONS}
+                value={paymentMethod}
+                onChange={(val) => setPaymentMethod(val)}
+                columns={3}
+                compact
+                ariaLabel="Payment method"
+              />
+            </FormField>
+
+            {/* 4. Branch (when multi-branch) */}
+            {branches.length > 1 && (
+              <FormField
+                label="Branch"
+                htmlFor={`${formId}-branch`}
+                required
+                error={fieldErrors.branchId}
+              >
+                {mode === "edit" ? (
+                  <div className="h-11 md:h-10 px-3 rounded-[10px] border border-border bg-disabled-bg text-sm text-disabled-text flex items-center gap-2 cursor-not-allowed">
+                    <Building2 className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{editBranchName}</span>
+                  </div>
+                ) : (
+                  <SelectField
+                    id={`${formId}-branch`}
+                    value={branchId}
+                    onChange={(val) => {
+                      setBranchId(val);
+                      if (fieldErrors.branchId) {
                         setFieldErrors((prev) => ({
                           ...prev,
-                          expenseDate: undefined,
+                          branchId: undefined,
                         }));
                       }
                     }}
-                    aria-invalid={Boolean(fieldErrors.expenseDate)}
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
+                    options={branches.map((b) => ({
+                      value: b.id,
+                      label: b.name,
+                    }))}
+                    placeholder="Select branch"
+                    leftIcon={<Building2 className="w-4 h-4" />}
+                    required
+                    hasError={Boolean(fieldErrors.branchId)}
+                    ariaLabel="Branch"
                   />
-                </div>
-                {fieldErrors.expenseDate && (
-                  <p className="mt-1 text-xs font-medium text-destructive-foreground">
-                    {fieldErrors.expenseDate}
-                  </p>
                 )}
-              </div>
-            </div>
-
-            {/* Category & Branch (when multi-branch) */}
-            <div
-              className={`grid grid-cols-1 ${
-                branches.length > 1 ? "md:grid-cols-2" : ""
-              } gap-3.5`}
-            >
-              <div className="min-w-0">
-                <label
-                  htmlFor={`${formId}-category`}
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Category
-                  <span className="ml-0.5 text-destructive-foreground">*</span>
-                </label>
-                <div className="relative">
-                  <Tag className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <select
-                    id={`${formId}-category`}
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                  >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c.value} value={c.value} className="bg-card text-foreground">
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {branches.length > 1 && (
-                <div className="min-w-0">
-                  <label
-                    htmlFor={`${formId}-branch`}
-                    className="block text-sm font-medium text-foreground mb-1.5"
-                  >
-                    Branch
-                    <span className="ml-0.5 text-destructive-foreground">*</span>
-                  </label>
-                  <div className="relative">
-                    <Building2 className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    {mode === "edit" ? (
-                      <input
-                        id={`${formId}-branch`}
-                        type="text"
-                        readOnly
-                        disabled
-                        value={editBranchName}
-                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-border bg-disabled-bg text-base md:text-sm font-normal text-disabled-text cursor-not-allowed"
-                      />
-                    ) : (
-                      <select
-                        id={`${formId}-branch`}
-                        required
-                        value={branchId}
-                        onChange={(e) => {
-                          setBranchId(e.target.value);
-                          if (fieldErrors.branchId) {
-                            setFieldErrors((prev) => ({
-                              ...prev,
-                              branchId: undefined,
-                            }));
-                          }
-                        }}
-                        aria-invalid={Boolean(fieldErrors.branchId)}
-                        className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring cursor-pointer transition-colors"
-                      >
-                        <option value="" className="bg-card text-foreground">Select branch</option>
-                        {branches.map((b) => (
-                          <option key={b.id} value={b.id} className="bg-card text-foreground">
-                            {b.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                  {fieldErrors.branchId && (
-                    <p className="mt-1 text-xs font-medium text-destructive-foreground">
-                      {fieldErrors.branchId}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Payment Method Tactile Icon + Label Tiles */}
-            <fieldset className="space-y-1.5">
-              <legend className="block text-sm font-medium text-foreground">
-                Payment method
-                <span className="ml-0.5 text-destructive-foreground">*</span>
-              </legend>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                {PAYMENT_METHODS.map((m) => {
-                  const Icon = PAYMENT_METHOD_ICONS[m.value];
-                  const isSelected = paymentMethod === m.value;
-                  return (
-                    <button
-                      key={m.value}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => setPaymentMethod(m.value)}
-                      className={`min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${
-                        isSelected
-                          ? "border-primary bg-accent text-accent-foreground"
-                          : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate max-w-full">{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
+              </FormField>
+            )}
 
             {/* Optional Receipt Image */}
             <div className="rounded-[11px] border border-border bg-card-elevated p-3 space-y-2">
@@ -785,6 +704,33 @@ function ExpenseFormDialogInner({
                 </div>
               )}
             </div>
+
+            {/* 5. Description / Payee Note (Optional) — at the bottom */}
+            <FormField
+              label="Description"
+              htmlFor={`${formId}-description`}
+              optional
+              error={fieldErrors.description}
+              rightMeta={`${description.length} / 500`}
+            >
+              <TextArea
+                id={`${formId}-description`}
+                rows={2}
+                maxLength={500}
+                placeholder="e.g. Monthly gym rent, equipment repair, or vendor note"
+                value={description}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  if (fieldErrors.description) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      description: undefined,
+                    }));
+                  }
+                }}
+                hasError={Boolean(fieldErrors.description)}
+              />
+            </FormField>
         </div>
       </form>
     </ResponsiveMemberDialog>
