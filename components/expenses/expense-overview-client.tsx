@@ -413,12 +413,12 @@ export function ExpenseOverviewClient({
   return (
     <div className="space-y-3.5 sm:space-y-4 text-foreground">
       {/* Unified Top Header (matching Payments) */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] min-[360px]:flex min-[360px]:items-center min-[360px]:justify-between gap-2 sm:gap-3">
-        <h1 className="col-start-1 row-start-1 text-xl sm:text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight truncate">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:items-center sm:justify-between gap-2 sm:gap-3">
+        <h1 className="col-start-1 row-start-1 text-xl sm:text-2xl font-bold tracking-[-0.025em] text-foreground leading-tight whitespace-nowrap">
           Expenses
         </h1>
 
-        <div className="contents min-[360px]:flex min-[360px]:items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="contents sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0">
           <select
             value={activePeriodOption?.value || "this_month"}
             onChange={(e) => {
@@ -426,7 +426,7 @@ export function ExpenseOverviewClient({
               setCategoryFilter(null);
             }}
             aria-label="Select reporting period"
-            className="col-span-2 row-start-2 w-full min-[360px]:w-auto h-[36px] sm:h-[39px] px-2.5 sm:px-3 rounded-[9px] bg-card border border-border-strong text-[12px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+            className="col-span-2 row-start-2 w-full sm:w-auto h-[38px] sm:h-[39px] px-2.5 sm:px-3 rounded-[9px] bg-card border border-border-strong text-[12.5px] sm:text-[13px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
           >
             {periodOptions.map((opt) => (
               <option
@@ -443,7 +443,7 @@ export function ExpenseOverviewClient({
             <button
               type="button"
               onClick={() => setIsRecordOpen(true)}
-              className="col-start-2 row-start-1 justify-self-end h-[36px] sm:h-[39px] px-2.5 sm:px-3.5 rounded-[9px] bg-primary hover:bg-primary-hover text-primary-foreground text-[12px] sm:text-[13px] font-semibold inline-flex items-center gap-1 sm:gap-1.5 transition-colors shrink-0 cursor-pointer whitespace-nowrap shadow-[var(--shadow-card)]"
+              className="col-start-2 row-start-1 justify-self-end h-[36px] sm:h-[39px] px-3 sm:px-3.5 rounded-[9px] bg-primary hover:bg-primary-hover text-primary-foreground text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer whitespace-nowrap shadow-[var(--shadow-card)]"
             >
               <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span className="hidden sm:inline">Add expense</span>

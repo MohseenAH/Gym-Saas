@@ -6,7 +6,7 @@ import {
   Receipt,
   X,
   ArrowLeft,
-  Printer,
+  Download,
   Copy,
   Check,
   Dumbbell,
@@ -27,6 +27,7 @@ import {
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { GymApraLogo } from "@/components/ui/gymapra-logo";
 import { formatDate, getISTDateString } from "@/lib/utils";
+import { downloadReceiptPdf } from "@/lib/payments/receipt-pdf";
 
 export interface ReceiptData {
   id: string;
@@ -177,8 +178,8 @@ async function copyTextSafely(text: string): Promise<boolean> {
 }
 
 export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
-  const [copiedDetails, setCopiedDetails] = useState(false);
   const [copiedUtr, setCopiedUtr] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -378,16 +379,47 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
       )}`
     : null;
 
-  function handlePrint() {
-    window.print();
+  function handleDownloadPdf() {
+    if (downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      downloadReceiptPdf({
+        gymName: receipt.gymName,
+        gymPhone: receipt.gymPhone,
+        receiptNo,
+        docLabel: statusMeta.docLabel,
+        statusLabel: statusMeta.pillLabel,
+        issuedDate: `${formattedDate}${paymentTimeStr ? `, ${paymentTimeStr}` : ""}`,
+        amountLabel: statusMeta.amountLabel,
+        amount: receipt.amount,
+        memberName: receipt.memberName,
+        memberEmail: receipt.memberEmail,
+        memberPhone: receipt.memberPhone,
+        planName: sanitizedPlanName,
+        membershipPeriodText,
+        methodLabel,
+        utr: receipt.utr,
+        hasOutstandingDues,
+        duesAmount,
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
   }
 
-  async function handleCopyDetails() {
-    const ok = await copyTextSafely(summaryText.trim());
-    if (ok) {
-      setCopiedDetails(true);
-      setTimeout(() => setCopiedDetails(false), 2000);
+  async function handleShareFallback() {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `${receipt.gymName} — ${statusMeta.shareTitle}`,
+          text: `${summaryText}\n${statusMeta.thankYou}`,
+        });
+        return;
+      } catch {
+        // User cancelled or share unavailable — ignore silently
+      }
     }
+    await copyTextSafely(`${summaryText}\n${statusMeta.thankYou}`.trim());
   }
 
   async function handleCopyUtr() {
@@ -935,51 +967,37 @@ export function ReceiptModal({ receipt, isOpen, onClose }: ReceiptModalProps) {
           </article>
         </div>
 
-        {/* G. Action Controls Outside Printable Area (honest labels: Print/Save PDF, Copy Details, Share Text) */}
-        <div
-          className={`shrink-0 border-t border-border bg-card px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5 grid gap-2 sm:gap-2.5 print:hidden ${
-            waShareUrl ? "grid-cols-3" : "grid-cols-2"
-          }`}
-        >
+        {/* G. Action Controls Outside Printable Area (2 buttons only: Download PDF & Share) */}
+        <div className="shrink-0 border-t border-border bg-card px-3.5 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5 grid grid-cols-2 gap-2.5 print:hidden">
           <button
             type="button"
-            onClick={handlePrint}
-            className="h-11 px-2.5 sm:px-3.5 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            disabled={downloadingPdf}
+            onClick={handleDownloadPdf}
+            className="h-11 px-3 sm:px-4 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
           >
-            <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Print / Save PDF</span>
-            <span className="sm:hidden">Print</span>
+            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{downloadingPdf ? "Generating..." : "Download PDF"}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleCopyDetails}
-            className="h-11 px-2.5 sm:px-3.5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {copiedDetails ? (
-              <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-            )}
-            <span className="hidden sm:inline">
-              {copiedDetails ? "Copied" : "Copy Details"}
-            </span>
-            <span className="sm:hidden">
-              {copiedDetails ? "Copied" : "Copy"}
-            </span>
-          </button>
-
-          {waShareUrl && (
+          {waShareUrl ? (
             <a
               href={waShareUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="h-11 px-2.5 sm:px-3.5 rounded-[10px] border border-success-border bg-success-bg hover:opacity-90 text-success-foreground text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap"
+              className="h-11 px-3 sm:px-4 rounded-[10px] border border-success-border bg-success-bg hover:opacity-90 text-success-foreground text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">WhatsApp Text</span>
-              <span className="sm:hidden">Share</span>
+              <span>Share</span>
             </a>
+          ) : (
+            <button
+              type="button"
+              onClick={handleShareFallback}
+              className="h-11 px-3 sm:px-4 rounded-[10px] border border-success-border bg-success-bg hover:opacity-90 text-success-foreground text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap"
+            >
+              <WhatsAppIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Share</span>
+            </button>
           )}
         </div>
       </div>

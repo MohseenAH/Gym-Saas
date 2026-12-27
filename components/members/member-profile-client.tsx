@@ -13,6 +13,7 @@ import {
   MapPin,
   Moon,
   Receipt,
+  RefreshCw,
   Sun,
   Sunrise,
   Wallet,
@@ -367,6 +368,8 @@ export function MemberProfileClient({
 
   // Last 7 days ending todayStr (IST) for visual strip
   const visitedDates = new Set(effectiveAttendance.map((a) => a.checkInDate));
+  const isCheckedInToday =
+    visitedDates.has(todayStr) || Boolean(addedTodayAttendance);
   const sevenDayStrip = Array.from({ length: 7 }, (_, idx) => {
     const dateStr = shiftISTDateString(todayStr, -6 + idx);
     const dayNum = Number.parseInt(dateStr.slice(8, 10), 10);
@@ -379,6 +382,18 @@ export function MemberProfileClient({
 
   // Never apply a known renewal balance to an unknown historical contract.
   const currentContract = memberships.find((m) => m.id === activeMembership?.id);
+  const hasUnknownBalanceContract = memberships.some(
+    (m) => m.currentDue === null || m.currentDue === undefined
+  );
+  const hasUnpaidKnownContract = memberships.some(
+    (m) => typeof m.currentDue === "number" && m.currentDue > 0
+  );
+  const isMembershipSettled =
+    Boolean(currentContract || memberships.length > 0) &&
+    isBalanceKnown &&
+    outstandingDues <= 0 &&
+    !hasUnpaidKnownContract &&
+    !hasUnknownBalanceContract;
   const paymentTarget =
     (currentContract?.currentDue ?? 0) > 0
       ? currentContract
@@ -472,9 +487,21 @@ export function MemberProfileClient({
     e.preventDefault();
     if (payLoading) return;
     setPayError(null);
+    if (isMembershipSettled) {
+      setPayError(
+        "This member has Rs. 0 outstanding balance on their current membership. Renew or assign a new membership to collect a new fee."
+      );
+      return;
+    }
     const numAmount = parseFloat(payAmount);
     if (Number.isNaN(numAmount) || numAmount <= 0) {
       setPayError("Please enter a valid positive amount.");
+      return;
+    }
+    if (isBalanceKnown && outstandingDues > 0 && numAmount > outstandingDues) {
+      setPayError(
+        `Amount cannot exceed the current balance due of ₹${outstandingDues.toLocaleString("en-IN")}.`
+      );
       return;
     }
 
@@ -970,14 +997,29 @@ export function MemberProfileClient({
               {permissions.canRecordAttendance && (
                 <button
                   type="button"
-                  disabled={checkInLoading}
-                  onClick={() => handleMarkAttendance(false)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  disabled={checkInLoading || isCheckedInToday}
+                  onClick={() => {
+                    if (!isCheckedInToday) handleMarkAttendance(false);
+                  }}
+                  className={
+                    isCheckedInToday
+                      ? "w-full min-h-[40px] px-3 py-2 rounded-lg border border-success-border bg-success-bg text-success-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-default disabled:opacity-100"
+                      : "w-full min-h-[40px] px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  }
                 >
-                  {checkInLoading && (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
+                  {checkInLoading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
+                      <span>Checking in...</span>
+                    </>
+                  ) : isCheckedInToday ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Checked in today</span>
+                    </>
+                  ) : (
+                    <span>Mark check-in today</span>
                   )}
-                  <span>Mark check-in today</span>
                 </button>
               )}
             </section>
@@ -1131,34 +1173,80 @@ export function MemberProfileClient({
           if (!payLoading) setIsPaymentModalOpen(false);
         }}
         preventClose={payLoading}
-        title="Record payment"
+        title={isMembershipSettled ? "Already paid" : "Record payment"}
         subtitle={member.fullName}
-        icon={<Wallet className="w-4 h-4" />}
+        icon={
+          isMembershipSettled ? (
+            <Check className="w-4 h-4 text-success-foreground" />
+          ) : (
+            <Wallet className="w-4 h-4" />
+          )
+        }
         maxWidthClass="md:max-w-[460px]"
         footer={
-          <div className="flex items-center justify-end gap-2 w-full">
-            <button
-              type="button"
-              disabled={payLoading}
-              onClick={() => setIsPaymentModalOpen(false)}
-              className="min-h-[40px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold cursor-pointer disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              form="member-profile-payment-form"
-              disabled={payLoading}
-              className="min-h-[40px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              {payLoading && (
-                <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
+          isMembershipSettled ? (
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => setIsPaymentModalOpen(false)}
+                className="min-h-[40px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              {permissions.canManageMembers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPaymentModalOpen(false);
+                    setIsRenewOpen(true);
+                  }}
+                  className="min-h-[40px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                  <span>Renew / Assign Membership</span>
+                </button>
               )}
-              <span>Save payment</span>
-            </button>
-          </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                disabled={payLoading}
+                onClick={() => setIsPaymentModalOpen(false)}
+                className="min-h-[40px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="member-profile-payment-form"
+                disabled={payLoading}
+                className="min-h-[40px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {payLoading && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
+                )}
+                <span>Save payment</span>
+              </button>
+            </div>
+          )
         }
       >
+        {isMembershipSettled ? (
+          <div className="rounded-xl border border-success-border bg-success-bg/70 p-4 text-center space-y-2.5">
+            <div className="w-10 h-10 rounded-full bg-success-bg border border-success-border text-success-foreground flex items-center justify-center mx-auto">
+              <Check className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <h3 className="text-sm font-bold text-foreground">
+              Membership already paid in full
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              This member has <strong className="text-foreground">₹0</strong>{" "}
+              outstanding balance on their current membership. To collect a new
+              fee, renew or assign a new membership.
+            </p>
+          </div>
+        ) : (
         <form
           id="member-profile-payment-form"
           onSubmit={handleQuickPaymentSubmit}
@@ -1270,6 +1358,7 @@ export function MemberProfileClient({
             />
           </div>
         </form>
+        )}
       </ResponsiveMemberDialog>
 
       {/* Reused Edit, Renew, Receipt Modals */}
