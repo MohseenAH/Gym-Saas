@@ -281,4 +281,109 @@ describe("QM-01 Spreadsheet Parser, XLSX Writer & Financial/Lifecycle Rules", ()
       })
     ).toEqual([b2]);
   });
+
+  it("QM-01: preserves data export End Date column, accepts legacy End Date override, and rejects missing contact/bad financials", async () => {
+    const {
+      OFFICIAL_TEMPLATE_HEADERS,
+      buildNotImportedWorkbookData,
+      parseMigrationSpreadsheet,
+    } = await import("@/lib/migration/spreadsheet");
+    const { validateMigrationRows } = await import("@/lib/migration/row-validator");
+
+    expect(OFFICIAL_TEMPLATE_HEADERS).toEqual([
+      "Member Name",
+      "Phone Number",
+      "WhatsApp Number",
+      "Membership Plan",
+      "Start Date",
+      "Paid",
+      "Pending Dues",
+    ]);
+
+    // Data export still preserves historical End Date
+    const exportData = buildNotImportedWorkbookData([
+      {
+        rowId: "exp-1",
+        raw: {
+          full_name: "Legacy Member",
+          phone: "9876543210",
+          email: "legacy@example.com",
+          joining_date: "01-10-2026",
+          plan_name: "Monthly",
+          start_date: "01-10-2026",
+          expiry_date: "25-10-2026",
+          agreed_fee: "3000",
+          opening_paid_amount: "3000",
+          opening_due_amount: "0",
+          payment_status: "Paid",
+          notes: "Custom historical end",
+        },
+        importStatus: "Skipped",
+        reason: "Duplicate",
+        suggestedFix: "Review",
+      },
+    ]);
+    expect(exportData.headers).toContain("End Date");
+    expect(exportData.matrix[0][exportData.headers.indexOf("End Date")]).toBe("25-10-2026");
+
+    // Legacy sheet with explicit End Date override + optional columns stays preserved verbatim
+    const legacyCsv =
+      "Member Name,Phone,Plan,Start Date,End Date,Agreed Fee,Email,Joining Date,Payment Status,Notes\n" +
+      "Legacy User,9876543201,Monthly,01-12-2026,20-12-2026,2800,a@b.com,01-12-2026,Paid,Override note";
+    const parsedLegacy = await parseMigrationSpreadsheet({
+      fileName: "legacy.csv",
+      bytes: new TextEncoder().encode(legacyCsv),
+    });
+    expect(parsedLegacy.valid).toBe(true);
+    if (parsedLegacy.valid) {
+      const validated = validateMigrationRows({
+        inputs: parsedLegacy.rows,
+        activePlans: [{ id: "p-1", name: "Monthly", duration_days: 30, price: 3000 }],
+        todayIST: "2026-12-29",
+      });
+      expect(validated[0].status).toBe("VALID");
+      expect(validated[0].parsed.endDate).toBe("2026-12-20");
+      expect(validated[0].parsed.agreedFee).toBe(2800);
+    }
+
+    // Invalid rows: both phone & whatsapp blank; negative/contradictory amounts; bad date; duplicate via WhatsApp fallback
+    const invalidValidated = validateMigrationRows({
+      inputs: [
+        {
+          rowId: "i-1",
+          sourceRowNumber: 2,
+          raw: { full_name: "No Contact", phone: "", whatsapp_number: "", email: "", joining_date: "", plan_name: "", start_date: "", expiry_date: "", agreed_fee: "", opening_paid_amount: "", opening_due_amount: "", payment_status: "", notes: "" },
+        },
+        {
+          rowId: "i-2",
+          sourceRowNumber: 3,
+          raw: { full_name: "Neg Amt", phone: "9876543202", email: "", joining_date: "", plan_name: "Monthly", start_date: "01-12-2026", expiry_date: "", agreed_fee: "", opening_paid_amount: "-100", opening_due_amount: "0", payment_status: "", notes: "" },
+        },
+        {
+          rowId: "i-3",
+          sourceRowNumber: 4,
+          raw: { full_name: "Bad Date", phone: "9876543203", email: "", joining_date: "", plan_name: "Monthly", start_date: "31-02-2026", expiry_date: "", agreed_fee: "", opening_paid_amount: "", opening_due_amount: "", payment_status: "", notes: "" },
+        },
+        {
+          rowId: "i-4",
+          sourceRowNumber: 5,
+          raw: { full_name: "Primary Phone", phone: "9876543204", email: "", joining_date: "", plan_name: "", start_date: "", expiry_date: "", agreed_fee: "", opening_paid_amount: "", opening_due_amount: "", payment_status: "", notes: "" },
+        },
+        {
+          rowId: "i-5",
+          sourceRowNumber: 6,
+          raw: { full_name: "WA Dup", phone: "", whatsapp_number: "+91 98765 43204", email: "", joining_date: "", plan_name: "", start_date: "", expiry_date: "", agreed_fee: "", opening_paid_amount: "", opening_due_amount: "", payment_status: "", notes: "" },
+        },
+      ],
+      activePlans: [{ id: "p-1", name: "Monthly", duration_days: 30, price: 3000 }],
+      todayIST: "2026-12-29",
+    });
+
+    expect(invalidValidated[0].status).toBe("INVALID");
+    expect(invalidValidated[1].status).toBe("INVALID");
+    expect(invalidValidated[2].status).toBe("INVALID");
+    expect(invalidValidated[3].status).toBe("VALID");
+    expect(invalidValidated[4].status).toBe("INVALID");
+    expect(invalidValidated[4].isInFileDuplicate).toBe(true);
+  });
 });

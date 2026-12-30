@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { FormField } from "@/components/ui/form-field";
-import { SelectField } from "@/components/ui/select-field";
 import { formatDisplayDate, formatMemberCode, getInitials } from "@/lib/member-form-utils";
 import {
   formatAttendanceTimeIST,
@@ -392,16 +391,19 @@ export function GraceOverrideDialog({
 
         <div className="space-y-2">
           <FormField label="Override reason" htmlFor="override-reason-select">
-            <SelectField
+            <select
               id="override-reason-select"
               value={selectedReason}
-              onChange={setSelectedReason}
-              options={OVERRIDE_PRESET_REASONS.map((reason) => ({
-                value: reason,
-                label: reason,
-              }))}
-              ariaLabel="Override reason"
-            />
+              onChange={(e) => setSelectedReason(e.target.value)}
+              aria-label="Override reason"
+              className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              {OVERRIDE_PRESET_REASONS.map((reason) => (
+                <option key={reason} value={reason} className="bg-popover text-popover-foreground">
+                  {reason}
+                </option>
+              ))}
+            </select>
           </FormField>
 
           <textarea

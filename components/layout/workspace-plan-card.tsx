@@ -119,7 +119,7 @@ export function WorkspacePlanCard({
             onClick={onNavigate}
             className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg font-medium transition-colors focus:outline-hidden focus-visible:ring-2 ${
               isSidebar
-                ? "bg-[var(--sidebar-accent)] hover:bg-[var(--sidebar-hover)] border border-[var(--sidebar-border)] focus-visible:ring-white/35"
+                ? "bg-[var(--sidebar-accent)] hover:bg-[var(--sidebar-hover)] border border-[var(--sidebar-border)] focus-visible:ring-ring/40"
                 : "bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-primary/40"
             }`}
             style={{
@@ -167,10 +167,10 @@ export function WorkspaceProfileCard({
         onClick={onClick}
         title={`${displayName} — Account & Preferences`}
         aria-label={`${displayName} — Account & Preferences`}
-        className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl hover:bg-white/10 transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
+        className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl hover:bg-[var(--sidebar-hover)] transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40"
         style={{ color: "var(--sidebar-foreground)" }}
       >
-        <span className="w-8 h-8 rounded-full bg-white/15 border border-white/15 font-semibold text-xs flex items-center justify-center shrink-0">
+        <span className="w-8 h-8 rounded-full bg-[var(--sidebar-accent)] border border-[var(--sidebar-border)] font-semibold text-xs flex items-center justify-center shrink-0">
           {initials}
         </span>
       </button>
@@ -186,7 +186,7 @@ export function WorkspaceProfileCard({
       aria-label={`${displayName} — Account & Preferences`}
         className={`w-full flex items-center justify-between gap-2.5 text-left transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 ${
           isSidebar
-            ? "min-h-[52px] px-2.5 py-2 rounded-lg bg-[var(--sidebar-surface)] hover:bg-[var(--sidebar-hover)] border border-[var(--sidebar-border)] focus-visible:ring-white/35"
+            ? "min-h-[52px] px-2.5 py-2 rounded-lg bg-[var(--sidebar-surface)] hover:bg-[var(--sidebar-hover)] border border-[var(--sidebar-border)] focus-visible:ring-ring/40"
             : "min-h-[58px] px-3.5 py-3 rounded-xl bg-muted hover:bg-hover border border-border focus-visible:ring-primary/35"
         }`}
       style={isSidebar ? { color: "var(--sidebar-foreground)" } : undefined}

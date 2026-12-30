@@ -23,7 +23,6 @@ import { OfferItem } from "@/lib/validations/offers";
 import { formatDisplayDate } from "@/lib/member-form-utils";
 import { getTodayIST } from "@/lib/utils";
 import { OFFERS_ENABLED } from "@/lib/navigation/app-nav";
-import { SelectField } from "@/components/ui/select-field";
 
 export interface PlanDetailItem {
   id: string;
@@ -414,22 +413,21 @@ export function PlansManagerClient({
                   >
                     Status
                   </label>
-                  <SelectField
+                  <select
                     id="catalog-status-filter"
                     value={statusFilter}
-                    onChange={(val) =>
-                      setStatusFilter(val as CatalogStatusFilter)
+                    onChange={(e) =>
+                      setStatusFilter(e.target.value as CatalogStatusFilter)
                     }
-                    className="h-[38px] md:h-[38px] text-xs font-medium"
-                    ariaLabel="Status"
-                    options={[
-                      { value: "all", label: "All statuses" },
-                      { value: "active", label: "Active" },
-                      { value: "scheduled", label: "Scheduled (offers)" },
-                      { value: "expired", label: "Expired (offers)" },
-                      { value: "archived", label: "Archived" },
-                    ]}
-                  />
+                    aria-label="Status"
+                    className="w-full h-[38px] px-3 rounded-[10px] border border-input bg-input-bg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                  >
+                    <option value="all" className="bg-popover text-popover-foreground">All statuses</option>
+                    <option value="active" className="bg-popover text-popover-foreground">Active</option>
+                    <option value="scheduled" className="bg-popover text-popover-foreground">Scheduled (offers)</option>
+                    <option value="expired" className="bg-popover text-popover-foreground">Expired (offers)</option>
+                    <option value="archived" className="bg-popover text-popover-foreground">Archived</option>
+                  </select>
                 </div>
 
                 {isMultiBranch && !selectedBranchId && (
@@ -440,20 +438,20 @@ export function PlansManagerClient({
                     >
                       Branch
                     </label>
-                    <SelectField
+                    <select
                       id="catalog-branch-filter"
                       value={branchFilter}
-                      onChange={setBranchFilter}
-                      className="h-[38px] md:h-[38px] text-xs font-medium"
-                      ariaLabel="Branch"
-                      options={[
-                        { value: "all", label: "All branches" },
-                        ...branches.map((b) => ({
-                          value: b.id,
-                          label: b.name,
-                        })),
-                      ]}
-                    />
+                      onChange={(e) => setBranchFilter(e.target.value)}
+                      aria-label="Branch"
+                      className="w-full h-[38px] px-3 rounded-[10px] border border-input bg-input-bg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                    >
+                      <option value="all" className="bg-popover text-popover-foreground">All branches</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id} className="bg-popover text-popover-foreground">
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 

@@ -59,6 +59,7 @@ import {
   saveFollowUpScriptAction,
 } from "@/lib/actions/follow-ups";
 import { FollowUpsClient } from "@/components/follow-ups/follow-ups-client";
+import { UnifiedReportsClient } from "@/components/reports/unified-reports-client";
 
 const GYM_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_GYM_ID = "99999999-9999-4999-8999-999999999999";
@@ -643,5 +644,150 @@ describe("Batch 05-C.1 — FollowUpsClient Financial Gating & Renew Context", ()
     expect(html).not.toContain("Sort: Balance");
     expect(html).not.toContain("Record payment");
     expect(html).not.toContain("Delete");
+  });
+
+  it("QM-05: renders Not recorded / unconfirmed indicators for unknown-only, mixed pending, and post-settlement mixed Follow-ups rows", () => {
+    const baseMember = {
+      code: "",
+      phone: "9876501122",
+      branchId: BRANCH_ID,
+      branchName: "Main Branch",
+      planId: "p-1",
+      planName: "Monthly Plan",
+      planPrice: 3000,
+      totalPaid: 0,
+      endDate: "2026-12-26",
+      formattedEndDate: "26 Dec",
+      startDate: "2026-11-26",
+      formattedStartDate: "26 Nov",
+      daysDiff: 2,
+      daysOverdue: 0,
+      isExpiring: true,
+      isPending: false,
+      isOverdue: false,
+      isTrialEnding: false,
+      isTrial: false,
+      membershipStatus: "active",
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(FollowUpsClient, {
+        gymId: GYM_ID,
+        gymName: "Iron Foundry Gym",
+        todayStr: "2026-12-24",
+        branches: [{ id: BRANCH_ID, name: "Main Branch" }],
+        plans: [],
+        allMembersForPayment: [],
+        members: [
+          // Unknown-only member (shown via Expiring)
+          {
+            ...baseMember,
+            id: MEMBER_ID,
+            memberId: MEMBER_ID,
+            membershipId: MEMBERSHIP_ID,
+            fullName: "Unknown Only Member",
+            dueAmount: 0,
+            isBalanceKnown: false,
+            hasUnknownBalanceContract: true,
+          },
+          // Mixed member with confirmed ₹500 due + unknown contract
+          {
+            ...baseMember,
+            id: OTHER_MEMBER_ID,
+            memberId: OTHER_MEMBER_ID,
+            membershipId: "ms-mixed-due",
+            fullName: "Mixed Due Member",
+            dueAmount: 500,
+            isBalanceKnown: true,
+            isPending: true,
+            hasUnknownBalanceContract: true,
+          },
+          // Mixed member AFTER paying final ₹500 (dueAmount = 0, still expiring)
+          {
+            ...baseMember,
+            id: "mem-mixed-settled",
+            memberId: "mem-mixed-settled",
+            membershipId: "ms-mixed-settled",
+            fullName: "Mixed Settled Member",
+            dueAmount: 0,
+            isBalanceKnown: true,
+            isPending: false,
+            hasUnknownBalanceContract: true,
+          },
+        ],
+        canRecordPayments: true,
+        canManageMembers: true,
+        canViewFinancials: true,
+        balancesUnavailable: false,
+        canCustomizeScripts: false,
+        dbPersistenceReady: true,
+      })
+    );
+
+    // Unknown-only & post-settlement mixed MUST show unconfirmed indicator, never ₹0
+    expect(html).toContain("Balance not recorded");
+    expect(html).toContain("+ unconfirmed balance");
+    expect(html).toContain("₹500");
+    // Should not show a standalone ₹0 due cell for unknown/mixed rows
+    expect(html).not.toContain(">₹0<");
+  });
+
+  it("QM-05: Reports Opening Balances strip renders unconfirmedCount even at ₹0 remaining due, and hides when rowCount = 0", () => {
+    const withUnconfirmed = renderToStaticMarkup(
+      createElement(UnifiedReportsClient, {
+        gymId: GYM_ID,
+        gymName: "Iron Foundry Gym",
+        activeBranchName: "Main Branch",
+        branches: [{ id: BRANCH_ID, name: "Main Branch" }],
+        isMultiBranchScope: false,
+        todayStr: "2026-12-24",
+        initialTab: "financial",
+        canViewFinancials: true,
+        members: [],
+        memberships: [],
+        attendance: [],
+        payments: [],
+        expenses: [],
+        openingBalancesSummary: {
+          rowCount: 7,
+          historicalPaidTotal: 15200,
+          openingDueTotal: 2800,
+          remainingDueTotal: 0,
+          unpaidCount: 0,
+          unconfirmedCount: 1,
+        },
+      })
+    );
+    expect(withUnconfirmed).toContain("Opening Balances");
+    expect(withUnconfirmed).toContain("1 unconfirmed");
+    expect(withUnconfirmed).toContain("excluded from ₹ totals");
+
+    const emptyGym = renderToStaticMarkup(
+      createElement(UnifiedReportsClient, {
+        gymId: GYM_ID,
+        gymName: "Iron Foundry Gym",
+        activeBranchName: "Main Branch",
+        branches: [{ id: BRANCH_ID, name: "Main Branch" }],
+        isMultiBranchScope: false,
+        todayStr: "2026-12-24",
+        initialTab: "financial",
+        canViewFinancials: true,
+        members: [],
+        memberships: [],
+        attendance: [],
+        payments: [],
+        expenses: [],
+        openingBalancesSummary: {
+          rowCount: 0,
+          historicalPaidTotal: 0,
+          openingDueTotal: 0,
+          remainingDueTotal: 0,
+          unpaidCount: 0,
+          unconfirmedCount: 0,
+        },
+      })
+    );
+    expect(emptyGym).not.toContain("Opening Balances");
+    expect(emptyGym).not.toContain("view=migrated");
   });
 });

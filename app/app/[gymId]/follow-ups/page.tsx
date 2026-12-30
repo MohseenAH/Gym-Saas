@@ -5,8 +5,8 @@ import { hasCapability } from "@/lib/auth/capabilities";
 import { cookies } from "next/headers";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
 import { getTodayIST } from "@/lib/utils";
-import { getDaysDeltaFromTodayIST } from "@/lib/member-form-utils";
 import {
+  classifyMembershipLifecycle,
   computeMembershipFinancials,
   roundMoney,
 } from "@/lib/utils/membership-dues";
@@ -99,7 +99,7 @@ export default async function FollowUpsPage({
     .select(
       "id, member_id, plan_id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(id, name, price, duration_days)", { count: "exact" }
     )
-    .in("status", ["active", "expired"]);
+    .neq("status", "cancelled");
 
   let plansQuery = supabase
     .from("membership_plans")
@@ -389,12 +389,12 @@ export default async function FollowUpsPage({
     const m = sortedMemberships[0];
     const planName = m.membership_plans?.name || "Standard Plan";
     const isTrial = planName.toLowerCase().includes("trial");
-    const isUpcoming = m.status === "active" && m.start_date > todayStr;
     const memberImportedAt = (member as { imported_at?: string | null }).imported_at;
 
     let effectiveAgreedPrice = 0;
     let effectiveTotalPaid = 0;
     let isBalanceKnown = false;
+    let hasUnknownDueContract = false;
     let unpaidBalance = 0;
 
     if (canViewFinancials && !hasFinancialQueryError) {
@@ -412,7 +412,6 @@ export default async function FollowUpsPage({
 
       let knownDuesSum = 0;
       let hasKnownDueContract = false;
-      let hasUnknownDueContract = false;
       let totalPaidAcrossContracts = 0;
 
       for (const contract of sortedMemberships) {
@@ -449,28 +448,41 @@ export default async function FollowUpsPage({
 
     const endDate = m.end_date;
     const startDate = m.start_date;
-    const diffDays = getDaysDeltaFromTodayIST(endDate) ?? 0;
-    const startDelta = getDaysDeltaFromTodayIST(startDate);
-    const daysSinceStart = startDelta !== null ? Math.max(0, -startDelta) : 0;
+    const primaryLifecycle = classifyMembershipLifecycle({
+      status: m.status,
+      startDate,
+      endDate,
+      todayIST: todayStr,
+    });
+    const isUpcoming = primaryLifecycle.isUpcoming;
+    const diffDays = primaryLifecycle.daysLeft;
+    const daysSinceStart = Math.max(0, -primaryLifecycle.daysUntilStart);
+    const isFrozen = m.status === "frozen";
 
-    const isActiveNow = m.status === "active" && !isUpcoming && diffDays >= 0;
+    const isActiveNow = primaryLifecycle.isActiveNow;
     const followUpState = stateByMemberId.get(member.id) || null;
     const hasOpenPromise = Boolean(
       followUpState?.status === "promised" && followUpState?.promiseDate
     );
 
-    // Non-mutually-exclusive approved categories; future plans never trigger expiry/overdue alerts
-    const isExpiring = isActiveNow && diffDays >= 0 && diffDays <= 7;
+    // Strictly separate payment-due eligibility from renewal eligibility:
+    // Frozen contracts with confirmed dues qualify for payment follow-ups ONLY,
+    // never for expiry/overdue/renewal reminders.
+    const isExpiring = !isFrozen && isActiveNow && primaryLifecycle.isExpiringSoon;
     const isPending = canViewFinancials && isBalanceKnown && unpaidBalance > 0;
-    const isOverdue = !isUpcoming && (m.status === "expired" || diffDays < 0);
-    const isTrialEnding = isActiveNow && isTrial && diffDays >= 0 && diffDays <= 3;
+    const isOverdue = !isFrozen && !isUpcoming && primaryLifecycle.isExpired;
+    const isTrialEnding = !isFrozen && isActiveNow && isTrial && diffDays >= 0 && diffDays <= 3;
 
     if (!isExpiring && !isPending && !isOverdue && !isTrialEnding && !hasOpenPromise) {
       return;
     }
 
     const daysOverdue =
-      !isUpcoming && diffDays < 0 ? Math.abs(diffDays) : isPending ? daysSinceStart : 0;
+      !isFrozen && !isUpcoming && diffDays < 0
+        ? Math.abs(diffDays)
+        : isPending
+          ? daysSinceStart
+          : 0;
 
     const branchName =
       (member.branches as unknown as { name?: string })?.name || "Main Branch";
@@ -491,6 +503,7 @@ export default async function FollowUpsPage({
       totalPaid: effectiveTotalPaid,
       dueAmount: unpaidBalance,
       isBalanceKnown,
+      hasUnknownBalanceContract: hasUnknownDueContract,
       endDate,
       formattedEndDate: formatShortDate(endDate),
       startDate,

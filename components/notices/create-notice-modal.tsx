@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { Plus, Bell, Loader2, CheckCircle2 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { FormField } from "@/components/ui/form-field";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   createNoticeAction,
   updateNoticeAction,
@@ -254,37 +252,40 @@ function NoticeFormBody({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <FormField label="Priority level" htmlFor={`${formId}-priority`}>
-            <SelectField
+            <select
               id={`${formId}-priority`}
               value={priority}
-              onChange={(val) =>
-                setPriority(val as "normal" | "important" | "urgent")
+              onChange={(e) =>
+                setPriority(e.target.value as "normal" | "important" | "urgent")
               }
-              options={[
-                { value: "normal", label: "Normal (Informational)" },
-                { value: "important", label: "Important (Highlighted)" },
-                { value: "urgent", label: "Urgent (High Alert)" },
-              ]}
-              ariaLabel="Priority level"
-            />
+              aria-label="Priority level"
+              className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              <option value="normal" className="bg-popover text-popover-foreground">Normal (Informational)</option>
+              <option value="important" className="bg-popover text-popover-foreground">Important (Highlighted)</option>
+              <option value="urgent" className="bg-popover text-popover-foreground">Urgent (High Alert)</option>
+            </select>
           </FormField>
 
           <FormField label="Target branch" htmlFor={`${formId}-branch`}>
-            <SelectField
+            <select
               id={`${formId}-branch`}
               value={branchId}
-              onChange={setBranchId}
-              options={[
-                ...(allowGymWide
-                  ? [{ value: "", label: "All Branches (Gym-Wide)" }]
-                  : []),
-                ...branches.map((b) => ({
-                  value: b.id,
-                  label: b.name,
-                })),
-              ]}
-              ariaLabel="Target branch"
-            />
+              onChange={(e) => setBranchId(e.target.value)}
+              aria-label="Target branch"
+              className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              {allowGymWide && (
+                <option value="" className="bg-popover text-popover-foreground">
+                  All Branches (Gym-Wide)
+                </option>
+              )}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id} className="bg-popover text-popover-foreground">
+                  {b.name}
+                </option>
+              ))}
+            </select>
           </FormField>
         </div>
 
@@ -295,13 +296,14 @@ function NoticeFormBody({
           optional
           helperText="After expiry, members no longer see the announcement on their portal."
         >
-          <DatePicker
+          <input
             id={`${formId}-expires`}
+            type="date"
             min={todayIST}
             value={expiresAt}
-            onChange={setExpiresAt}
-            clearable
-            ariaLabel="Expiry date"
+            onChange={(e) => setExpiresAt(e.target.value)}
+            aria-label="Expiry date"
+            className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
           />
         </FormField>
       </form>

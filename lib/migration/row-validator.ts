@@ -3,9 +3,11 @@ import {
   addDaysInclusiveIST,
   diffDaysInclusiveIST,
   type MigrationFieldKey,
+  type MigrationRawRecord,
   parsePaymentStatusHint,
   parseSmartMigrationDate,
   parseSmartMigrationMoney,
+  resolveEffectivePrimaryPhone,
   subtractDaysInclusiveIST,
   triangulateOpeningFinancials,
   type ParsedMigrationRowInput,
@@ -23,7 +25,7 @@ export interface ValidatedMigrationRow {
   rowIndex: number;
   sourceRowNumber: number;
   rowId: string;
-  raw: Record<MigrationFieldKey, string>;
+  raw: MigrationRawRecord;
   parsed: {
     fullName: string;
     phone: string;
@@ -132,7 +134,7 @@ export function classifyReconciliationRows(params: {
       rowId: row.rowId,
       normalizedPhone: row.normalizedPhone,
       status: "outcome_unknown",
-      reason: `Database lookup failed (${dbError}); do not assume rows are absent.`,
+      reason: `Could not verify status right now (${dbError}). Please check again before retrying.`,
     }));
   }
 
@@ -175,12 +177,12 @@ export function classifyReconciliationRows(params: {
       normalizedPhone: row.normalizedPhone,
       status: "unverified",
       reason:
-        "Not visible in accessible branches; retry safely through RPC idempotency protection.",
+        "Not visible in your branch — safe to retry without duplicates.",
     };
   });
 }
 
-const FEE_MISMATCH_PATTERN = /opening amounts do not reconcile|cannot exceed amount to pay/i;
+const FEE_MISMATCH_PATTERN = /amounts don't add up|opening amounts do not reconcile|cannot exceed amount to pay/i;
 
 export function isFeeMismatchReason(reasons: readonly string[]): boolean {
   return reasons.some((r) => FEE_MISMATCH_PATTERN.test(r));
@@ -246,7 +248,9 @@ export function validateMigrationRows(params: {
       reasons.push("Notes cannot exceed 500 characters");
     }
 
-    const phoneRes = normalizeIndianPhone(raw.phone);
+    // Only fall back to WhatsApp when Phone is blank (never override an invalid non-empty Phone)
+    const effectivePhoneRaw = resolveEffectivePrimaryPhone(raw);
+    const phoneRes = normalizeIndianPhone(effectivePhoneRaw);
     let normalizedPhone = "";
     if (!phoneRes.isValid) {
       reasons.push(phoneRes.error || "Invalid phone number format");
@@ -343,7 +347,6 @@ export function validateMigrationRows(params: {
         }
         if (!endDate && startDate) {
           endDate = addDaysInclusiveIST(startDate, planRes.plan.duration_days);
-          warnings.push("Expiry date auto-calculated from plan duration");
           autoNotes.push(`Expiry auto-set to ${endDate}`);
         }
 

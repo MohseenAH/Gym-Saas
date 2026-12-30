@@ -18,10 +18,19 @@ import {
 } from "@/components/members/member-form-primitives";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import { ImageUploadField } from "@/components/ui/image-upload-field";
-import { FormField, TextInput } from "@/components/ui/form-field";
-import { MoneyInput } from "@/components/ui/money-input";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
+import {
+  CurrencyInput,
+  DateInput,
+  FormField,
+  NativeSelect,
+  TextArea,
+  TextInput,
+} from "@/components/ui/form-field";
+import {
+  RadioTileGroup,
+  SegmentedToggle,
+  ToggleSwitch,
+} from "@/components/ui/choice-group";
 import { uploadStorageImage } from "@/lib/storage/client-upload";
 import {
   UserPlus,
@@ -34,14 +43,14 @@ import {
   AlertCircle,
   Copy,
   Check,
-  Building2,
-  Calendar,
   MapPin,
   Phone,
   Link2,
   Landmark,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
+  Wallet,
 } from "lucide-react";
 
 interface Plan {
@@ -82,24 +91,24 @@ interface QuickEnrollModalProps {
 }
 
 const PAYMENT_STATUS_OPTIONS: {
-  id: PaymentStatusOption;
+  value: PaymentStatusOption;
   label: string;
-  description: string;
+  icon: typeof CheckCircle2;
 }[] = [
-  { id: "full", label: "Fully paid", description: "Full payable collected now" },
-  { id: "partial", label: "Partial payment", description: "Collect part now, record balance" },
-  { id: "later", label: "Pay later", description: "Record total payable as pending dues" },
+  { value: "full", label: "Fully paid", icon: CheckCircle2 },
+  { value: "partial", label: "Partial", icon: Wallet },
+  { value: "later", label: "Pay later", icon: Clock },
 ];
 
 const PAYMENT_METHODS: {
-  id: SupportedPaymentMethod;
+  value: SupportedPaymentMethod;
   label: string;
   icon: typeof Banknote;
 }[] = [
-  { id: "cash", label: "Cash", icon: Banknote },
-  { id: "upi", label: "UPI", icon: Smartphone },
-  { id: "card", label: "Card", icon: CreditCard },
-  { id: "bank_transfer", label: "Bank", icon: Landmark },
+  { value: "cash", label: "Cash", icon: Banknote },
+  { value: "upi", label: "UPI", icon: Smartphone },
+  { value: "card", label: "Card", icon: CreditCard },
+  { value: "bank_transfer", label: "Bank", icon: Landmark },
 ];
 
 export function QuickEnrollModal({
@@ -232,6 +241,32 @@ export function QuickEnrollModal({
   const computedAge = useMemo(
     () => calculateAgeFromDOB(dateOfBirth, todayIST),
     [dateOfBirth, todayIST]
+  );
+
+  const paymentStatusTileOptions = useMemo(
+    () =>
+      PAYMENT_STATUS_OPTIONS.map((opt) => {
+        const Icon = opt.icon;
+        return {
+          value: opt.value,
+          label: opt.label,
+          icon: <Icon className="w-3.5 h-3.5" />,
+        };
+      }),
+    []
+  );
+
+  const paymentMethodTileOptions = useMemo(
+    () =>
+      PAYMENT_METHODS.map((method) => {
+        const Icon = method.icon;
+        return {
+          value: method.value,
+          label: method.label,
+          icon: <Icon className="w-3.5 h-3.5" />,
+        };
+      }),
+    []
   );
 
   const hasUnsavedInput = Boolean(
@@ -571,6 +606,12 @@ export function QuickEnrollModal({
     formatCombinedPhone(whatsappCode, whatsappLocal) !==
       formatCombinedPhone(phoneCode, phoneLocal);
 
+  const halfPayable = useMemo(() => {
+    if (netPayable < 2) return null;
+    const raw = Math.round((netPayable / 2) * 100) / 100;
+    return Number.isInteger(raw) ? String(raw) : raw.toFixed(2).replace(/\.?0+$/, "");
+  }, [netPayable]);
+
   const footerContent = registrationComplete ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {waShareUrl && (
@@ -578,7 +619,7 @@ export function QuickEnrollModal({
           href={waShareUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-success-foreground text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+          className="min-h-[42px] md:min-h-0 md:h-9 px-3.5 py-1.5 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-success-foreground text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
         >
           <WhatsAppIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Share on WhatsApp</span>
@@ -587,65 +628,63 @@ export function QuickEnrollModal({
       <button
         type="button"
         onClick={closeImmediately}
-        className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto min-w-[130px] px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors cursor-pointer"
+        className="min-h-[42px] md:min-h-0 md:h-9 w-full sm:w-auto min-w-[120px] px-4 py-1.5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
       >
         Done
       </button>
     </div>
   ) : (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2.5">
-        {step === 1 ? (
-          <button
-            type="button"
-            onClick={handleRequestClose}
-            disabled={isSubmitting}
-            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
-          >
-            Cancel
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleBack}
-            disabled={isSubmitting}
-            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Back</span>
-          </button>
-        )}
-
-        {step === 2 && plans.length > 0 && assignMembership && (
-          <button
-            type="button"
-            onClick={() => void submitMember(true)}
-            disabled={isSubmitting}
-            className="min-h-[44px] md:min-h-0 md:h-10 px-3.5 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
-          >
-            Assign later
-          </button>
-        )}
-
+    <div className="flex items-center gap-2">
+      {step === 1 ? (
         <button
-          type="submit"
-          form="quick-enroll-form"
+          type="button"
+          onClick={handleRequestClose}
           disabled={isSubmitting}
-          className="min-h-[44px] md:min-h-0 md:h-10 flex-1 px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+          className="min-h-[42px] md:min-h-0 md:h-9 px-3.5 py-1.5 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
         >
-          {step === 3 || (step === 2 && (!assignMembership || plans.length === 0)) ? (
-            <>
-              <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{isSubmitting ? "Adding Member..." : "Add Member"}</span>
-            </>
-          ) : (
-            <>
-              <span>Continue</span>
-              <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-            </>
-          )}
+          Cancel
         </button>
-      </div>
+      ) : (
+        <button
+          type="button"
+          onClick={handleBack}
+          disabled={isSubmitting}
+          className="min-h-[42px] md:min-h-0 md:h-9 px-3.5 py-1.5 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Back</span>
+        </button>
+      )}
+
+      {step === 2 && plans.length > 0 && assignMembership && (
+        <button
+          type="button"
+          onClick={() => void submitMember(true)}
+          disabled={isSubmitting}
+          className="min-h-[42px] md:min-h-0 md:h-9 px-3 py-1.5 rounded-[10px] border border-border bg-card hover:bg-hover text-muted-foreground hover:text-foreground text-xs sm:text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+        >
+          Assign later
+        </button>
+      )}
+
+      <button
+        type="submit"
+        form="quick-enroll-form"
+        disabled={isSubmitting}
+        className="min-h-[42px] md:min-h-0 md:h-9 flex-1 px-4 py-1.5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+      >
+        {step === 3 || (step === 2 && (!assignMembership || plans.length === 0)) ? (
+          <>
+            <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{isSubmitting ? "Adding Member..." : "Add Member"}</span>
+          </>
+        ) : (
+          <>
+            <span>Continue</span>
+            <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </>
+        )}
+      </button>
     </div>
   );
 
@@ -686,22 +725,22 @@ export function QuickEnrollModal({
             : `Step ${step} of 3`
         }
         icon={<UserPlus className="w-5 h-5" />}
-        maxWidthClass="md:max-w-[600px]"
+        maxWidthClass="md:max-w-[560px]"
         showUnsavedConfirm={showUnsavedConfirm}
         onConfirmDiscard={closeImmediately}
         onCancelDiscard={() => setShowUnsavedConfirm(false)}
         footer={footerContent}
       >
         {registrationComplete ? (
-          <div className="rounded-[11px] border border-success-border bg-success-bg p-5 text-center space-y-4">
-            <div className="w-12 h-12 rounded-[12px] bg-card border border-success-border text-success-foreground flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
+          <div className="rounded-[11px] border border-success-border bg-success-bg p-4 text-center space-y-3.5">
+            <div className="w-11 h-11 rounded-[12px] bg-card border border-success-border text-success-foreground flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-bold text-foreground">
+              <h3 className="text-sm sm:text-base font-bold text-foreground">
                 {enrolledName} has been added
               </h3>
-              <p className="text-xs sm:text-sm text-text-secondary max-w-md mx-auto">
+              <p className="text-xs sm:text-[13px] text-text-secondary max-w-md mx-auto">
                 {enrolledWithoutPlan
                   ? "Member profile saved without a membership plan. You can assign a plan anytime."
                   : "Member profile and membership details have been saved."}
@@ -753,7 +792,7 @@ export function QuickEnrollModal({
               )}
             </div>
             {inviteUrl && (
-              <div className="max-w-lg mx-auto rounded-[10px] border border-border-strong bg-card p-2.5 flex items-center gap-2 text-left">
+              <div className="max-w-lg mx-auto rounded-[10px] border border-border-strong bg-card p-2 flex items-center gap-2 text-left">
                 <Link2 className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
                 <input
                   type="text"
@@ -765,7 +804,7 @@ export function QuickEnrollModal({
                 <button
                   type="button"
                   onClick={handleCopyInvite}
-                  className="min-h-[44px] md:min-h-0 md:h-9 px-3 py-1.5 rounded-[8px] bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:bg-primary-hover cursor-pointer"
+                  className="min-h-[38px] md:min-h-0 md:h-8 px-3 py-1 rounded-[8px] bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:bg-primary-hover cursor-pointer"
                 >
                   {copied ? (
                     <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -778,32 +817,55 @@ export function QuickEnrollModal({
             )}
           </div>
         ) : (
-          <div className="space-y-4">
-            {/* 3-Step Registration Indicator */}
-            <nav aria-label="Registration progress" className="grid grid-cols-3 gap-1.5">
+          <div className="space-y-3">
+            {/* Refined Single-Line 3-Step Indicator */}
+            <nav
+              aria-label="Registration progress"
+              className="grid grid-cols-3 gap-1 p-1 rounded-[11px] border border-border bg-card-elevated/70"
+            >
               {(
                 [
-                  [1, "Member details"],
-                  [2, "Membership"],
-                  [3, "Payment"],
+                  [1, "Details", "Member details"],
+                  [2, "Membership", "Membership"],
+                  [3, "Payment", "Payment"],
                 ] as const
-              ).map(([num, label]) => {
+              ).map(([num, shortLabel, fullLabel]) => {
                 const isActive = step === num;
                 const isDone = step > num;
                 return (
-                  <div
+                  <button
                     key={num}
+                    type="button"
+                    disabled={!isDone || isSubmitting}
+                    onClick={() => {
+                      if (isDone && !isSubmitting) {
+                        setError(null);
+                        setStep(num);
+                      }
+                    }}
                     aria-current={isActive ? "step" : undefined}
-                    className={`px-2 py-2 rounded-[10px] border text-center text-[11px] sm:text-xs font-semibold transition-colors ${
+                    className={`h-8 px-2 rounded-[8px] border text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                       isActive
-                        ? "bg-primary text-primary-foreground border-primary"
+                        ? "bg-primary/14 border-primary/50 text-foreground"
                         : isDone
-                        ? "bg-accent text-accent-foreground border-border-strong"
-                        : "bg-card-elevated text-muted-foreground border-border"
+                        ? "bg-card border-border/80 text-foreground/85 hover:bg-hover cursor-pointer"
+                        : "bg-transparent border-transparent text-muted-foreground cursor-default"
                     }`}
                   >
-                    {num}. {label}
-                  </div>
+                    <span
+                      className={`w-4 h-4 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0 tabular-nums ${
+                        isActive
+                          ? "bg-primary text-primary-foreground"
+                          : isDone
+                          ? "bg-primary/20 text-primary"
+                          : "bg-border/60 text-muted-foreground"
+                      }`}
+                    >
+                      {isDone ? <Check className="w-2.5 h-2.5" aria-hidden="true" /> : num}
+                    </span>
+                    <span className="sm:hidden truncate">{shortLabel}</span>
+                    <span className="hidden sm:inline truncate">{fullLabel}</span>
+                  </button>
                 );
               })}
             </nav>
@@ -812,12 +874,12 @@ export function QuickEnrollModal({
               id="quick-enroll-form"
               onSubmit={handleFormSubmit}
               noValidate
-              className="space-y-3.5"
+              className="space-y-3"
             >
               {error && (
                 <div
                   role="alert"
-                  className="rounded-[10px] border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-xs font-medium text-destructive-foreground space-y-2"
+                  className="rounded-[10px] border border-destructive-border bg-destructive-bg px-3 py-2 text-xs font-medium text-destructive-foreground space-y-1.5"
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -842,13 +904,13 @@ export function QuickEnrollModal({
 
               {/* STEP 1 — MEMBER DETAILS */}
               {step === 1 && (
-                <div className="space-y-3.5">
-                  {/* Optional Member Photo (Record-first upload after creation) */}
-                  <div className="rounded-[11px] border border-border bg-card-elevated p-3">
+                <div className="space-y-2.5 sm:space-y-3">
+                  {/* Compact Member Photo Strip */}
+                  <div className="rounded-[11px] border border-border/80 bg-card-elevated/60 px-3 py-2 [&_img]:w-11 [&_img]:h-11 [&_button]:min-h-0 [&_button]:h-7 [&_button]:px-2.5 [&_button]:py-0.5 [&_button]:text-[11px]">
                     <ImageUploadField
                       category="member_avatar"
                       label="Member photo (optional)"
-                      helperText="JPEG, PNG, or WebP. Uploaded safely after member record is saved."
+                      helperText="JPG, PNG or WebP · uploaded after save"
                       rounded="full"
                       captureMode="user"
                       onStagedFileChange={setStagedPhotoFile}
@@ -856,14 +918,12 @@ export function QuickEnrollModal({
                   </div>
 
                   {/* Full Name */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="add-member-full-name"
-                      className="block text-sm font-medium text-foreground"
-                    >
-                      Full name<span className="ml-0.5 text-destructive-foreground">*</span>
-                    </label>
-                    <input
+                  <FormField
+                    label="Member's Full Name"
+                    htmlFor="add-member-full-name"
+                    required
+                  >
+                    <TextInput
                       id="add-member-full-name"
                       type="text"
                       required
@@ -873,19 +933,16 @@ export function QuickEnrollModal({
                         setFullName(e.target.value);
                         if (error) setError(null);
                       }}
-                      placeholder="Enter full name"
-                      className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
+                      placeholder="Enter member's full name"
                     />
-                  </div>
+                  </FormField>
 
                   {/* Phone Number */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="add-member-phone"
-                      className="block text-sm font-medium text-foreground"
-                    >
-                      Phone number<span className="ml-0.5 text-destructive-foreground">*</span>
-                    </label>
+                  <FormField
+                    label="Member's Phone Number"
+                    htmlFor="add-member-phone"
+                    required
+                  >
                     <CountryPhoneInput
                       id="add-member-phone"
                       required
@@ -902,42 +959,48 @@ export function QuickEnrollModal({
                         setDuplicatePhoneDetected(false);
                         if (error) setError(null);
                       }}
-                      placeholder="10-digit mobile number"
+                      placeholder="Enter 10-digit mobile number"
                       prefixIcon={<Phone className="w-3.5 h-3.5 text-muted-foreground" />}
                     />
-                  </div>
+                  </FormField>
 
-                  {/* WhatsApp Toggle & Optional Number */}
+                  {/* WhatsApp Toggle & Optional Separate Number */}
                   <div className="space-y-2">
-                    <label className="min-h-[44px] md:min-h-0 md:h-9 inline-flex items-center gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
+                    <div className="rounded-[10px] border border-border/70 bg-card-elevated/40 px-3 py-2 flex items-center justify-between gap-2">
+                      <ToggleSwitch
+                        id="add-member-same-whatsapp"
                         checked={sameAsPhone}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
+                        onChange={(checked) => {
                           setSameAsPhone(checked);
                           if (!checked && !whatsappLocal) {
                             setWhatsappCode(phoneCode);
                             setWhatsappLocal(phoneLocal);
                           }
                         }}
-                        className="w-4 h-4 rounded border-input accent-primary cursor-pointer"
+                        icon={
+                          <WhatsAppIcon
+                            className="w-4 h-4 text-success-foreground"
+                            aria-hidden="true"
+                          />
+                        }
+                        label="Same number for WhatsApp"
                       />
-                      <WhatsAppIcon className="w-4 h-4 text-success-foreground shrink-0" aria-hidden="true" />
-                      <span className="text-xs sm:text-sm font-medium text-foreground">
-                        Same number for WhatsApp
-                      </span>
-                    </label>
+                    </div>
 
                     {!sameAsPhone && (
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="add-member-whatsapp"
-                          className="block text-sm font-medium text-foreground"
-                        >
-                          WhatsApp number{" "}
-                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                        </label>
+                      <FormField
+                        label="WhatsApp number"
+                        htmlFor="add-member-whatsapp"
+                        optional
+                        helperText={
+                          hasIndependentWhatsappMismatch ? (
+                            <span className="text-warning-foreground">
+                              Separate WhatsApp storage is pending a database update; WhatsApp
+                              links currently use the primary Phone Number.
+                            </span>
+                          ) : undefined
+                        }
+                      >
                         <CountryPhoneInput
                           id="add-member-whatsapp"
                           countryCode={whatsappPreviewCode}
@@ -946,49 +1009,54 @@ export function QuickEnrollModal({
                           onChange={setWhatsappLocal}
                           placeholder="Enter WhatsApp number"
                         />
-                        {hasIndependentWhatsappMismatch && (
-                          <p className="text-xs leading-snug text-warning-foreground">
-                            Separate WhatsApp storage is pending a database update; WhatsApp
-                            links currently use the primary Phone Number.
-                          </p>
-                        )}
-                      </div>
+                      </FormField>
                     )}
                   </div>
 
                   {/* Conditional Branch selector (multi-branch only) */}
                   {branches.length > 1 && (
                     <FormField label="Branch" htmlFor="add-member-branch">
-                      <SelectField
+                      <NativeSelect
                         id="add-member-branch"
                         value={effectiveBranchId}
-                        onChange={(val) => setSelectedBranchId(val)}
-                        options={branches.map((b) => ({
-                          value: b.id,
-                          label: b.name,
-                        }))}
-                        leftIcon={<Building2 className="w-4 h-4" />}
-                        ariaLabel="Branch"
-                      />
+                        onChange={(e) => setSelectedBranchId(e.target.value)}
+                        aria-label="Branch"
+                      >
+                        {branches.map((b) => (
+                          <option
+                            key={b.id}
+                            value={b.id}
+                            className="bg-popover text-popover-foreground"
+                          >
+                            {b.name}
+                          </option>
+                        ))}
+                      </NativeSelect>
                     </FormField>
                   )}
 
-                  {/* Compact Additional Information Section */}
-                  <details className="rounded-[11px] border border-border bg-card-elevated px-3.5 py-2.5">
-                    <summary className="cursor-pointer text-sm font-semibold text-foreground select-none min-h-[44px] md:min-h-[34px] flex items-center justify-between">
-                      <span>
+                  {/* Collapsible Additional Information with crisp ChevronDown */}
+                  <details className="group rounded-[11px] border border-border/80 bg-card-elevated/50 open:border-border transition-colors">
+                    <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden px-3 py-2.5 min-h-[42px] md:min-h-[38px] flex items-center justify-between gap-2 select-none text-xs sm:text-[13px] font-semibold text-foreground">
+                      <span className="truncate">
                         Additional information{" "}
-                        <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                        <span className="text-[11px] font-normal text-muted-foreground">
+                          (optional)
+                        </span>
                       </span>
+                      <ChevronDown
+                        className="w-4 h-4 text-muted-foreground shrink-0 transition-transform duration-200 group-open:rotate-180"
+                        aria-hidden="true"
+                      />
                     </summary>
 
-                    <div className="pt-3 mt-2 border-t border-divider space-y-3.5">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div className="px-3 pb-3 pt-2.5 border-t border-divider space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <FormField
                           label="Email address"
                           htmlFor="add-member-email"
                           optional
-                          className="md:col-span-2"
+                          className="sm:col-span-2"
                         >
                           <TextInput
                             id="add-member-email"
@@ -1008,145 +1076,127 @@ export function QuickEnrollModal({
                           htmlFor="add-member-joining-date"
                           optional
                         >
-                          <DatePicker
+                          <DateInput
                             id="add-member-joining-date"
+                            dateConstraint="past_or_today"
                             max={todayIST}
                             value={joiningDate}
-                            onChange={(iso) => {
-                              setJoiningDate(iso);
+                            onChange={(e) => {
+                              setJoiningDate(e.target.value);
                               if (error) setError(null);
                             }}
-                            clearable
-                            ariaLabel="Joining date"
+                            aria-label="Joining date"
                           />
                         </FormField>
 
                         <FormField
                           label="Date of birth"
                           htmlFor="add-member-dob"
-                          hint={
+                          rightMeta={
                             computedAge !== null ? (
-                              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border tabular-nums">
-                                Age {computedAge} yrs
+                              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-foreground border border-primary/35 tabular-nums">
+                                {computedAge} yrs
                               </span>
                             ) : undefined
                           }
                         >
-                          <DatePicker
+                          <DateInput
                             id="add-member-dob"
+                            dateConstraint="dob"
                             max={todayIST}
                             value={dateOfBirth}
-                            onChange={(iso) => {
-                              setDateOfBirth(iso);
+                            onChange={(e) => {
+                              setDateOfBirth(e.target.value);
                               if (error) setError(null);
                             }}
-                            clearable
-                            ariaLabel="Date of birth"
+                            aria-label="Date of birth"
                           />
                         </FormField>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <span className="block text-sm font-medium text-foreground">
-                          Gender{" "}
-                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Gender">
-                          {MEMBER_GENDER_OPTIONS.map((opt) => {
-                            const selected = gender === opt.value;
-                            return (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                aria-pressed={selected}
-                                onClick={() =>
-                                  setGender((prev) => (prev === opt.value ? null : opt.value))
-                                }
-                                className={`min-h-[44px] md:min-h-0 md:h-10 px-2 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
-                                  selected
-                                    ? "bg-accent text-accent-foreground border-primary"
-                                    : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-hover"
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                      {/* Refined Nullable Gender Segmented Control */}
+                      <FormField
+                        label="Gender"
+                        optional
+                        rightMeta={
+                          gender ? (
+                            <button
+                              type="button"
+                              onClick={() => setGender(null)}
+                              className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          ) : undefined
+                        }
+                      >
+                        <SegmentedToggle
+                          value={gender}
+                          onChange={setGender}
+                          options={MEMBER_GENDER_OPTIONS}
+                          allowClear
+                          ariaLabel="Gender"
+                        />
+                      </FormField>
 
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="add-member-notes"
-                          className="block text-sm font-medium text-foreground"
-                        >
-                          Medical / physical notes{" "}
-                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                        </label>
-                        <textarea
+                      <FormField
+                        label="Medical / physical notes"
+                        htmlFor="add-member-notes"
+                        optional
+                      >
+                        <TextArea
                           id="add-member-notes"
                           rows={2}
                           maxLength={500}
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
                           placeholder="Allergies, injuries, training preferences..."
-                          className="w-full px-3 py-2 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring resize-y transition-colors"
                         />
-                      </div>
+                      </FormField>
 
-                      <div className="space-y-1.5 pt-2 border-t border-divider">
-                        <label
+                      <div className="pt-2 border-t border-divider space-y-3">
+                        <FormField
+                          label="Address"
                           htmlFor="add-member-address"
-                          className="block text-sm font-medium text-foreground"
+                          optional
                         >
-                          Address{" "}
-                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <MapPin className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" aria-hidden="true" />
-                          <input
+                          <TextInput
                             id="add-member-address"
                             type="text"
                             maxLength={300}
+                            leftIcon={<MapPin className="w-4 h-4" />}
                             value={address}
                             onChange={(e) => setAddress(e.target.value)}
                             placeholder="Residential address or locality"
-                            className="w-full min-h-[44px] md:min-h-0 md:h-10 pl-9 pr-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
                           />
-                        </div>
-                      </div>
+                        </FormField>
 
-                      <div className="space-y-1.5">
-                        <span className="block text-sm font-medium text-foreground">
-                          Emergency contact{" "}
-                          <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                        </span>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                          <input
-                            id="add-member-emergency-name"
-                            type="text"
-                            maxLength={100}
-                            value={emergencyContactName}
-                            onChange={(e) => setEmergencyContactName(e.target.value)}
-                            placeholder="Contact name"
-                            aria-label="Emergency contact name"
-                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                          />
-                          <input
-                            id="add-member-emergency-phone"
-                            type="tel"
-                            inputMode="tel"
-                            maxLength={25}
-                            value={emergencyContactPhone}
-                            onChange={(e) => {
-                              setEmergencyContactPhone(e.target.value);
-                              if (error) setError(null);
-                            }}
-                            placeholder="Contact phone"
-                            aria-label="Emergency contact phone"
-                            className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                          />
-                        </div>
+                        <FormField label="Emergency contact" optional>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <TextInput
+                              id="add-member-emergency-name"
+                              type="text"
+                              maxLength={100}
+                              value={emergencyContactName}
+                              onChange={(e) => setEmergencyContactName(e.target.value)}
+                              placeholder="Contact name"
+                              aria-label="Emergency contact name"
+                            />
+                            <TextInput
+                              id="add-member-emergency-phone"
+                              type="tel"
+                              inputMode="tel"
+                              maxLength={25}
+                              value={emergencyContactPhone}
+                              onChange={(e) => {
+                                setEmergencyContactPhone(e.target.value);
+                                if (error) setError(null);
+                              }}
+                              placeholder="Contact phone"
+                              aria-label="Emergency contact phone"
+                            />
+                          </div>
+                        </FormField>
                       </div>
                     </div>
                   </details>
@@ -1155,46 +1205,42 @@ export function QuickEnrollModal({
 
               {/* STEP 2 — MEMBERSHIP */}
               {step === 2 && (
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-divider">
-                    <span className="text-sm font-semibold text-foreground">
+                <div className="space-y-3">
+                  <div className="rounded-[10px] border border-border/80 bg-card-elevated/50 px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-xs sm:text-[13px] font-semibold text-foreground">
                       Membership plan
                     </span>
-                    <label className="min-h-[44px] md:min-h-0 inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={assignMembership && plans.length > 0}
-                        disabled={plans.length === 0}
-                        onChange={(e) => {
-                          setAssignMembership(e.target.checked);
-                          setError(null);
-                        }}
-                        className="w-4 h-4 rounded border-input accent-primary cursor-pointer disabled:cursor-not-allowed"
-                      />
-                      <span className="text-xs font-medium text-foreground">
-                        Assign membership now
-                      </span>
-                    </label>
+                    <ToggleSwitch
+                      id="add-member-assign-now"
+                      checked={assignMembership && plans.length > 0}
+                      disabled={plans.length === 0}
+                      onChange={(checked) => {
+                        setAssignMembership(checked);
+                        setError(null);
+                      }}
+                      label="Assign now"
+                    />
                   </div>
 
                   {plans.length === 0 ? (
-                    <div className="rounded-[11px] border border-dashed border-border-strong bg-card-elevated p-4 text-xs sm:text-sm text-text-secondary">
+                    <div className="rounded-[11px] border border-dashed border-border-strong bg-card-elevated/60 p-3.5 text-xs sm:text-[13px] text-text-secondary">
                       No active plans configured yet. Click <strong>Add Member</strong>{" "}
                       below to save {fullName.trim() || "this member"} without a plan, and
                       assign one later.
                     </div>
                   ) : !assignMembership ? (
-                    <div className="rounded-[11px] border border-dashed border-border-strong bg-card-elevated p-4 text-xs sm:text-sm text-text-secondary">
+                    <div className="rounded-[11px] border border-dashed border-border-strong bg-card-elevated/60 p-3.5 text-xs sm:text-[13px] text-text-secondary">
                       Member will be registered without a membership contract. You can
                       assign a plan anytime from their profile.
                     </div>
                   ) : (
                     <>
                       <FormField label="Select plan" htmlFor="add-member-plan" required>
-                        <SelectField
+                        <NativeSelect
                           id="add-member-plan"
                           value={effectivePlanId}
-                          onChange={(nextId) => {
+                          onChange={(e) => {
+                            const nextId = e.target.value;
                             setSelectedPlanId(nextId);
                             const nextPlan = plans.find((p) => p.id === nextId);
                             if (nextPlan && Number(discount) > nextPlan.price) {
@@ -1202,28 +1248,39 @@ export function QuickEnrollModal({
                             }
                             setError(null);
                           }}
-                          options={plans.map((p) => ({
-                            value: p.id,
-                            label: `${p.name} — ${formatCurrency(p.price)}`,
-                            description: `${getPlanDurationDays(p)} days validity`,
-                          }))}
-                          placeholder="Select membership plan"
-                          searchable={plans.length > 5}
-                          ariaLabel="Select plan"
-                        />
+                          aria-label="Select plan"
+                        >
+                          <option
+                            value=""
+                            disabled
+                            className="bg-popover text-popover-foreground"
+                          >
+                            Select membership plan
+                          </option>
+                          {plans.map((p) => (
+                            <option
+                              key={p.id}
+                              value={p.id}
+                              className="bg-popover text-popover-foreground"
+                            >
+                              {p.name} — {formatCurrency(p.price)} ({getPlanDurationDays(p)} days)
+                            </option>
+                          ))}
+                        </NativeSelect>
                       </FormField>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <FormField label="Start date" htmlFor="add-member-start-date" required>
-                          <DatePicker
+                          <DateInput
                             id="add-member-start-date"
+                            dateConstraint="operational"
                             value={startDate}
-                            onChange={(iso) => {
-                              setStartDate(iso);
+                            onChange={(e) => {
+                              setStartDate(e.target.value);
                               setError(null);
                             }}
                             required
-                            ariaLabel="Start date"
+                            aria-label="Start date"
                           />
                         </FormField>
 
@@ -1232,14 +1289,16 @@ export function QuickEnrollModal({
                           htmlFor="add-member-discount"
                           optional
                         >
-                          <MoneyInput
+                          <CurrencyInput
                             id="add-member-discount"
                             min={0}
                             max={selectedPlan?.price ?? undefined}
+                            minAmount={0}
+                            maxAmount={selectedPlan?.price ?? undefined}
                             stepAmount={100}
                             value={discount}
-                            onChange={(val) => {
-                              setDiscount(val);
+                            onValueChange={(nextValue) => {
+                              setDiscount(nextValue);
                               if (error) setError(null);
                             }}
                             placeholder="0"
@@ -1248,18 +1307,18 @@ export function QuickEnrollModal({
                       </div>
 
                       {selectedPlan && (
-                        <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
+                        <div className="rounded-[11px] border border-border/80 bg-card-elevated/60 px-3.5 py-2.5 space-y-1.5 text-xs sm:text-[13px]">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-muted-foreground">Validity</span>
-                            <span className="font-semibold text-foreground text-right tabular-nums">
+                            <span className="font-medium text-foreground text-right tabular-nums">
                               {formatDisplayDate(startDate)} –{" "}
                               {formatDisplayDate(computedEndDate)} (
-                              {getPlanDurationDays(selectedPlan)} days)
+                              {getPlanDurationDays(selectedPlan)}d)
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-muted-foreground">Plan price</span>
-                            <span className="font-semibold text-foreground tabular-nums">
+                            <span className="font-medium text-foreground tabular-nums">
                               {formatCurrency(planPrice)}
                             </span>
                           </div>
@@ -1271,9 +1330,9 @@ export function QuickEnrollModal({
                               </span>
                             </div>
                           )}
-                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider">
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-divider">
                             <span className="font-semibold text-foreground">Total payable</span>
-                            <span className="text-base font-bold text-foreground tabular-nums">
+                            <span className="text-sm sm:text-base font-bold text-foreground tabular-nums">
                               {formatCurrency(netPayable)}
                             </span>
                           </div>
@@ -1284,126 +1343,109 @@ export function QuickEnrollModal({
                 </div>
               )}
 
-              {/* STEP 3 — PAYMENT */}
+              {/* STEP 3 — PAYMENT (Compact single-screen layout) */}
               {step === 3 && assignMembership && selectedPlan && (
-                <div className="space-y-3.5">
-                  {/* Top Summary */}
-                  <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-1.5 text-xs sm:text-sm">
-                    <div className="font-semibold text-foreground">{fullName.trim()}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {selectedPlan.name} · {formatDisplayDate(startDate)} –{" "}
-                      {formatDisplayDate(computedEndDate)}
+                <div className="space-y-2">
+                  {/* Compact Context & Payable Header Strip */}
+                  <div className="rounded-[10px] border border-border/80 bg-card-elevated/60 px-3 py-2 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-[13px] font-semibold text-foreground truncate">
+                        {fullName.trim()}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate tabular-nums">
+                        {selectedPlan.name} · {formatDisplayDate(startDate)} –{" "}
+                        {formatDisplayDate(computedEndDate)}
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-divider">
-                      <span className="text-muted-foreground">Total payable</span>
-                      <span className="text-base font-bold text-foreground tabular-nums">
+                    <div className="text-right shrink-0">
+                      <div className="text-[10px] uppercase tracking-wider font-medium text-muted-foreground leading-none">
+                        Payable
+                      </div>
+                      <div className="text-sm sm:text-[15px] font-bold text-foreground tabular-nums leading-tight mt-0.5">
                         {formatCurrency(netPayable)}
-                      </span>
+                      </div>
                     </div>
                   </div>
 
                   {netPayable === 0 ? (
-                    <div className="rounded-[11px] border border-info-border bg-info-bg p-3 text-xs sm:text-sm text-info-foreground">
+                    <div className="rounded-[10px] border border-info-border bg-info-bg px-3 py-2 text-xs sm:text-[13px] text-info-foreground">
                       No payment required for this membership.
                     </div>
                   ) : (
                     <>
-                      {/* Payment Status Selection */}
-                      <fieldset className="space-y-1.5">
-                        <legend className="text-sm font-medium text-foreground">
-                          Payment status<span className="ml-0.5 text-destructive-foreground">*</span>
-                        </legend>
-                        <div className="grid gap-1.5">
-                          {PAYMENT_STATUS_OPTIONS.map((opt) => {
-                            const selected = paymentStatus === opt.id;
-                            return (
-                              <label
-                                key={opt.id}
-                                className={`min-h-[44px] px-3 py-2 rounded-[10px] border flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                  selected
-                                    ? "bg-accent border-primary text-foreground"
-                                    : "bg-card-elevated border-border text-foreground hover:bg-hover"
-                                }`}
-                              >
-                                <input
-                                  type="radio"
-                                  name="enroll-payment-status"
-                                  value={opt.id}
-                                  checked={selected}
-                                  onChange={() => {
-                                    setPaymentStatus(opt.id);
-                                    if (opt.id !== "partial") {
-                                      setPartialAmount("");
-                                    }
-                                    setError(null);
-                                  }}
-                                  className="w-4 h-4 accent-primary shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <div className="text-xs sm:text-sm font-semibold">
-                                    {opt.label}
-                                  </div>
-                                  <div className="text-xs text-muted-foreground">
-                                    {opt.description}
-                                  </div>
-                                </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </fieldset>
+                      {/* Single-Row Payment Status Tiles */}
+                      <FormField label="Payment status" required>
+                        <RadioTileGroup
+                          name="enroll-payment-status"
+                          value={paymentStatus}
+                          onChange={(nextStatus) => {
+                            setPaymentStatus(nextStatus);
+                            if (nextStatus !== "partial") {
+                              setPartialAmount("");
+                            }
+                            setError(null);
+                          }}
+                          options={paymentStatusTileOptions}
+                          ariaLabel="Payment status"
+                          columnsClass="grid-cols-3"
+                        />
+                      </FormField>
 
                       {paymentStatus === "later" ? (
-                        <div className="rounded-[11px] border border-warning-border bg-warning-bg p-3 text-xs sm:text-sm text-warning-foreground">
-                          {formatCurrency(netPayable)} will be recorded as pending dues. No
-                          payment received today.
+                        <div className="rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground">
+                          <span className="font-semibold tabular-nums">
+                            {formatCurrency(netPayable)}
+                          </span>{" "}
+                          will be recorded as pending dues. No payment collected today.
                         </div>
                       ) : (
                         <>
-                          {/* Payment Method */}
-                          <fieldset className="space-y-1.5">
-                            <legend className="text-sm font-medium text-foreground">
-                              Payment method<span className="ml-0.5 text-destructive-foreground">*</span>
-                            </legend>
-                            <div className="grid grid-cols-4 gap-1.5">
-                              {PAYMENT_METHODS.map((method) => {
-                                const Icon = method.icon;
-                                const isSelected = paymentMethod === method.id;
-                                return (
-                                  <button
-                                    key={method.id}
-                                    type="button"
-                                    onClick={() => setPaymentMethod(method.id)}
-                                    aria-pressed={isSelected}
-                                    className={`min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-[10px] border text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                                      isSelected
-                                        ? "border-primary bg-accent text-accent-foreground"
-                                        : "border-border bg-card-elevated text-muted-foreground hover:text-foreground hover:bg-hover"
-                                    }`}
-                                  >
-                                    <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                    <span className="truncate max-w-full">{method.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </fieldset>
+                          {/* Single-Row Payment Method Tiles (unified style) */}
+                          <FormField label="Payment method" required>
+                            <RadioTileGroup
+                              name="enroll-payment-method"
+                              value={paymentMethod}
+                              onChange={setPaymentMethod}
+                              options={paymentMethodTileOptions}
+                              ariaLabel="Payment method"
+                              columnsClass="grid-cols-4"
+                            />
+                          </FormField>
 
                           {paymentStatus === "partial" && (
                             <FormField
                               label="Amount received (₹)"
                               htmlFor="add-member-amount-paid"
                               required
+                              rightMeta={
+                                halfPayable ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPartialAmount(halfPayable);
+                                      if (error) setError(null);
+                                    }}
+                                    className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 border border-primary/35 text-foreground hover:bg-primary/18 transition-colors cursor-pointer tabular-nums"
+                                  >
+                                    50% ({formatCurrency(Number(halfPayable))})
+                                  </button>
+                                ) : undefined
+                              }
                             >
-                              <MoneyInput
+                              <CurrencyInput
                                 id="add-member-amount-paid"
                                 min={0}
                                 max={netPayable}
+                                minAmount={0}
+                                maxAmount={Math.max(
+                                  0,
+                                  (Math.round(netPayable * 100) - 1) / 100
+                                )}
                                 stepAmount={100}
                                 required
                                 value={partialAmount}
-                                onChange={(val) => {
-                                  setPartialAmount(val);
+                                onValueChange={(nextValue) => {
+                                  setPartialAmount(nextValue);
                                   if (error) setError(null);
                                 }}
                                 placeholder={`Less than ${formatCurrency(netPayable)}`}
@@ -1413,27 +1455,31 @@ export function QuickEnrollModal({
                         </>
                       )}
 
-                      {/* Live Payment Reconciliation Strip */}
-                      <div className="rounded-[11px] border border-border bg-card-elevated p-3.5 space-y-2 text-xs sm:text-sm">
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Amount received</span>
-                          <span className="font-bold text-success-foreground tabular-nums">
+                      {/* Compact Side-by-Side Reconciliation Bar */}
+                      <div className="grid grid-cols-2 divide-x divide-divider rounded-[10px] border border-border/80 bg-card-elevated/60">
+                        <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[11px] sm:text-xs text-muted-foreground">
+                            Received
+                          </span>
+                          <span className="text-xs sm:text-sm font-bold text-success-foreground tabular-nums">
                             {formatCurrency(parsedPaid)}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-divider">
-                          <span className="font-semibold text-foreground">Balance due</span>
+                        <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[11px] sm:text-xs font-medium text-foreground">
+                            Balance due
+                          </span>
                           <span
-                            className={`inline-flex items-center gap-1.5 font-bold tabular-nums ${
+                            className={`inline-flex items-center gap-1 text-xs sm:text-sm font-bold tabular-nums ${
                               balanceDue === 0
                                 ? "text-success-foreground"
                                 : "text-warning-foreground"
                             }`}
                           >
                             {balanceDue === 0 ? (
-                              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             ) : (
-                              <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             )}
                             {formatCurrency(balanceDue)}
                           </span>

@@ -19,8 +19,6 @@ import {
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { FormField } from "@/components/ui/form-field";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
 import { manageMembershipAction } from "@/lib/actions/memberships";
 import { formatDate, calculateMembershipEndDate } from "@/lib/utils";
 import { shiftISTDateString } from "@/lib/attendance-utils";
@@ -413,16 +411,18 @@ function ManageMembershipBody({
             </div>
 
             <FormField label="Adjust expiry date" htmlFor="manage-expiry-date" required>
-              <DatePicker
+              <input
                 id="manage-expiry-date"
+                type="date"
                 value={customEndDate}
                 min={membership.startDate}
-                onChange={(iso) => {
-                  setCustomEndDate(iso);
+                onChange={(e) => {
+                  setCustomEndDate(e.target.value);
                   setFreezeDays(null);
                 }}
                 required
-                ariaLabel="Adjust expiry date"
+                aria-label="Adjust expiry date"
+                className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
               />
             </FormField>
 
@@ -492,19 +492,20 @@ function ManageMembershipBody({
             className="space-y-3.5"
           >
             <FormField label="Select new membership plan" htmlFor="manage-new-plan" required>
-              <SelectField
+              <select
                 id="manage-new-plan"
                 value={selectedNewPlanId}
-                onChange={setSelectedNewPlanId}
-                options={plans.map((p) => ({
-                  value: p.id,
-                  label: `${p.name} — ₹${p.price.toLocaleString("en-IN")}`,
-                  description: `${p.durationDays} days validity`,
-                }))}
-                searchable={plans.length > 5}
+                onChange={(e) => setSelectedNewPlanId(e.target.value)}
                 required
-                ariaLabel="Select new membership plan"
-              />
+                aria-label="Select new membership plan"
+                className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+              >
+                {plans.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-popover text-popover-foreground">
+                    {p.name} — ₹{p.price.toLocaleString("en-IN")} ({p.durationDays} days)
+                  </option>
+                ))}
+              </select>
             </FormField>
 
             {selectedNewPlan && (

@@ -56,8 +56,8 @@ test("approved explicit project and matching public aliases only", () => {
 for (const [field, value] of Object.entries({
   TEST_SUPABASE_URL: staging + ".invalid", NEXT_PUBLIC_SUPABASE_URL: "https://other.supabase.co",
   DATABASE_URL: "postgres://invalid", DB_URL: "other", PGHOST: "other", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "wrong",
-  TEST_SUPABASE_ANON_KEY: file.TEST_SUPABASE_SERVICE_ROLE_KEY,
-  TEST_SUPABASE_SERVICE_ROLE_KEY: file.TEST_SUPABASE_ANON_KEY, CONFIRM_ISOLATED_TEST_PROJECT: "",
+  TEST_SUPABASE_ANON_KEY: file.SUPABASE_SECRET_KEY ?? file.TEST_SUPABASE_SERVICE_ROLE_KEY,
+  TEST_SUPABASE_SERVICE_ROLE_KEY: file.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? file.TEST_SUPABASE_ANON_KEY, CONFIRM_ISOLATED_TEST_PROJECT: "",
   NEXT_PUBLIC_APP_URL: "https://gymapra.com", PLAYWRIGHT_BASE_URL: "http://localhost:3001",
   NEXT_PUBLIC_SERVICE_ROLE_KEY: "forbidden",
 })) {

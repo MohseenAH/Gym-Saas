@@ -12,10 +12,17 @@ import {
   validateMigrationRows,
 } from "@/lib/migration/row-validator";
 import {
+  buildMigrationXlsxBytes,
+  buildNotesWithSecondaryWhatsApp,
   buildNotImportedCsvText,
+  buildNotImportedWorkbookData,
   buildNotImportedXlsxBytes,
+  OFFICIAL_TEMPLATE_EXAMPLE_ROWS,
+  OFFICIAL_TEMPLATE_HEADERS,
   parseMigrationSpreadsheet,
+  resolveEffectivePrimaryPhone,
   resolveMigrationHeaderField,
+  serializeMigrationCsv,
 } from "@/lib/migration/spreadsheet";
 
 vi.mock("next/cache", () => ({
@@ -320,7 +327,7 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
       expect(res.summary.invalidCount).toBe(2);
       expect(res.summary.unmatchedPlanCount).toBe(1);
       expect(res.rows[0].reasons[0]).toContain("No matching active plan");
-      expect(res.rows[1].reasons[0]).toContain("Opening amounts do not reconcile");
+      expect(res.rows[1].reasons[0]).toContain("Amounts don't add up");
       expect(res.rows[2].status).toBe("VALID");
       expect(res.rows[2].parsed.joiningDate).toBe("2026-04-03");
     });
@@ -764,7 +771,8 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
 
       expect(rows[0].status).toBe("VALID");
       expect(rows[0].parsed.endDate).toBe("2026-12-30");
-      expect(rows[0].warnings).toContain("Expiry date auto-calculated from plan duration");
+      expect(rows[0].warnings).not.toContain("Expiry date auto-calculated from plan duration");
+      expect(rows[0].autoNotes).toContain("Expiry auto-set to 2026-12-30");
 
       expect(rows[1].status).toBe("VALID");
       expect(rows[1].parsed.startDate).toBe("2026-12-01");
@@ -1186,6 +1194,207 @@ describe("QM-01 Quick Member Migration Server Actions", () => {
       expect(res.failedCount).toBe(1);
       expect(res.rowResults[3].rowId).toBe(id4);
       expect(res.failedRows[0].rowId).toBe(id4);
+    });
+
+    it("exports Official 7-column template (.xlsx and .csv) with 3 demo rows and parses back cleanly", async () => {
+      expect(OFFICIAL_TEMPLATE_HEADERS).toEqual([
+        "Member Name",
+        "Phone Number",
+        "WhatsApp Number",
+        "Membership Plan",
+        "Start Date",
+        "Paid",
+        "Pending Dues",
+      ]);
+      expect(OFFICIAL_TEMPLATE_EXAMPLE_ROWS).toHaveLength(3);
+
+      const xlsxBytes = buildMigrationXlsxBytes({
+        headers: OFFICIAL_TEMPLATE_HEADERS,
+        rows: OFFICIAL_TEMPLATE_EXAMPLE_ROWS.map((r) => [...r]),
+        sheetName: "Quick Migration",
+      });
+      const parsedXlsx = await parseMigrationSpreadsheet({
+        fileName: "gymapra-migration-template.xlsx",
+        bytes: xlsxBytes,
+      });
+      expect(parsedXlsx.valid).toBe(true);
+      if (parsedXlsx.valid) {
+        expect(parsedXlsx.rows).toHaveLength(3);
+        expect(parsedXlsx.rows[0].raw.full_name).toBe("Rahul Sharma");
+        expect(parsedXlsx.rows[0].raw.phone).toBe("9876543210");
+        expect(parsedXlsx.rows[0].raw.whatsapp_number).toBe("");
+        expect(parsedXlsx.rows[0].raw.start_date).toBe("2026-12-01");
+        expect(parsedXlsx.rows[0].raw.expiry_date).toBe("");
+        expect(parsedXlsx.rows[1].raw.phone).toBe("9876543211");
+        expect(parsedXlsx.rows[1].raw.whatsapp_number).toBe("9876543299");
+        expect(parsedXlsx.rows[2].raw.plan_name).toBe("");
+        expect(parsedXlsx.rows[2].raw.opening_paid_amount).toBe("");
+      }
+
+      const csvText = serializeMigrationCsv(
+        OFFICIAL_TEMPLATE_HEADERS,
+        OFFICIAL_TEMPLATE_EXAMPLE_ROWS.map((r) => [...r])
+      );
+      const parsedCsv = await parseMigrationSpreadsheet({
+        fileName: "gymapra-migration-template.csv",
+        bytes: new TextEncoder().encode(csvText),
+      });
+      expect(parsedCsv.valid).toBe(true);
+      if (parsedCsv.valid) {
+        expect(parsedCsv.rows).toHaveLength(3);
+      }
+    });
+
+    it("supports full WhatsApp compatibility lifecycle without collision or mutating raw source fields", async () => {
+      // 1) WhatsApp-only file maps automatically to phone
+      const waOnlyCsv = "Member Name,WhatsApp Number\nKiran Rao,+91 98765 43220";
+      const parsedWaOnly = await parseMigrationSpreadsheet({
+        fileName: "wa-only.csv",
+        bytes: new TextEncoder().encode(waOnlyCsv),
+      });
+      expect(parsedWaOnly.valid).toBe(true);
+      if (parsedWaOnly.valid) {
+        expect(parsedWaOnly.rows[0].raw.phone).toBe("+91 98765 43220");
+        expect(parsedWaOnly.rows[0].raw.whatsapp_number).toBeUndefined();
+      }
+
+      // 2) Both Phone + WhatsApp Number (no collision): same, different, blank Phone, invalid Phone
+      const bothCsv = [
+        "Member Name,Phone,WhatsApp Number,Email,Notes",
+        "Same Num,9876543210,+91 98765 43210,same@ex.com,Morning",
+        "Diff Num,9876543211,+91 99887 76655,diff@ex.com,Evening",
+        "Blank Phone,,9876543212,blank@ex.com,Fallback",
+        "Invalid Phone,12345,+91 98765 43213,bad@ex.com,Keep bad phone",
+      ].join("\n");
+
+      const parsedBoth = await parseMigrationSpreadsheet({
+        fileName: "both.csv",
+        bytes: new TextEncoder().encode(bothCsv),
+      });
+      expect(parsedBoth.valid).toBe(true);
+      if (!parsedBoth.valid) return;
+      expect(parsedBoth.rows).toHaveLength(4);
+
+      const validated = validateMigrationRows({
+        todayIST: "2026-12-27",
+        inputs: parsedBoth.rows,
+        activePlans: plans,
+      });
+
+      // Same normalized WhatsApp => VALID, notes untouched in RPC payload
+      expect(validated[0].status).toBe("VALID");
+      expect(
+        buildNotesWithSecondaryWhatsApp({
+          notes: parsedBoth.rows[0].raw.notes,
+          primaryPhoneRaw: parsedBoth.rows[0].raw.phone,
+          whatsappNumberRaw: parsedBoth.rows[0].raw.whatsapp_number,
+        })
+      ).toBe("Morning");
+
+      // Different WhatsApp => VALID, original formatting preserved in merged notes
+      expect(validated[1].status).toBe("VALID");
+      const diffMerged = buildNotesWithSecondaryWhatsApp({
+        notes: parsedBoth.rows[1].raw.notes,
+        primaryPhoneRaw: parsedBoth.rows[1].raw.phone,
+        whatsappNumberRaw: parsedBoth.rows[1].raw.whatsapp_number,
+      });
+      expect(diffMerged).toBe("Evening · WhatsApp: +91 99887 76655");
+
+      // Re-merging must NOT duplicate WhatsApp note
+      const diffMergedAgain = buildNotesWithSecondaryWhatsApp({
+        notes: diffMerged,
+        primaryPhoneRaw: parsedBoth.rows[1].raw.phone,
+        whatsappNumberRaw: parsedBoth.rows[1].raw.whatsapp_number,
+      });
+      expect(diffMergedAgain).toBe("Evening · WhatsApp: +91 99887 76655");
+
+      // Blank Phone + populated WhatsApp => uses WhatsApp as effective primary phone
+      expect(resolveEffectivePrimaryPhone(parsedBoth.rows[2].raw)).toBe("9876543212");
+      expect(validated[2].status).toBe("VALID");
+      expect(validated[2].parsed.phone).toBe("9876543212");
+
+      // Non-empty invalid Phone + valid WhatsApp => MUST NOT silently fall back!
+      expect(resolveEffectivePrimaryPhone(parsedBoth.rows[3].raw)).toBe("12345");
+      expect(validated[3].status).toBe("INVALID");
+      expect(parsedBoth.rows[3].raw.phone).toBe("12345");
+      expect(parsedBoth.rows[3].raw.whatsapp_number).toBe("+91 98765 43213");
+
+      // 3) RPC payload construction leaves raw.notes and raw.whatsapp_number strictly immutable
+      const sourceRaw = { ...parsedBoth.rows[1].raw };
+      const id = "55555555-5555-4555-8555-555555555555";
+      mockRpcOutcomeGenerator = (args) => {
+        const sent = args.p_rows[0] as Record<string, unknown>;
+        expect(sent.notes).toBe("Evening · WhatsApp: +91 99887 76655");
+        return {
+          data: [{ row_index: 1, row_id: id, status: "imported", member_id: "m-wa-1" }],
+          error: null,
+        };
+      };
+      await bulkImportMembersAction(gymId, branchId, [
+        {
+          rowId: id,
+          rowIndex: 1,
+          sourceRowNumber: 3,
+          raw: sourceRaw,
+          full_name: "Diff Num",
+          phone: "9876543211",
+          email: "diff@ex.com",
+          notes: "Evening",
+          joining_date: null,
+          plan_id: null,
+          start_date: null,
+          end_date: null,
+          agreed_fee: null,
+          opening_paid_amount: null,
+          opening_due_amount: null,
+        },
+      ]);
+      expect(sourceRaw.notes).toBe("Evening");
+      expect(sourceRaw.whatsapp_number).toBe("+91 99887 76655");
+
+      // 4) Rejected workbook XLSX round-trip preserves Email, WhatsApp Number, Notes, Reference ID
+      const rejectedId = "66666666-6666-4666-8666-666666666666";
+      const exportRows = [
+        {
+          rowId: rejectedId,
+          raw: parsedBoth.rows[3].raw,
+          importStatus: "Not Imported",
+          reason: "Invalid phone number",
+          suggestedFix: "Enter a valid 10-digit Indian mobile number",
+        },
+      ];
+      const wbData = buildNotImportedWorkbookData(exportRows);
+      expect(wbData.headers).toContain("WhatsApp Number");
+      expect(wbData.headers).toContain("Email");
+      expect(wbData.headers).toContain("Notes");
+      expect(wbData.headers).toContain("Reference ID");
+      expect(wbData.headers).not.toContain("Row Ref");
+
+      const exportedBytes = buildNotImportedXlsxBytes(exportRows);
+      const reparsed = await parseMigrationSpreadsheet({
+        fileName: "GymApra_Not_Imported_Members.xlsx",
+        bytes: exportedBytes,
+      });
+      expect(reparsed.valid).toBe(true);
+      if (reparsed.valid) {
+        expect(reparsed.rows[0].rowId).toBe(rejectedId);
+        expect(reparsed.rows[0].raw.phone).toBe("12345");
+        expect(reparsed.rows[0].raw.whatsapp_number).toBe("+91 98765 43213");
+        expect(reparsed.rows[0].raw.email).toBe("bad@ex.com");
+        expect(reparsed.rows[0].raw.notes).toBe("Keep bad phone");
+      }
+
+      // 5) Legacy `Row Ref` header is still accepted cleanly on re-upload
+      const legacyId = "77777777-7777-4777-8777-777777777777";
+      const legacyCsv = `Member Name,Phone,Row Ref\nLegacy User,9876543299,${legacyId}`;
+      const parsedLegacy = await parseMigrationSpreadsheet({
+        fileName: "legacy.csv",
+        bytes: new TextEncoder().encode(legacyCsv),
+      });
+      expect(parsedLegacy.valid).toBe(true);
+      if (parsedLegacy.valid) {
+        expect(parsedLegacy.rows[0].rowId).toBe(legacyId);
+      }
     });
   });
 });

@@ -24,8 +24,6 @@ import {
   ResponsiveMemberDialog,
 } from "@/components/members/member-form-primitives";
 import { FormField } from "@/components/ui/form-field";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import {
   UserCog,
@@ -647,8 +645,7 @@ function EditMemberForm({
                   />
                   {hasIndependentWhatsappMismatch && (
                     <p className="text-xs leading-snug text-warning-foreground">
-                      Separate WhatsApp persistence awaits a DB schema update; links
-                      currently use Phone Number.
+                      WhatsApp opens using the member&apos;s saved phone number.
                     </p>
                   )}
                 </div>
@@ -683,17 +680,19 @@ function EditMemberForm({
             {/* Branch selector (only when multiple branches exist) */}
             {branches.length > 1 && (
               <FormField label="Branch" htmlFor="edit-member-branch">
-                <SelectField
+                <select
                   id="edit-member-branch"
                   value={branchId}
-                  onChange={setBranchId}
-                  options={branches.map((b) => ({
-                    value: b.id,
-                    label: b.name,
-                  }))}
-                  leftIcon={<Building2 className="w-4 h-4" />}
-                  ariaLabel="Branch"
-                />
+                  onChange={(e) => setBranchId(e.target.value)}
+                  aria-label="Branch"
+                  className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id} className="bg-popover text-popover-foreground">
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
               </FormField>
             )}
 
@@ -703,16 +702,17 @@ function EditMemberForm({
               htmlFor="edit-member-joining-date"
               optional
             >
-              <DatePicker
+              <input
                 id="edit-member-joining-date"
+                type="date"
                 max={todayIST}
                 value={joiningDate}
-                onChange={(iso) => {
-                  setJoiningDate(iso);
+                onChange={(e) => {
+                  setJoiningDate(e.target.value);
                   if (error) setError(null);
                 }}
-                clearable
-                ariaLabel="Joining date"
+                aria-label="Joining date"
+                className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
               />
             </FormField>
 
@@ -858,16 +858,17 @@ function EditMemberForm({
                     </span>
                   )}
                 </div>
-                <DatePicker
+                <input
                   id="edit-member-dob"
+                  type="date"
                   max={todayIST}
                   value={dateOfBirth}
-                  onChange={(iso) => {
-                    setDateOfBirth(iso);
+                  onChange={(e) => {
+                    setDateOfBirth(e.target.value);
                     if (error) setError(null);
                   }}
-                  clearable
-                  ariaLabel="Date of birth"
+                  aria-label="Date of birth"
+                  className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
                 />
               </div>
 

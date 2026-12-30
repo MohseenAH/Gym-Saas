@@ -2,21 +2,16 @@
 
 import { useState, useRef, startTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Layers, Loader2, ShieldCheck } from "lucide-react";
+import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import {
-  Layers,
-  Edit2,
-  Loader2,
-  IndianRupee,
-  Calendar,
-  Building2,
-  ShieldCheck,
-  CheckCircle2,
-  PlusCircle,
-} from "lucide-react";
-import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
-import { FormField } from "@/components/ui/form-field";
-import { MoneyInput } from "@/components/ui/money-input";
-import { SelectField } from "@/components/ui/select-field";
+  CurrencyInput,
+  FormField,
+  NativeSelect,
+  TextArea,
+  TextInput,
+} from "@/components/ui/form-field";
+import { ToggleSwitch } from "@/components/ui/choice-group";
 import { createPlanAction, updatePlanAction } from "@/lib/actions/plans";
 import { createPlanSchema, updatePlanSchema } from "@/lib/validations/plans";
 
@@ -58,6 +53,84 @@ const PRESET_DURATIONS = [
   { label: "365 days", days: 365 },
 ] as const;
 
+export const PLAN_MAX_PRICE = 10000000;
+export const PLAN_MIN_DURATION_DAYS = 1;
+export const PLAN_MAX_DURATION_DAYS = 3650;
+
+export type DurationChoice = "15" | "30" | "90" | "180" | "365" | "custom";
+
+export function resolveInitialDurationChoice(days: number): DurationChoice {
+  const match = PRESET_DURATIONS.find((p) => p.days === days);
+  return match ? (String(match.days) as DurationChoice) : "custom";
+}
+
+export function resolveEffectiveDurationDays(
+  choice: DurationChoice,
+  customDaysInput: string
+): number {
+  return choice === "custom" ? parseInt(customDaysInput, 10) : Number(choice);
+}
+
+export function shouldShowPlanBranchSelector({
+  mode,
+  branches,
+  editPlanBranchId,
+}: {
+  mode: "create" | "edit";
+  branches: ReadonlyArray<{ id: string; name: string }>;
+  editPlanBranchId?: string | null;
+}): boolean {
+  if (branches.length > 1) return true;
+  if (mode === "edit") {
+    if (!editPlanBranchId) return true;
+    if (branches.length === 1 && editPlanBranchId !== branches[0].id) return true;
+  }
+  return false;
+}
+
+export function computePlanFormDirty(params: {
+  mode: "create" | "edit";
+  initial: {
+    name: string;
+    branchId: string;
+    durationDays: number;
+    price: string;
+    description: string;
+    isActive: boolean;
+  };
+  current: {
+    name: string;
+    branchId: string;
+    effectiveDays: number;
+    price: string;
+    description: string;
+    isActive: boolean;
+  };
+}): boolean {
+  const { initial, current } = params;
+  const priceChanged =
+    current.price.trim() !== initial.price.trim() &&
+    !(
+      current.price.trim() !== "" &&
+      initial.price.trim() !== "" &&
+      Number.isFinite(Number(current.price)) &&
+      Number.isFinite(Number(initial.price)) &&
+      Number(current.price) === Number(initial.price)
+    );
+  const daysChanged =
+    !Number.isFinite(current.effectiveDays) ||
+    current.effectiveDays !== initial.durationDays;
+
+  return (
+    current.name !== initial.name ||
+    current.branchId !== initial.branchId ||
+    daysChanged ||
+    priceChanged ||
+    current.description !== initial.description ||
+    current.isActive !== initial.isActive
+  );
+}
+
 interface PlanFormModalBaseProps {
   gymId: string;
   branches: { id: string; name: string }[];
@@ -82,50 +155,98 @@ function PlanFormBody(props: PlanFormModalProps) {
   const editPlan = mode === "edit" ? props.plan : null;
 
   const router = useRouter();
-  const [name, setName] = useState(editPlan ? editPlan.name : "");
-  const [branchId, setBranchId] = useState(
-    editPlan
-      ? editPlan.branchId
-      : (mode === "create" ? props.defaultBranchId : undefined) || branches[0]?.id || ""
-  );
+  const initialName = editPlan ? editPlan.name : "";
+  const initialBranchId = editPlan
+    ? editPlan.branchId
+    : (mode === "create" ? props.defaultBranchId : undefined) || branches[0]?.id || "";
   const initialDays = editPlan ? editPlan.durationDays : 30;
-  const isPreset = PRESET_DURATIONS.some((p) => p.days === initialDays);
-  const [isCustomDuration, setIsCustomDuration] = useState(!isPreset);
-  const [durationDays, setDurationDays] = useState<number>(initialDays);
+  const initialChoice = resolveInitialDurationChoice(initialDays);
+  const initialPrice = editPlan ? String(editPlan.price) : "";
+  const initialDescription = editPlan?.description || "";
+  const initialIsActive = editPlan ? editPlan.isActive : true;
+
+  const [name, setName] = useState(initialName);
+  const [branchId, setBranchId] = useState(initialBranchId);
+  const [durationChoice, setDurationChoice] = useState<DurationChoice>(initialChoice);
   const [customDaysInput, setCustomDaysInput] = useState<string>(
-    !isPreset ? String(initialDays) : ""
+    initialChoice === "custom" ? String(initialDays) : ""
   );
-  const [price, setPrice] = useState(editPlan ? String(editPlan.price) : "");
-  const [description, setDescription] = useState(editPlan?.description || "");
-  const [isActive, setIsActive] = useState(editPlan ? editPlan.isActive : true);
+  const [price, setPrice] = useState(initialPrice);
+  const [description, setDescription] = useState(initialDescription);
+  const [isActive, setIsActive] = useState(initialIsActive);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
 
   const durationInputRef = useRef<HTMLInputElement>(null);
+
+  const effectiveDays = resolveEffectiveDurationDays(durationChoice, customDaysInput);
+  const showBranchSelector = shouldShowPlanBranchSelector({
+    mode,
+    branches,
+    editPlanBranchId: editPlan?.branchId,
+  });
 
   const hasUsage = Boolean(editPlan && (editPlan.usageCount || 0) > 0);
   const parsedPrice = parseFloat(price);
   const termsModified = Boolean(
     editPlan &&
       ((!isNaN(parsedPrice) && parsedPrice !== editPlan.price) ||
-        durationDays !== editPlan.durationDays)
+        (Number.isFinite(effectiveDays) && effectiveDays !== editPlan.durationDays))
   );
 
-  function handleSelectPreset(days: number) {
-    setIsCustomDuration(false);
-    setDurationDays(days);
-    setError(null);
+  const isDirty = computePlanFormDirty({
+    mode,
+    initial: {
+      name: initialName,
+      branchId: initialBranchId,
+      durationDays: initialDays,
+      price: initialPrice,
+      description: initialDescription,
+      isActive: initialIsActive,
+    },
+    current: {
+      name,
+      branchId,
+      effectiveDays,
+      price,
+      description,
+      isActive,
+    },
+  });
+
+  const summaryPriceText =
+    price.trim() !== "" && Number.isFinite(parsedPrice) && parsedPrice >= 0
+      ? `₹${parsedPrice.toLocaleString("en-IN")}`
+      : "₹0";
+  const summaryDaysText =
+    Number.isFinite(effectiveDays) && effectiveDays >= 1
+      ? `${effectiveDays} ${effectiveDays === 1 ? "day" : "days"}`
+      : "— days";
+
+  function handleRequestClose() {
+    if (loading) return;
+    if (isDirty && !showUnsavedConfirm) {
+      setShowUnsavedConfirm(true);
+      return;
+    }
+    setShowUnsavedConfirm(false);
+    onClose();
   }
 
-  function handleEnableCustom() {
-    setIsCustomDuration(true);
-    if (!customDaysInput) {
-      setCustomDaysInput(String(durationDays || 45));
+  function handleDurationChange(nextValue: string) {
+    const nextChoice = nextValue as DurationChoice;
+    setDurationChoice(nextChoice);
+    if (nextChoice === "custom") {
+      if (!customDaysInput) {
+        setCustomDaysInput(String(durationChoice === "custom" ? initialDays : 45));
+      }
+      setTimeout(() => {
+        durationInputRef.current?.focus();
+        durationInputRef.current?.select();
+      }, 40);
     }
-    setTimeout(() => {
-      durationInputRef.current?.focus();
-      durationInputRef.current?.select();
-    }, 40);
+    if (error) setError(null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -133,15 +254,12 @@ function PlanFormBody(props: PlanFormModalProps) {
     if (loading) return;
     setError(null);
 
-    const effectiveDays = isCustomDuration
-      ? parseInt(customDaysInput, 10)
-      : durationDays;
-
     if (!name.trim()) {
       setError("Please enter a plan name");
       return;
     }
-    if (!branchId) {
+    const resolvedBranchId = mode === "edit" ? branchId || editPlan!.branchId : branchId;
+    if (!resolvedBranchId) {
       setError("Please select a gym branch");
       return;
     }
@@ -150,7 +268,15 @@ function PlanFormBody(props: PlanFormModalProps) {
       setError("Please enter a valid price (₹0 or greater)");
       return;
     }
-    if (isNaN(effectiveDays) || effectiveDays < 1 || effectiveDays > 3650) {
+    if (numPrice > PLAN_MAX_PRICE) {
+      setError("Price cannot exceed ₹1,00,00,000");
+      return;
+    }
+    if (
+      isNaN(effectiveDays) ||
+      effectiveDays < PLAN_MIN_DURATION_DAYS ||
+      effectiveDays > PLAN_MAX_DURATION_DAYS
+    ) {
       setError("Duration must be between 1 and 3,650 days (up to 10 years)");
       return;
     }
@@ -158,7 +284,7 @@ function PlanFormBody(props: PlanFormModalProps) {
     if (mode === "create") {
       const parsed = createPlanSchema.safeParse({
         gymId,
-        branchId,
+        branchId: resolvedBranchId,
         name: name.trim(),
         description: description.trim() || null,
         durationDays: effectiveDays,
@@ -179,6 +305,7 @@ function PlanFormBody(props: PlanFormModalProps) {
           return;
         }
         setLoading(false);
+        setShowUnsavedConfirm(false);
         onClose();
         try {
           props.onSuccess?.({
@@ -202,11 +329,11 @@ function PlanFormBody(props: PlanFormModalProps) {
       return;
     }
 
-    // Edit mode
+    // Edit mode — preserve original plan branch scope whenever branch selector is hidden
     const parsed = updatePlanSchema.safeParse({
       gymId,
       planId: editPlan!.id,
-      branchId: branchId || editPlan!.branchId,
+      branchId: resolvedBranchId,
       name: name.trim(),
       description: description.trim() || null,
       durationDays: effectiveDays,
@@ -227,6 +354,7 @@ function PlanFormBody(props: PlanFormModalProps) {
         return;
       }
       setLoading(false);
+      setShowUnsavedConfirm(false);
       onClose();
       try {
         props.onSuccess?.({
@@ -251,49 +379,75 @@ function PlanFormBody(props: PlanFormModalProps) {
 
   const formId = mode === "create" ? "create-plan-form" : "edit-plan-form";
 
+  const durationField = (
+    <FormField label="Plan duration" htmlFor={`${formId}-duration`} required>
+      <NativeSelect
+        id={`${formId}-duration`}
+        value={durationChoice}
+        onChange={(e) => handleDurationChange(e.target.value)}
+        aria-label="Plan duration"
+      >
+        {PRESET_DURATIONS.map((opt) => (
+          <option
+            key={opt.days}
+            value={String(opt.days)}
+            className="bg-popover text-popover-foreground"
+          >
+            {opt.label}
+          </option>
+        ))}
+        <option value="custom" className="bg-popover text-popover-foreground">
+          Custom duration…
+        </option>
+      </NativeSelect>
+    </FormField>
+  );
+
   return (
-    <ResponsiveMemberDialog
+    <ResponsiveDialog
       isOpen={props.isOpen}
-      onRequestClose={() => {
-        if (!loading) onClose();
+      onRequestClose={handleRequestClose}
+      preventClose={loading}
+      title={mode === "create" ? "Create plan" : "Edit plan"}
+      subtitle=""
+      icon={<Layers className="w-4 h-4" aria-hidden="true" />}
+      maxWidthClass="md:max-w-[500px]"
+      showUnsavedConfirm={showUnsavedConfirm}
+      onConfirmDiscard={() => {
+        setShowUnsavedConfirm(false);
+        onClose();
       }}
-      title={mode === "create" ? "Create Membership Plan" : "Edit Membership Plan"}
-      subtitle={
-        mode === "create"
-          ? "Create a new package for your gym."
-          : "Modify an existing membership package."
-      }
-      icon={mode === "create" ? <Layers className="w-5 h-5" /> : <Edit2 className="w-5 h-5" />}
-      maxWidthClass="md:max-w-[520px]"
+      onCancelDiscard={() => setShowUnsavedConfirm(false)}
       footer={
-        <div className="flex items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            className="min-h-[44px] md:min-h-0 md:h-10 px-4 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            form={formId}
-            disabled={loading}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 min-h-[44px] md:min-h-0 md:h-10 px-5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : mode === "create" ? (
-              <PlusCircle className="w-4 h-4" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4" />
-            )}
-            <span>{mode === "create" ? "Create Plan" : "Save Changes"}</span>
-          </button>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs sm:text-sm font-medium text-muted-foreground tabular-nums">
+            <span className="font-semibold text-foreground">{summaryPriceText}</span>
+            {" · "}
+            <span>{summaryDaysText}</span>
+          </div>
+          <div className="flex items-center gap-2 sm:justify-end">
+            <button
+              type="button"
+              onClick={handleRequestClose}
+              disabled={loading}
+              className="flex-1 sm:flex-none min-h-[44px] md:min-h-0 md:h-10 px-4 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form={formId}
+              disabled={loading}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-0 md:h-10 px-5 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
+            >
+              {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              <span>{mode === "create" ? "Create plan" : "Save changes"}</span>
+            </button>
+          </div>
         </div>
       }
     >
-      <form id={formId} onSubmit={handleSubmit} className="space-y-4">
+      <form id={formId} onSubmit={handleSubmit} noValidate className="space-y-3.5">
         {error && (
           <div
             role="alert"
@@ -304,209 +458,147 @@ function PlanFormBody(props: PlanFormModalProps) {
         )}
 
         {hasUsage && termsModified && (
-          <div className="p-3.5 bg-accent border border-primary/25 text-foreground rounded-[11px] text-xs flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <span className="leading-relaxed">
+          <div
+            role="status"
+            className="p-3 bg-warning-bg border border-warning-border text-warning-foreground rounded-[10px] text-xs flex items-start gap-2.5"
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="leading-relaxed break-words min-w-0">
               <strong>Historical terms protected:</strong> Because {editPlan?.usageCount} member
               contract(s) reference this plan, modifying price or duration will preserve existing
               contracts at their original terms while creating a new active version for new
               subscribers.
-            </span>
+            </p>
           </div>
         )}
 
-        {/* Section 1: Plan Information */}
-        <section className="space-y-3.5">
-              <div className="flex items-center gap-2 border-b border-divider pb-1.5">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Plan information
-                </h3>
-              </div>
+        {/* 1. Plan name */}
+        <FormField label="Plan name" htmlFor={`${formId}-name`} required>
+          <TextInput
+            id={`${formId}-name`}
+            type="text"
+            required
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="e.g., Monthly Membership, Annual Gold"
+          />
+        </FormField>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="md:col-span-2">
-                  <label
-                    htmlFor={`${formId}-name`}
-                    className="block text-sm font-medium text-foreground mb-1.5"
+        {/* 2. Plan price + Target branch (or Plan duration when single-branch) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <FormField label="Plan price (₹)" htmlFor={`${formId}-price`} required>
+            <CurrencyInput
+              id={`${formId}-price`}
+              min={0}
+              max={PLAN_MAX_PRICE}
+              minAmount={0}
+              maxAmount={PLAN_MAX_PRICE}
+              stepAmount={100}
+              required
+              value={price}
+              onValueChange={(nextValue) => {
+                setPrice(nextValue);
+                if (error) setError(null);
+              }}
+              placeholder="1500"
+            />
+          </FormField>
+
+          {showBranchSelector ? (
+            <FormField label="Target branch" htmlFor={`${formId}-branch`} required>
+              <NativeSelect
+                id={`${formId}-branch`}
+                value={branchId}
+                onChange={(e) => {
+                  setBranchId(e.target.value);
+                  if (error) setError(null);
+                }}
+                required
+                aria-label="Target branch"
+              >
+                {branches.map((b) => (
+                  <option
+                    key={b.id}
+                    value={b.id}
+                    className="bg-popover text-popover-foreground"
                   >
-                    Plan name<span className="ml-0.5 text-destructive-foreground">*</span>
-                  </label>
-                  <input
-                    id={`${formId}-name`}
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Monthly Membership, Annual Gold"
-                    className="w-full min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                  />
-                </div>
+                    {b.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+          ) : (
+            durationField
+          )}
+        </div>
 
-                <div className={mode === "create" || branches.length > 1 ? undefined : "md:col-span-2"}>
-                  <FormField label="Plan price (₹)" htmlFor={`${formId}-price`} required>
-                    <MoneyInput
-                      id={`${formId}-price`}
-                      min={0}
-                      stepAmount={100}
-                      required
-                      value={price}
-                      onChange={setPrice}
-                      placeholder="1500"
-                    />
-                  </FormField>
-                </div>
+        {/* 3. Plan duration (when branch selector is visible) */}
+        {showBranchSelector && durationField}
 
-                {(mode === "create" || branches.length > 1) && (
-                  <FormField label="Target branch" htmlFor={`${formId}-branch`} required>
-                    <SelectField
-                      id={`${formId}-branch`}
-                      value={branchId}
-                      onChange={setBranchId}
-                      options={branches.map((b) => ({
-                        value: b.id,
-                        label: b.name,
-                      }))}
-                      leftIcon={<Building2 className="w-4 h-4" />}
-                      required
-                      ariaLabel="Target branch"
-                    />
-                  </FormField>
-                )}
-              </div>
+        {/* Custom duration integer input (only revealed when Custom duration… is selected) */}
+        {durationChoice === "custom" && (
+          <FormField
+            label="Custom duration (days)"
+            htmlFor={`${formId}-custom-days`}
+            required
+          >
+            <TextInput
+              ref={durationInputRef}
+              id={`${formId}-custom-days`}
+              type="number"
+              inputMode="numeric"
+              min={PLAN_MIN_DURATION_DAYS}
+              max={PLAN_MAX_DURATION_DAYS}
+              required
+              aria-label="Custom duration in days"
+              value={customDaysInput}
+              onChange={(e) => {
+                setCustomDaysInput(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="e.g., 45"
+              className="tabular-nums"
+            />
+          </FormField>
+        )}
 
-              {/* Duration Presets + Custom */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-sm font-medium text-foreground">
-                    Duration<span className="ml-0.5 text-destructive-foreground">*</span>
-                  </span>
-                  <span className="text-xs font-semibold text-primary tabular-nums">
-                    {isCustomDuration ? parseInt(customDaysInput, 10) || 0 : durationDays} days
-                  </span>
-                </div>
+        {/* 4. Description (optional) */}
+        <FormField label="Description" htmlFor={`${formId}-description`} optional>
+          <TextArea
+            id={`${formId}-description`}
+            rows={2}
+            maxLength={500}
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="Includes gym access, basic facilities, and support."
+            className="resize-y min-h-[68px]"
+          />
+        </FormField>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {PRESET_DURATIONS.map((opt) => {
-                    const selected = !isCustomDuration && durationDays === opt.days;
-                    return (
-                      <button
-                        key={opt.days}
-                        type="button"
-                        onClick={() => handleSelectPreset(opt.days)}
-                        className={`min-h-[44px] md:min-h-0 md:h-10 px-3 rounded-[10px] border text-xs font-semibold flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
-                          selected
-                            ? "bg-accent border-primary text-accent-foreground"
-                            : "bg-card-elevated border-border text-muted-foreground hover:text-foreground hover:bg-hover"
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 truncate">
-                          <Calendar className="w-3.5 h-3.5 shrink-0" />
-                          <span>{opt.label}</span>
-                        </span>
-                        {selected && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-primary" />}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Custom Duration Row */}
-                <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleEnableCustom}
-                    className="min-h-[44px] md:min-h-0 md:h-9 inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer py-1"
-                  >
-                    <span
-                      className={`w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${
-                        isCustomDuration
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border-strong bg-transparent"
-                      }`}
-                    >
-                      {isCustomDuration && <span className="w-1.5 h-1.5 rounded-full bg-current" />}
-                    </span>
-                    <span>Custom duration (days)</span>
-                  </button>
-
-                  {isCustomDuration && (
-                    <input
-                      ref={durationInputRef}
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={3650}
-                      required
-                      aria-label="Custom duration in days"
-                      value={customDaysInput}
-                      onChange={(e) => {
-                        setCustomDaysInput(e.target.value);
-                        const parsed = parseInt(e.target.value, 10);
-                        if (!isNaN(parsed)) setDurationDays(parsed);
-                      }}
-                      placeholder="e.g. 45"
-                      className="w-28 min-h-[44px] md:min-h-0 md:h-10 px-3 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-semibold text-foreground tabular-nums placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors"
-                    />
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* Section 2: Description */}
-            <section className="space-y-3.5">
-              <div className="flex items-center gap-2 border-b border-divider pb-1.5">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Details
-                </h3>
-              </div>
-
-              <div>
-                <label
-                  htmlFor={`${formId}-description`}
-                  className="block text-sm font-medium text-foreground mb-1.5"
-                >
-                  Description{" "}
-                  <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                </label>
-                <textarea
-                  id={`${formId}-description`}
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g. Includes gym access, basic facilities, and support."
-                  className="w-full px-3 py-2 bg-input-bg border border-input rounded-[10px] text-base md:text-sm font-normal text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:border-ring transition-colors resize-y"
-                />
-              </div>
-
-              {/* Active / Archived Status Toggle */}
-              <div className="flex items-center justify-between gap-3 p-3.5 bg-card-elevated rounded-[11px] border border-border">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-foreground">Plan availability</div>
-                  <div className="text-xs text-muted-foreground mt-0.5">
-                    {isActive
-                      ? "Active — available for member enrollment"
-                      : "Archived — hidden from new assignments"}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={isActive}
-                  aria-label="Toggle plan active status"
-                  onClick={() => setIsActive(!isActive)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${
-                    isActive ? "bg-primary" : "bg-border-strong"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-primary-foreground transition-transform ${
-                      isActive ? "translate-x-6" : "translate-x-1"
-                    }`}
-                  />
-                </button>
-              </div>
-            </section>
+        {/* 5. Plan active toggle */}
+        <div className="pt-2 border-t border-divider flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-foreground">Plan active</div>
+            <div className="text-xs text-muted-foreground">
+              {isActive
+                ? "Available for member enrollment"
+                : "Hidden from new assignments"}
+            </div>
+          </div>
+          <ToggleSwitch
+            id={`${formId}-active`}
+            checked={isActive}
+            onChange={setIsActive}
+          />
+        </div>
       </form>
-    </ResponsiveMemberDialog>
+    </ResponsiveDialog>
   );
 }
 

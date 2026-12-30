@@ -3,7 +3,6 @@
 import { useState, useMemo, useRef, type ComponentProps, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SelectField } from "@/components/ui/select-field";
 import {
   Search,
   Clock,
@@ -61,6 +60,7 @@ export interface MemberListItem {
   } | null;
   outstandingDues?: number | null;
   isBalanceKnown?: boolean;
+  hasUnknownBalanceContract?: boolean;
   lastVisit?: string | null;
   hasPendingInvite: boolean;
 }
@@ -799,26 +799,28 @@ export function MembersTableClient({
                 <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
                   <span>Plan</span>
                   <div className="w-[165px]">
-                    <SelectField
+                    <select
                       value={selectedPlan}
-                      onChange={(val) => {
-                        setSelectedPlan(val);
+                      onChange={(e) => {
+                        setSelectedPlan(e.target.value);
                         setExpandedMemberId(null);
                         setCurrentPage(1);
                       }}
-                      ariaLabel="Filter by plan"
-                      className="h-9 md:h-9 text-[12.5px] font-medium"
-                      options={[
-                        { value: "all", label: "All plans" },
-                        ...planFilterOptions.map((name) => ({
-                          value: name,
-                          label: name,
-                        })),
-                        ...(stats.unassigned > 0
-                          ? [{ value: "__unassigned__", label: "No plan assigned" }]
-                          : []),
-                      ]}
-                    />
+                      aria-label="Filter by plan"
+                      className="w-full h-9 px-2.5 rounded-[10px] border border-input bg-input-bg text-[12.5px] font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                    >
+                      <option value="all" className="bg-popover text-popover-foreground">All plans</option>
+                      {planFilterOptions.map((name) => (
+                        <option key={name} value={name} className="bg-popover text-popover-foreground">
+                          {name}
+                        </option>
+                      ))}
+                      {stats.unassigned > 0 && (
+                        <option value="__unassigned__" className="bg-popover text-popover-foreground">
+                          No plan assigned
+                        </option>
+                      )}
+                    </select>
                   </div>
                 </div>
 
@@ -826,23 +828,23 @@ export function MembersTableClient({
                   <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-text-secondary">
                     <span>Branch</span>
                     <div className="w-[155px]">
-                      <SelectField
+                      <select
                         value={selectedBranch}
-                        onChange={(val) => {
-                          setSelectedBranch(val);
+                        onChange={(e) => {
+                          setSelectedBranch(e.target.value);
                           setExpandedMemberId(null);
                           setCurrentPage(1);
                         }}
-                        ariaLabel="Filter by branch"
-                        className="h-9 md:h-9 text-[12.5px] font-medium"
-                        options={[
-                          { value: "all", label: "All branches" },
-                          ...branches.map((b) => ({
-                            value: b.name,
-                            label: b.name,
-                          })),
-                        ]}
-                      />
+                        aria-label="Filter by branch"
+                        className="w-full h-9 px-2.5 rounded-[10px] border border-input bg-input-bg text-[12.5px] font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                      >
+                        <option value="all" className="bg-popover text-popover-foreground">All branches</option>
+                        {branches.map((b) => (
+                          <option key={b.name} value={b.name} className="bg-popover text-popover-foreground">
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 )}
@@ -889,23 +891,22 @@ export function MembersTableClient({
         <div className="flex items-center gap-2 shrink-0 ml-auto">
           {/* Sort Control */}
           <div className="w-[140px] sm:w-[155px]">
-            <SelectField
+            <select
               value={sortBy}
-              onChange={(val) => {
-                setSortBy(val as SortType);
+              onChange={(e) => {
+                setSortBy(e.target.value as SortType);
                 setExpandedMemberId(null);
                 setCurrentPage(1);
               }}
-              ariaLabel="Sort members"
-              className="h-9 md:h-9 text-[12.5px] font-semibold"
-              options={[
-                { value: "default", label: "Recent" },
-                { value: "name", label: "Name" },
-                ...(canViewFinancials
-                  ? [{ value: "due", label: "Highest dues" }]
-                  : []),
-              ]}
-            />
+              aria-label="Sort members"
+              className="w-full h-9 px-2.5 rounded-[10px] border border-input bg-input-bg text-[12.5px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              <option value="default" className="bg-popover text-popover-foreground">Recent</option>
+              <option value="name" className="bg-popover text-popover-foreground">Name</option>
+              {canViewFinancials && (
+                <option value="due" className="bg-popover text-popover-foreground">Highest dues</option>
+              )}
+            </select>
           </div>
 
           {/* Desktop-only Grid / List View Switcher (>= 1024px) */}
@@ -1211,9 +1212,16 @@ export function MembersTableClient({
                             {canViewFinancials && (
                               <td className="py-2.5 px-3 text-right whitespace-nowrap tabular-nums text-[13px]">
                                 {hasPositiveDue && cardProps.pendingBalance !== undefined ? (
-                                  <span className="font-bold text-warning-foreground">
-                                    ₹{cardProps.pendingBalance.toLocaleString("en-IN")}
-                                  </span>
+                                  <div className="inline-flex flex-col items-end">
+                                    <span className="font-bold text-warning-foreground">
+                                      ₹{cardProps.pendingBalance.toLocaleString("en-IN")}
+                                    </span>
+                                    {m.hasUnknownBalanceContract && (
+                                      <span className="text-[11px] font-medium text-muted-foreground">
+                                        + unconfirmed balance
+                                      </span>
+                                    )}
+                                  </div>
                                 ) : m.activePlan && m.isBalanceKnown === false ? (
                                   <span className="text-[12px] text-muted-foreground">
                                     Not recorded
@@ -1340,22 +1348,21 @@ export function MembersTableClient({
               <div className="hidden sm:flex items-center gap-1.5">
                 <span>Rows per page</span>
                 <div className="w-[74px]">
-                  <SelectField
+                  <select
                     value={String(pageSize)}
-                    onChange={(val) => {
-                      setPageSize(Number(val));
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
                       setExpandedMemberId(null);
                       setCurrentPage(1);
                     }}
-                    ariaLabel="Rows per page"
-                    className="h-9 md:h-9 text-[12.5px] font-semibold px-2"
-                    options={[
-                      { value: "5", label: "5" },
-                      { value: "10", label: "10" },
-                      { value: "15", label: "15" },
-                      { value: "25", label: "25" },
-                    ]}
-                  />
+                    aria-label="Rows per page"
+                    className="w-full h-9 px-2 rounded-[10px] border border-input bg-input-bg text-[12.5px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                  >
+                    <option value="5" className="bg-popover text-popover-foreground">5</option>
+                    <option value="10" className="bg-popover text-popover-foreground">10</option>
+                    <option value="15" className="bg-popover text-popover-foreground">15</option>
+                    <option value="25" className="bg-popover text-popover-foreground">25</option>
+                  </select>
                 </div>
               </div>
             </div>

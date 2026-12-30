@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
+import { useBodyScrollLock } from "@/components/ui/scroll-lock";
 import { COMPANY_CONTACT } from "@/lib/config/company";
 import {
   CANONICAL_MIGRATION_HEADERS,
@@ -42,19 +44,12 @@ export function HelpSupportModal({
   );
   const activeTopic = overrideTopic ?? (initialTopic || "plans");
 
+  useBodyScrollLock(open);
+
   const handleClose = () => {
     setOverrideTopic(null);
     onClose();
   };
-
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -80,7 +75,9 @@ export function HelpSupportModal({
     { id: "bulk-import", label: "Quick Migration", icon: FileSpreadsheet },
   ];
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
       className="fixed inset-0 z-[80] flex items-end md:items-center justify-center p-0 md:p-5 bg-black/60 backdrop-blur-[2px] animate-in fade-in duration-150 motion-reduce:animate-none"
       role="dialog"
@@ -306,6 +303,7 @@ export function HelpSupportModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

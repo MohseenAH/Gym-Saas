@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPaginatedRows, isCompleteRead } from "@/lib/supabase/paginate";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 import { cookies } from "next/headers";
 import { resolveBranchContext } from "@/lib/auth/branch-context";
@@ -81,21 +82,23 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
             branches: m.branch_name ? { name: m.branch_name } : null,
           })),
           error: res.error,
+          truncated: false,
         }))
-    : (() => {
+    : fetchAllPaginatedRows<Record<string, unknown>>(() => {
         let membersQuery = supabase
           .from("members")
           .select(
             "id, full_name, phone, email, avatar_url, status, notes, created_at, joining_date, imported_at, user_id, branch_id, branches(name)"
           )
-          .order("created_at", { ascending: false });
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true });
         if (branchContext.selectedBranchId) {
           membersQuery = membersQuery.eq("branch_id", branchContext.selectedBranchId);
         } else if (branchContext.effectiveBranchIds.length > 0) {
           membersQuery = membersQuery.in("branch_id", branchContext.effectiveBranchIds);
         }
         return membersQuery;
-      })();
+      });
 
   const plansPromise = isTrainer
     ? Promise.resolve({ data: [], error: null })
@@ -143,37 +146,55 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
             membership_plans: ms.plan_name ? { name: ms.plan_name, price: 0, duration_days: 30 } : null,
           })),
           error: res.error,
+          truncated: false,
         }))
-    : (() => {
+    : fetchAllPaginatedRows<Record<string, unknown>>(() => {
         let membershipsQuery = supabase
           .from("memberships")
           .select(
             "id, member_id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(name, price, duration_days)"
           )
           .in("status", ["active", "expired", "frozen", "cancelled"])
-          .order("end_date", { ascending: false });
+          .order("end_date", { ascending: false })
+          .order("id", { ascending: true });
         if (branchContext.selectedBranchId) {
           membershipsQuery = membershipsQuery.eq("branch_id", branchContext.selectedBranchId);
         } else if (branchContext.effectiveBranchIds.length > 0) {
           membershipsQuery = membershipsQuery.in("branch_id", branchContext.effectiveBranchIds);
         }
         return membershipsQuery;
-      })();
+      });
 
   const paymentsPromise = !canViewFinances
-    ? Promise.resolve({ data: [], error: null })
-    : (() => {
+    ? Promise.resolve({
+        data: [] as Array<{
+          id?: string;
+          membership_id?: string | null;
+          amount?: number | string | null;
+          payment_status?: string | null;
+        }>,
+        error: null,
+        truncated: false,
+        pagesFetched: 0,
+      })
+    : fetchAllPaginatedRows<{
+        id: string;
+        membership_id: string | null;
+        amount: number | string;
+        payment_status: string;
+      }>(() => {
         let paymentsQuery = supabase
           .from("payments")
-          .select("membership_id, amount, payment_status")
-          .eq("gym_id", gymId);
+          .select("id, membership_id, amount, payment_status")
+          .eq("gym_id", gymId)
+          .order("id", { ascending: true });
         if (branchContext.selectedBranchId) {
           paymentsQuery = paymentsQuery.eq("branch_id", branchContext.selectedBranchId);
         } else if (branchContext.effectiveBranchIds.length > 0) {
           paymentsQuery = paymentsQuery.in("branch_id", branchContext.effectiveBranchIds);
         }
         return paymentsQuery;
-      })();
+      });
 
   const invitesPromise = canManageStaff
     ? supabase
@@ -195,10 +216,15 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
     ]);
 
   const hasMemberReadError = Boolean(
-    plansRes.error || membersRes.error || membershipsRes.error || paymentsRes.error
+    plansRes.error ||
+      !isCompleteRead(membersRes) ||
+      !isCompleteRead(membershipsRes) ||
+      (canViewFinances && !isCompleteRead(paymentsRes))
   );
   const financialDuesUnavailable =
-    !canViewFinances || Boolean(paymentsRes.error) || Boolean(membershipsRes.error);
+    !canViewFinances ||
+    !isCompleteRead(paymentsRes) ||
+    !isCompleteRead(membershipsRes);
 
   const branches = authContext.accessibleBranches;
   const quickImportBranches = getQuickMigrationAuthorizedBranches(authContext);
@@ -308,6 +334,7 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
     let activePlan = null;
     let outstandingDues: number | null = null;
     let isBalanceKnown = false;
+    let hasUnknownBalanceContract = false;
 
     if (primaryContract) {
       const lifecycle = classifyMembershipLifecycle({
@@ -336,13 +363,13 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
         isBalanceKnown = false;
         outstandingDues = null;
       } else {
-        // Aggregate known dues across active and expired contracts so expired unpaid dues stay visible after renewal
+        // Aggregate known dues across active, expired, and frozen contracts (cancelled excluded).
         let knownPositiveDuesSum = 0;
         let hasKnownContract = false;
         let hasUnknownContract = false;
 
         for (const contract of memberContracts) {
-          if (contract.status === "cancelled" || contract.status === "frozen") continue;
+          if (contract.status === "cancelled") continue;
           const financials = computeMembershipFinancials({
             isMigrated: contract.is_imported,
             agreedFee: contract.agreed_fee,
@@ -362,6 +389,7 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
           }
         }
 
+        hasUnknownBalanceContract = hasUnknownContract;
         if (hasKnownContract && knownPositiveDuesSum > 0) {
           isBalanceKnown = true;
           outstandingDues = roundMoney(knownPositiveDuesSum);
@@ -396,6 +424,7 @@ export default async function MembersPage({ params, searchParams }: MembersPageP
       activePlan,
       outstandingDues: canViewFinancials ? outstandingDues : undefined,
       isBalanceKnown: canViewFinancials ? isBalanceKnown : undefined,
+      hasUnknownBalanceContract: canViewFinancials ? hasUnknownBalanceContract : undefined,
       hasPendingInvite: inviteMap.has(memberRecord.id),
     };
   });

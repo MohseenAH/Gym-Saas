@@ -48,9 +48,9 @@ describe("Shared Public Dual-Theme Architecture", () => {
     expect(PUBLIC_THEME_STORAGE_KEY).not.toBe(appThemeKey);
   });
 
-  it("preserves all four global main-application themes without removing glacier-frost or obsidian-champagne", () => {
+  it("preserves all four global main-application themes without removing ember-white or obsidian-champagne", () => {
     expect(VALID_THEMES).toContain("titanium-chalk");
-    expect(VALID_THEMES).toContain("glacier-frost");
+    expect(VALID_THEMES).toContain("ember-white");
     expect(VALID_THEMES).toContain("obsidian-champagne");
     expect(VALID_THEMES).toContain("obsidian-ember");
     expect(VALID_THEMES).toHaveLength(4);

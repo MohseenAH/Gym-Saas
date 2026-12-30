@@ -18,9 +18,19 @@ vi.mock("react-dom", async () => {
 
 import { CreatePlanModal } from "@/components/memberships/create-plan-modal";
 import { EditPlanModal } from "@/components/memberships/edit-plan-modal";
+import {
+  computePlanFormDirty,
+  resolveInitialDurationChoice,
+  shouldShowPlanBranchSelector,
+} from "@/components/memberships/plan-form-modal";
 import { CreateOfferModal } from "@/components/memberships/create-offer-modal";
 import { EditOfferModal } from "@/components/memberships/edit-offer-modal";
-import { AssignMembershipModal } from "@/components/memberships/assign-membership-modal";
+import {
+  AssignMembershipModal,
+  buildMemberAssignmentEligibilityMap,
+  getMemberAssignmentEligibility,
+} from "@/components/memberships/assign-membership-modal";
+import { stepCurrencyValue } from "@/components/ui/form-field";
 import { RenewMembershipModal } from "@/components/members/renew-membership-modal";
 import { ManageMembershipModal } from "@/components/memberships/manage-membership-modal";
 import { MembershipsClient } from "@/components/memberships/memberships-client";
@@ -73,15 +83,15 @@ describe("Batch 02 — Memberships UI Components", () => {
       })
     ).replace(/<!-- -->/g, "");
 
-    expect(html).toContain("Create Membership Plan");
+    expect(html).toContain("Create plan");
     expect(html).toContain("15 days");
     expect(html).toContain("30 days");
     expect(html).toContain("90 days");
     expect(html).toContain("180 days");
     expect(html).toContain("365 days");
-    expect(html).toContain("Custom duration (days)");
-    expect(html).toContain("100dvh"); // mobile full-screen sheet
+    expect(html).toContain("Custom duration…");
     expect(html).toContain("safe-area-inset-bottom"); // sticky safe-area footer
+    expect(html).toContain("Plan active");
   });
 
   it("02-A EditPlanModal populates existing plan values and shows custom duration when non-preset", () => {
@@ -104,11 +114,90 @@ describe("Batch 02 — Memberships UI Components", () => {
       })
     ).replace(/<!-- -->/g, "");
 
-    expect(html).toContain("Edit Membership Plan");
+    expect(html).toContain("Edit plan");
     expect(html).toContain("45-Day Bootcamp");
     expect(html).toContain("2500");
+    expect(html).toContain("45");
     expect(html).toContain("Intensive conditioning");
-    expect(html).toContain("Save Changes");
+    expect(html).toContain("Save changes");
+    expect(html).toContain("Custom duration (days)");
+  });
+
+  it("UI-04 PlanFormModal preserves edit-mode branch scope and tracks custom duration dirty state accurately", () => {
+    // Single-branch create hides selector; edit with different/missing scope shows selector to prevent silent conversion
+    expect(
+      shouldShowPlanBranchSelector({
+        mode: "create",
+        branches: [SAMPLE_BRANCHES[0]],
+      })
+    ).toBe(false);
+    expect(
+      shouldShowPlanBranchSelector({
+        mode: "edit",
+        branches: [SAMPLE_BRANCHES[0]],
+        editPlanBranchId: SAMPLE_BRANCHES[0].id,
+      })
+    ).toBe(false);
+    expect(
+      shouldShowPlanBranchSelector({
+        mode: "edit",
+        branches: [SAMPLE_BRANCHES[0]],
+        editPlanBranchId: SAMPLE_BRANCHES[1].id,
+      })
+    ).toBe(true);
+    expect(
+      shouldShowPlanBranchSelector({
+        mode: "edit",
+        branches: [SAMPLE_BRANCHES[0]],
+        editPlanBranchId: "",
+      })
+    ).toBe(true);
+
+    // Non-preset duration initializes to custom and unchanged form is NOT dirty
+    expect(resolveInitialDurationChoice(45)).toBe("custom");
+    expect(resolveInitialDurationChoice(30)).toBe("30");
+    const base = {
+      name: "45-Day Bootcamp",
+      branchId: SAMPLE_BRANCHES[0].id,
+      durationDays: 45,
+      price: "2500",
+      description: "",
+      isActive: true,
+    };
+    expect(
+      computePlanFormDirty({
+        mode: "edit",
+        initial: base,
+        current: { ...base, effectiveDays: 45 },
+      })
+    ).toBe(false);
+    expect(
+      computePlanFormDirty({
+        mode: "edit",
+        initial: base,
+        current: { ...base, effectiveDays: 30 },
+      })
+    ).toBe(true);
+    expect(
+      computePlanFormDirty({
+        mode: "edit",
+        initial: base,
+        current: { ...base, effectiveDays: 60 },
+      })
+    ).toBe(true);
+
+    // Single-branch create omits Target branch selector and pairs Price + Duration side-by-side
+    const singleBranchHtml = renderToString(
+      React.createElement(CreatePlanModal, {
+        gymId: "gym-1",
+        branches: [SAMPLE_BRANCHES[0]],
+        isOpen: true,
+        onClose: vi.fn(),
+      })
+    ).replace(/<!-- -->/g, "");
+    expect(singleBranchHtml).not.toContain("Target branch");
+    expect(singleBranchHtml).toContain("Plan duration");
+    expect(singleBranchHtml).toContain("Increase amount by ₹100");
   });
 
   it("02-C CreateOfferModal and EditOfferModal share form, retain fields, and support progressive disclosure", () => {
@@ -192,6 +281,96 @@ describe("Batch 02 — Memberships UI Components", () => {
     expect(html).toContain("Partial");
     expect(html).toContain("Pay Later");
     expect(html).not.toContain("Custom duration");
+  });
+
+  it("UI-02B AssignMembershipModal enforces lifecycle-safe member eligibility, preselected safety, strict partial cap, and 2025-01-01 start date floor", () => {
+    const eligibility = buildMemberAssignmentEligibilityMap([
+      { memberId: "m-active", status: "active" },
+      { memberId: "m-expiring", status: "active", isExpiringSoon: true },
+      { memberId: "m-upcoming", status: "active", isUpcoming: true },
+      { memberId: "m-frozen", status: "frozen" },
+      { memberId: "m-expired", status: "expired" },
+      { memberId: "m-cancelled", status: "cancelled" },
+    ]);
+
+    expect(getMemberAssignmentEligibility("m-unassigned", eligibility).eligible).toBe(true);
+    expect(getMemberAssignmentEligibility("m-cancelled", eligibility).eligible).toBe(true);
+    expect(getMemberAssignmentEligibility("m-active", eligibility).eligible).toBe(false);
+    expect(getMemberAssignmentEligibility("m-expiring", eligibility).eligible).toBe(false);
+    expect(getMemberAssignmentEligibility("m-upcoming", eligibility).eligible).toBe(false);
+    expect(getMemberAssignmentEligibility("m-frozen", eligibility).eligible).toBe(false);
+    expect(getMemberAssignmentEligibility("m-expired", eligibility).eligible).toBe(false);
+
+    // Zero eligible members shows distinct empty state
+    const emptyEligibleHtml = renderToString(
+      React.createElement(AssignMembershipModal, {
+        gymId: "gym-1",
+        members: [
+          {
+            id: "m-active",
+            fullName: "Active Member",
+            phone: "9999999999",
+            branchId: SAMPLE_BRANCHES[0].id,
+          },
+        ],
+        eligibilityByMemberId: eligibility,
+        plans: SAMPLE_PLANS,
+        isOpen: true,
+        onClose: vi.fn(),
+      })
+    ).replace(/<!-- -->/g, "");
+    expect(emptyEligibleHtml).toContain("No eligible members available for assignment.");
+
+    // Ineligible preselectedMemberId blocks assignment and explains why
+    const blockedPreselectHtml = renderToString(
+      React.createElement(AssignMembershipModal, {
+        gymId: "gym-1",
+        members: [
+          {
+            id: "m-expired",
+            fullName: "Expired Member",
+            phone: "8888888888",
+            branchId: SAMPLE_BRANCHES[0].id,
+          },
+        ],
+        initialMemberId: "m-expired",
+        eligibilityByMemberId: eligibility,
+        plans: SAMPLE_PLANS,
+        isOpen: true,
+        onClose: vi.fn(),
+      })
+    ).replace(/<!-- -->/g, "");
+    expect(blockedPreselectHtml).toContain("Renew Membership instead");
+
+    // Operational start date floor (2025-01-01) rendered on Start date input
+    const eligibleHtml = renderToString(
+      React.createElement(AssignMembershipModal, {
+        gymId: "gym-1",
+        members: [
+          {
+            id: "m-cancelled",
+            fullName: "Cancelled History Member",
+            phone: "7777777777",
+            branchId: SAMPLE_BRANCHES[0].id,
+          },
+        ],
+        eligibilityByMemberId: eligibility,
+        plans: SAMPLE_PLANS,
+        isOpen: true,
+        onClose: vi.fn(),
+      })
+    ).replace(/<!-- -->/g, "");
+    expect(eligibleHtml).toContain('min="2025-01-01"');
+
+    // Strict partial cap: ₹900 against ₹1,000 plan never steps to ₹1,000
+    expect(
+      stepCurrencyValue({
+        currentValue: "900",
+        direction: 1,
+        minAmount: 0,
+        maxAmount: (Math.round(1000 * 100) - 1) / 100,
+      })
+    ).toBe("999.99");
   });
 
   it("02-B RenewMembershipModal stacks active contract start date as read-only and keeps expired start date editable", () => {

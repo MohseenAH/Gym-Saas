@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPaginatedRows, isCompleteRead } from "@/lib/supabase/paginate";
 import { cookies } from "next/headers";
 import { getAuthorizedActionContext } from "@/lib/auth/guard";
 import { hasCapability } from "@/lib/auth/capabilities";
@@ -6,11 +7,11 @@ import { resolveBranchContext } from "@/lib/auth/branch-context";
 import {
   MembershipsClient,
   MembershipItem,
+  AssignableUnassignedMember,
 } from "@/components/memberships/memberships-client";
 import { MembershipPlanOption } from "@/components/memberships/manage-membership-modal";
 import { PlanDetailItem } from "@/components/memberships/plans-manager-client";
 import { AssignableMember } from "@/components/memberships/assign-membership-modal";
-import { AssignableUnassignedMember } from "@/components/memberships/bulk-assign-modal";
 import { getTodayIST, resolveInitialMembershipsTab } from "@/lib/utils";
 import { OFFERS_ENABLED } from "@/lib/navigation/app-nav";
 import {
@@ -61,36 +62,10 @@ export default async function MembershipsPage({
     .eq("branches.gym_id", gymId)
     .order("created_at", { ascending: false });
 
-  let paymentsQuery = supabase
-    .from("payments")
-    .select("id, membership_id, amount, payment_status, branch_id")
-    .eq("gym_id", gymId);
-
-  let membersQuery = supabase
-    .from("members")
-    .select(
-      "id, full_name, phone, branch_id, status, created_at, imported_at, branches(id, name), memberships(id)"
-    )
-    .eq("status", "active")
-    .order("full_name", { ascending: true });
-
-  let membershipsQuery = supabase
-    .from("memberships")
-    .select(
-      "id, member_id, branch_id, plan_id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(id, name, price, duration_days), members(id, full_name, phone, email, branch_id, imported_at, branches(name))"
-    )
-    .order("end_date", { ascending: false });
-
   if (branchContext.selectedBranchId) {
     plansQuery = plansQuery.eq("branch_id", branchContext.selectedBranchId);
-    paymentsQuery = paymentsQuery.eq("branch_id", branchContext.selectedBranchId);
-    membersQuery = membersQuery.eq("branch_id", branchContext.selectedBranchId);
-    membershipsQuery = membershipsQuery.eq("branch_id", branchContext.selectedBranchId);
   } else if (branchContext.effectiveBranchIds.length > 0) {
     plansQuery = plansQuery.in("branch_id", branchContext.effectiveBranchIds);
-    paymentsQuery = paymentsQuery.in("branch_id", branchContext.effectiveBranchIds);
-    membersQuery = membersQuery.in("branch_id", branchContext.effectiveBranchIds);
-    membershipsQuery = membershipsQuery.in("branch_id", branchContext.effectiveBranchIds);
   }
 
   const canReadPayments =
@@ -98,23 +73,76 @@ export default async function MembershipsPage({
     authContext.role === "partner" ||
     authContext.role === "manager";
 
+  const paymentsPromise = canReadPayments
+    ? fetchAllPaginatedRows<{ id: string; membership_id: string | null; amount: number | string; payment_status: string; branch_id: string }>(() => {
+        let q = supabase
+          .from("payments")
+          .select("id, membership_id, amount, payment_status, branch_id")
+          .eq("gym_id", gymId)
+          .order("id", { ascending: true });
+        if (branchContext.selectedBranchId) {
+          q = q.eq("branch_id", branchContext.selectedBranchId);
+        } else if (branchContext.effectiveBranchIds.length > 0) {
+          q = q.in("branch_id", branchContext.effectiveBranchIds);
+        }
+        return q;
+      })
+    : Promise.resolve({ data: [] as Array<{ id: string; membership_id: string | null; amount: number | string; payment_status: string; branch_id: string }>, error: null, truncated: false, pagesFetched: 0 });
+
+  const membersPromise = fetchAllPaginatedRows<Record<string, unknown>>(() => {
+    let q = supabase
+      .from("members")
+      .select(
+        "id, full_name, phone, branch_id, status, created_at, imported_at, branches(id, name), memberships(id)"
+      )
+      .eq("status", "active")
+      .order("full_name", { ascending: true })
+      .order("id", { ascending: true });
+    if (branchContext.selectedBranchId) {
+      q = q.eq("branch_id", branchContext.selectedBranchId);
+    } else if (branchContext.effectiveBranchIds.length > 0) {
+      q = q.in("branch_id", branchContext.effectiveBranchIds);
+    }
+    return q;
+  });
+
+  const membershipsPromise = fetchAllPaginatedRows<Record<string, unknown>>(() => {
+    let q = supabase
+      .from("memberships")
+      .select(
+        "id, member_id, branch_id, plan_id, start_date, end_date, status, agreed_fee, is_imported, opening_paid_amount, opening_due_amount, notes, created_at, membership_plans(id, name, price, duration_days), members(id, full_name, phone, email, branch_id, imported_at, branches(name))"
+      )
+      .order("end_date", { ascending: false })
+      .order("id", { ascending: true });
+    if (branchContext.selectedBranchId) {
+      q = q.eq("branch_id", branchContext.selectedBranchId);
+    } else if (branchContext.effectiveBranchIds.length > 0) {
+      q = q.in("branch_id", branchContext.effectiveBranchIds);
+    }
+    return q;
+  });
+
   const [plansRes, paymentsRes, membersRes, membershipsRes, offersRes] =
     await Promise.all([
       plansQuery,
-      canReadPayments
-        ? paymentsQuery
-        : Promise.resolve({ data: [], error: null }),
-      membersQuery,
-      membershipsQuery,
+      paymentsPromise,
+      membersPromise,
+      membershipsPromise,
       OFFERS_ENABLED
         ? supabase.from("offers").select("*").eq("removed", false).eq("gym_id", gymId).order("created_at", { ascending: false })
         : Promise.resolve({ data: [], error: null }),
     ]);
 
   const hasReadError = Boolean(
-    plansRes.error || paymentsRes.error || membersRes.error || membershipsRes.error
+    plansRes.error ||
+      !isCompleteRead(membersRes) ||
+      !isCompleteRead(membershipsRes) ||
+      (canReadPayments && !isCompleteRead(paymentsRes))
   );
-  const balancesUnavailable = !canReadPayments || Boolean(paymentsRes.error);
+  const balancesUnavailable =
+    !canReadPayments ||
+    !isCompleteRead(paymentsRes) ||
+    !isCompleteRead(membershipsRes);
 
   const branches = authContext.accessibleBranches;
   const rawPlans = (plansRes.data || []) as unknown as Array<{

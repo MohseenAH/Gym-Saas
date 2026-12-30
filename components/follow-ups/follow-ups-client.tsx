@@ -63,9 +63,6 @@ import {
 } from "@/lib/follow-ups/scripts";
 import { formatDisplayDate } from "@/lib/member-form-utils";
 import { FormField } from "@/components/ui/form-field";
-import { MoneyInput } from "@/components/ui/money-input";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
 
 export interface FollowUpStateRecord {
   memberId: string;
@@ -111,6 +108,7 @@ export interface FollowUpMember {
   totalPaid: number;
   dueAmount: number;
   isBalanceKnown?: boolean;
+  hasUnknownBalanceContract?: boolean;
   endDate: string;
   formattedEndDate: string;
   startDate: string;
@@ -1754,85 +1752,83 @@ export function FollowUpsClient({
             {filtersOpen && (
               <div className="rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)] flex flex-wrap items-center gap-2">
                 <div className="w-full sm:w-[165px]">
-                  <SelectField
+                  <select
                     value={activeTab}
-                    onChange={(val) => {
-                      setActiveTab(val as CategoryTab);
+                    onChange={(e) => {
+                      setActiveTab(e.target.value as CategoryTab);
                       setCurrentPage(1);
                     }}
-                    ariaLabel="Filter by category"
-                    className="h-[38px] md:h-[38px] text-xs font-semibold"
-                    options={[
-                      { value: "all", label: "All follow-ups" },
-                      ...(canViewFinancials
-                        ? [{ value: "pending", label: "Pending dues" }]
-                        : []),
-                      { value: "expiring", label: "Expiring soon" },
-                      { value: "overdue", label: "Expired" },
-                      ...(showTrialCard
-                        ? [{ value: "trial_ending", label: "Trial ending" }]
-                        : []),
-                      ...(promisedMembers.length > 0
-                        ? [{ value: "promised", label: "Promised" }]
-                        : []),
-                    ]}
-                  />
+                    aria-label="Filter by category"
+                    className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                  >
+                    <option value="all" className="bg-popover text-popover-foreground">All follow-ups</option>
+                    {canViewFinancials && (
+                      <option value="pending" className="bg-popover text-popover-foreground">Pending dues</option>
+                    )}
+                    <option value="expiring" className="bg-popover text-popover-foreground">Expiring soon</option>
+                    <option value="overdue" className="bg-popover text-popover-foreground">Expired</option>
+                    {showTrialCard && (
+                      <option value="trial_ending" className="bg-popover text-popover-foreground">Trial ending</option>
+                    )}
+                    {promisedMembers.length > 0 && (
+                      <option value="promised" className="bg-popover text-popover-foreground">Promised</option>
+                    )}
+                  </select>
                 </div>
 
                 {visiblePlans.length > 0 && (
                   <div className="w-full sm:w-[165px]">
-                    <SelectField
+                    <select
                       value={selectedPlanId}
-                      onChange={(val) => {
-                        setSelectedPlanId(val);
+                      onChange={(e) => {
+                        setSelectedPlanId(e.target.value);
                         setCurrentPage(1);
                       }}
-                      ariaLabel="Filter by plan"
-                      className="h-[38px] md:h-[38px] text-xs font-semibold"
-                      options={[
-                        { value: "all", label: "All plans" },
-                        ...visiblePlans.map((p) => ({
-                          value: p.id,
-                          label: p.name,
-                        })),
-                      ]}
-                    />
+                      aria-label="Filter by plan"
+                      className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                    >
+                      <option value="all" className="bg-popover text-popover-foreground">All plans</option>
+                      {visiblePlans.map((p) => (
+                        <option key={p.id} value={p.id} className="bg-popover text-popover-foreground">
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 
                 <div className="w-full sm:w-[175px]">
-                  <SelectField
+                  <select
                     value={sortBy}
-                    onChange={(val) => setSortBy(val as SortOption)}
-                    ariaLabel="Sort follow-ups"
-                    className="h-[38px] md:h-[38px] text-xs font-semibold"
-                    options={[
-                      { value: "urgency", label: "Sort: Priority" },
-                      ...(canViewFinancials
-                        ? [{ value: "balance", label: "Sort: Highest dues" }]
-                        : []),
-                      { value: "name", label: "Sort: Name A–Z" },
-                    ]}
-                  />
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    aria-label="Sort follow-ups"
+                    className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                  >
+                    <option value="urgency" className="bg-popover text-popover-foreground">Sort: Priority</option>
+                    {canViewFinancials && (
+                      <option value="balance" className="bg-popover text-popover-foreground">Sort: Highest dues</option>
+                    )}
+                    <option value="name" className="bg-popover text-popover-foreground">Sort: Name A–Z</option>
+                  </select>
                 </div>
 
                 {isMultiBranch && (
                   <div className="w-full sm:w-[170px]">
-                    <SelectField
+                    <select
                       value={selectedBranchId}
-                      onChange={handleBranchFilterChange}
-                      ariaLabel="Filter by branch"
-                      className="h-[38px] md:h-[38px] text-xs font-semibold"
-                      options={[
-                        ...(canSelectAllBranches
-                          ? [{ value: "all", label: "All branches" }]
-                          : []),
-                        ...branches.map((b) => ({
-                          value: b.id,
-                          label: b.name,
-                        })),
-                      ]}
-                    />
+                      onChange={(e) => handleBranchFilterChange(e.target.value)}
+                      aria-label="Filter by branch"
+                      className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                    >
+                      {canSelectAllBranches && (
+                        <option value="all" className="bg-popover text-popover-foreground">All branches</option>
+                      )}
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id} className="bg-popover text-popover-foreground">
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 
@@ -1927,6 +1923,12 @@ export function FollowUpsClient({
                       optimisticStates[member.id] || member.followUpState;
                     const localStatus = followUpStatuses[member.id];
                     const logCount = activityCountByMemberId.get(member.id) || 0;
+
+                    const hasUnconfirmedBalance =
+                      canViewFinancials &&
+                      !balancesUnavailable &&
+                      (member.isBalanceKnown === false ||
+                        Boolean(member.hasUnknownBalanceContract));
 
                     const isDuePrimary =
                       canViewFinancials &&
@@ -2037,6 +2039,13 @@ export function FollowUpsClient({
                               >
                                 {rightMetricText}
                               </span>
+                              {hasUnconfirmedBalance && (
+                                <span className="text-[10px] font-medium leading-none text-warning-foreground whitespace-nowrap">
+                                  {isDuePrimary
+                                    ? "+ unconfirmed balance"
+                                    : "Balance not recorded"}
+                                </span>
+                              )}
                               <span
                                 className={`inline-flex items-center h-[19px] px-1.5 rounded-[5px] border text-[10px] font-semibold leading-none whitespace-nowrap ${statusBadgeClass}`}
                               >
@@ -2321,10 +2330,23 @@ export function FollowUpsClient({
                                     <span className="text-muted-foreground">
                                       —
                                     </span>
-                                  ) : member.dueAmount > 0 ? (
-                                    <span className="font-bold text-[13.5px] text-info-foreground">
-                                      ₹
-                                      {member.dueAmount.toLocaleString("en-IN")}
+                                  ) : member.isBalanceKnown !== false &&
+                                    member.dueAmount > 0 ? (
+                                    <div className="inline-flex flex-col items-end gap-0.5">
+                                      <span className="font-bold text-[13.5px] text-info-foreground">
+                                        ₹
+                                        {member.dueAmount.toLocaleString("en-IN")}
+                                      </span>
+                                      {member.hasUnknownBalanceContract && (
+                                        <span className="text-[10.5px] font-medium text-warning-foreground">
+                                          + unconfirmed balance
+                                        </span>
+                                      )}
+                                    </div>
+                                  ) : member.isBalanceKnown === false ||
+                                    member.hasUnknownBalanceContract ? (
+                                    <span className="text-[12px] font-medium text-warning-foreground">
+                                      Not recorded
                                     </span>
                                   ) : (
                                     <span className="text-muted-foreground">
@@ -2438,20 +2460,19 @@ export function FollowUpsClient({
                     <ChevronRight className="w-4 h-4" />
                   </button>
                   <div className="w-[74px] shrink-0">
-                    <SelectField
+                    <select
                       value={String(rowsPerPage)}
-                      onChange={(val) => {
-                        setRowsPerPage(Number(val));
+                      onChange={(e) => {
+                        setRowsPerPage(Number(e.target.value));
                         setCurrentPage(1);
                       }}
-                      ariaLabel="Rows per page"
-                      className="h-8 md:h-8 text-xs font-semibold px-2"
-                      options={[
-                        { value: "12", label: "12" },
-                        { value: "24", label: "24" },
-                        { value: "48", label: "48" },
-                      ]}
-                    />
+                      aria-label="Rows per page"
+                      className="w-full h-8 px-2 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                    >
+                      <option value="12" className="bg-popover text-popover-foreground">12</option>
+                      <option value="24" className="bg-popover text-popover-foreground">24</option>
+                      <option value="48" className="bg-popover text-popover-foreground">48</option>
+                    </select>
                   </div>
                 </div>
               </div>
@@ -2499,21 +2520,20 @@ export function FollowUpsClient({
             </div>
 
             <div className="w-full sm:w-[155px] shrink-0">
-              <SelectField
+              <select
                 value={logChannelFilter}
-                onChange={(val) =>
-                  setLogChannelFilter(val as "all" | LogChannel)
+                onChange={(e) =>
+                  setLogChannelFilter(e.target.value as "all" | LogChannel)
                 }
-                ariaLabel="Filter communication channel"
-                className="h-[38px] md:h-[38px] text-xs font-semibold"
-                options={[
-                  { value: "all", label: "All channels" },
-                  { value: "Call", label: "Calls" },
-                  { value: "WhatsApp", label: "WhatsApp" },
-                  { value: "Desk", label: "Desk" },
-                  { value: "Promise", label: "Promises" },
-                ]}
-              />
+                aria-label="Filter communication channel"
+                className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+              >
+                <option value="all" className="bg-popover text-popover-foreground">All channels</option>
+                <option value="Call" className="bg-popover text-popover-foreground">Calls</option>
+                <option value="WhatsApp" className="bg-popover text-popover-foreground">WhatsApp</option>
+                <option value="Desk" className="bg-popover text-popover-foreground">Desk</option>
+                <option value="Promise" className="bg-popover text-popover-foreground">Promises</option>
+              </select>
             </div>
           </div>
 
@@ -2661,22 +2681,23 @@ export function FollowUpsClient({
             </label>
 
             <div className="w-full sm:w-[180px] shrink-0">
-              <SelectField
+              <select
                 value={scriptCategoryFilter}
-                onChange={(val) =>
+                onChange={(e) =>
                   setScriptCategoryFilter(
-                    val as "all" | FollowUpScriptCategory
+                    e.target.value as "all" | FollowUpScriptCategory
                   )
                 }
-                ariaLabel="Filter scripts by category"
-                options={[
-                  { value: "all", label: "All categories" },
-                  ...Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => ({
-                    value: val,
-                    label,
-                  })),
-                ]}
-              />
+                aria-label="Filter scripts by category"
+                className="w-full h-10 px-3 rounded-[10px] border border-input bg-input-bg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+              >
+                <option value="all" className="bg-popover text-popover-foreground">All categories</option>
+                {Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => (
+                  <option key={val} value={val} className="bg-popover text-popover-foreground">
+                    {label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -2824,30 +2845,32 @@ export function FollowUpsClient({
           )}
 
           <FormField label="Channel" htmlFor="fu-channel">
-            <SelectField
+            <select
               id="fu-channel"
               value={logChannel}
-              onChange={(val) => setLogChannel(val as LogChannel)}
-              options={[
-                { value: "Call", label: "Call" },
-                { value: "WhatsApp", label: "WhatsApp" },
-                { value: "Desk", label: "Front desk" },
-                { value: "Promise", label: "Promise-to-pay date" },
-              ]}
-              ariaLabel="Channel"
-            />
+              onChange={(e) => setLogChannel(e.target.value as LogChannel)}
+              aria-label="Channel"
+              className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              <option value="Call" className="bg-popover text-popover-foreground">Call</option>
+              <option value="WhatsApp" className="bg-popover text-popover-foreground">WhatsApp</option>
+              <option value="Desk" className="bg-popover text-popover-foreground">Front desk</option>
+              <option value="Promise" className="bg-popover text-popover-foreground">Promise-to-pay date</option>
+            </select>
           </FormField>
 
           {logChannel === "Promise" ? (
             <div className="space-y-3">
               <FormField label="Promised payment date" htmlFor="fu-promise-date" required>
-                <DatePicker
+                <input
                   id="fu-promise-date"
+                  type="date"
                   required
                   min={todayStr}
                   value={promiseDateInput}
-                  onChange={setPromiseDateInput}
-                  ariaLabel="Promised payment date"
+                  onChange={(e) => setPromiseDateInput(e.target.value)}
+                  aria-label="Promised payment date"
+                  className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
                 />
               </FormField>
               {canViewFinancials && (
@@ -2856,14 +2879,20 @@ export function FollowUpsClient({
                   htmlFor="fu-promise-amount"
                   optional
                 >
-                  <MoneyInput
-                    id="fu-promise-amount"
-                    min={0}
-                    stepAmount={100}
-                    value={promiseAmountInput}
-                    onChange={setPromiseAmountInput}
-                    placeholder="1500"
-                  />
+                  <div className="relative flex items-center">
+                    <span className="pointer-events-none absolute left-3 text-sm font-medium text-muted-foreground">₹</span>
+                    <input
+                      id="fu-promise-amount"
+                      type="number"
+                      step="any"
+                      inputMode="decimal"
+                      min={0}
+                      value={promiseAmountInput}
+                      onChange={(e) => setPromiseAmountInput(e.target.value)}
+                      placeholder="1500"
+                      className="w-full h-11 md:h-10 pl-7 pr-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground tabular-nums focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
+                    />
+                  </div>
                 </FormField>
               )}
               <p className="text-xs text-muted-foreground">
@@ -2874,32 +2903,33 @@ export function FollowUpsClient({
           ) : (
             <div className="space-y-3">
               <FormField label="Outcome" htmlFor="fu-outcome">
-                <SelectField
+                <select
                   id="fu-outcome"
                   value={logOutcome}
-                  onChange={setLogOutcome}
-                  options={[
-                    { value: "Spoke to member", label: "Spoke to member" },
-                    { value: "Sent reminder", label: "Sent reminder" },
-                    { value: "No answer", label: "No answer" },
-                    { value: "Busy / call later", label: "Busy / call later" },
-                    { value: "Confirmed renewal", label: "Confirmed renewal" },
-                  ]}
-                  ariaLabel="Outcome"
-                />
+                  onChange={(e) => setLogOutcome(e.target.value)}
+                  aria-label="Outcome"
+                  className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                >
+                  <option value="Spoke to member" className="bg-popover text-popover-foreground">Spoke to member</option>
+                  <option value="Sent reminder" className="bg-popover text-popover-foreground">Sent reminder</option>
+                  <option value="No answer" className="bg-popover text-popover-foreground">No answer</option>
+                  <option value="Busy / call later" className="bg-popover text-popover-foreground">Busy / call later</option>
+                  <option value="Confirmed renewal" className="bg-popover text-popover-foreground">Confirmed renewal</option>
+                </select>
               </FormField>
               <FormField
                 label="Next follow-up date"
                 htmlFor="fu-next-date"
                 optional
               >
-                <DatePicker
+                <input
                   id="fu-next-date"
+                  type="date"
                   min={todayStr}
                   value={nextFollowUpDateInput}
-                  onChange={setNextFollowUpDateInput}
-                  clearable
-                  ariaLabel="Next follow-up date"
+                  onChange={(e) => setNextFollowUpDateInput(e.target.value)}
+                  aria-label="Next follow-up date"
+                  className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
                 />
               </FormField>
             </div>
@@ -3020,20 +3050,21 @@ export function FollowUpsClient({
             </div>
 
             <FormField label="Category" htmlFor="script-category">
-              <SelectField
+              <select
                 id="script-category"
                 value={draftCategory}
-                onChange={(val) =>
-                  setDraftCategory(val as FollowUpScriptCategory)
+                onChange={(e) =>
+                  setDraftCategory(e.target.value as FollowUpScriptCategory)
                 }
-                options={Object.entries(SCRIPT_CATEGORY_LABELS).map(
-                  ([val, label]) => ({
-                    value: val,
-                    label,
-                  })
-                )}
-                ariaLabel="Category"
-              />
+                aria-label="Category"
+                className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+              >
+                {Object.entries(SCRIPT_CATEGORY_LABELS).map(([val, label]) => (
+                  <option key={val} value={val} className="bg-popover text-popover-foreground">
+                    {label}
+                  </option>
+                ))}
+              </select>
             </FormField>
           </div>
 

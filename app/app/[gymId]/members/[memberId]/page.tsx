@@ -396,7 +396,7 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
   if (paymentsReady && !hasFinancialReadError) {
     if (summaryRows.length > 0) {
       for (const s of summaryRows) {
-        if (s.status === "cancelled" || s.status === "frozen") continue;
+        if (s.status === "cancelled") continue;
         if (s.is_balance_known && s.remaining_due !== null) {
           const rem = roundMoney(Number(s.remaining_due));
           duesByContract.set(s.membership_id, rem);
@@ -408,7 +408,7 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
       }
     } else {
       for (const contract of formattedMemberships) {
-        if (contract.status === "cancelled" || contract.status === "frozen") continue;
+        if (contract.status === "cancelled") continue;
         const paidForContract = confirmedPayments
           .filter((p) => p.membershipId === contract.id)
           .reduce((acc, curr) => acc + curr.amount, 0);
@@ -524,6 +524,10 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
           planId: m.planId,
           planName: m.planName,
           planPrice: m.planPrice,
+          agreedFee:
+            m.agreedFee !== null && m.agreedFee !== undefined
+              ? Number(m.agreedFee)
+              : null,
           currentDue: duesByContract.get(m.id) ?? null,
           isImported: m.isMigrated,
           openingPaidAmount:
@@ -542,6 +546,7 @@ export default async function MemberDetailPage({ params }: MemberDetailPageProps
         totalPaid={totalPaid}
         outstandingDues={outstandingDues}
         isBalanceKnown={isBalanceKnown}
+        financialReadError={hasFinancialReadError}
         totalWorkouts={formattedAttendance.length}
         currentMonthAttendance={currentMonthAttendance}
       />

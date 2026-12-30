@@ -32,15 +32,23 @@ import {
   Hash,
   User,
   ExternalLink,
+  Paperclip,
   X,
 } from "lucide-react";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
+import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { ImageUploadField } from "@/components/ui/image-upload-field";
-import { FormField, TextArea } from "@/components/ui/form-field";
-import { MoneyInput } from "@/components/ui/money-input";
-import { DatePicker } from "@/components/ui/date-picker";
-import { SelectField } from "@/components/ui/select-field";
-import { OptionTileGroup, type OptionTileItem } from "@/components/ui/option-tile-group";
+import {
+  FormField,
+  TextArea,
+  NativeSelect,
+  CurrencyInput,
+  DateInput,
+} from "@/components/ui/form-field";
+import {
+  RadioChipGroup,
+  type RadioChipOption,
+} from "@/components/ui/choice-group";
 import {
   fetchPrivateSignedUrl,
   uploadStorageImage,
@@ -111,27 +119,14 @@ const PAYMENT_METHOD_ICONS: Record<
   other: MoreHorizontal,
 };
 
-const EXPENSE_CATEGORY_TILE_OPTIONS: readonly OptionTileItem<
-  (typeof EXPENSE_CATEGORIES)[number]["value"]
->[] = [
-  { value: "rent", label: "Rent", icon: <Home className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-indigo-500/12 text-indigo-500 border-indigo-500/25" },
-  { value: "electricity", label: "Electricity", icon: <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-amber-500/12 text-amber-500 border-amber-500/25" },
-  { value: "salaries", label: "Salaries", icon: <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-violet-500/12 text-violet-500 border-violet-500/25" },
-  { value: "equipment", label: "Equipment", icon: <Dumbbell className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-sky-500/12 text-sky-500 border-sky-500/25" },
-  { value: "maintenance", label: "Repairs", icon: <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-orange-500/12 text-orange-500 border-orange-500/25" },
-  { value: "marketing", label: "Marketing", icon: <Megaphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-pink-500/12 text-pink-500 border-pink-500/25" },
-  { value: "miscellaneous", label: "Misc", icon: <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-emerald-500/12 text-emerald-500 border-emerald-500/25" },
-  { value: "other", label: "Other", icon: <MoreHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />, badgeClassName: "bg-muted text-muted-foreground border-border" },
-];
-
-const PAYMENT_METHOD_TILE_OPTIONS: readonly OptionTileItem<
-  (typeof PAYMENT_METHODS)[number]["value"]
+const PAYMENT_METHOD_OPTIONS: readonly RadioChipOption<
+  ExpenseItem["payment_method"]
 >[] = PAYMENT_METHODS.map((m) => {
   const Icon = PAYMENT_METHOD_ICONS[m.value];
   return {
     value: m.value,
     label: m.label,
-    icon: <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+    icon: <Icon className="w-3.5 h-3.5 shrink-0" />,
   };
 });
 
@@ -213,22 +208,24 @@ function ExpenseFormDialogInner({
     return "";
   }, [mode, expense, selectedBranchId, branches]);
 
-  const initialCategory =
+  const initialCategory: ExpenseItem["category"] =
     mode === "edit" && expense ? expense.category : "rent";
   const initialAmount =
     mode === "edit" && expense ? String(expense.amount) : "";
   const initialDate =
     mode === "edit" && expense ? expense.expense_date : getTodayIST();
-  const initialMethod =
+  const initialMethod: ExpenseItem["payment_method"] =
     mode === "edit" && expense ? expense.payment_method : "cash";
   const initialDescription =
     mode === "edit" && expense ? expense.description || "" : "";
 
   const [branchId, setBranchId] = useState<string>(initialBranchId);
-  const [category, setCategory] = useState<string>(initialCategory);
+  const [category, setCategory] =
+    useState<ExpenseItem["category"]>(initialCategory);
   const [amount, setAmount] = useState<string>(initialAmount);
   const [expenseDate, setExpenseDate] = useState<string>(initialDate);
-  const [paymentMethod, setPaymentMethod] = useState<string>(initialMethod);
+  const [paymentMethod, setPaymentMethod] =
+    useState<ExpenseItem["payment_method"]>(initialMethod);
   const [description, setDescription] = useState<string>(initialDescription);
 
   const [loading, setLoading] = useState(false);
@@ -243,12 +240,18 @@ function ExpenseFormDialogInner({
     description?: string;
   }>({});
   const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
+  const [showReceiptUploader, setShowReceiptUploader] = useState(false);
   const [stagedReceiptFile, setStagedReceiptFile] = useState<File | null>(null);
   const [createdExpenseId, setCreatedExpenseId] = useState<string | null>(null);
-  const [receiptUploadError, setReceiptUploadError] = useState<string | null>(null);
+  const [receiptUploadError, setReceiptUploadError] = useState<string | null>(
+    null
+  );
   const [retryingReceipt, setRetryingReceipt] = useState(false);
 
+  const isSavedPendingReceipt = Boolean(createdExpenseId);
+
   const isDirty = useMemo(() => {
+    if (isSavedPendingReceipt) return false;
     return (
       branchId !== initialBranchId ||
       category !== initialCategory ||
@@ -258,6 +261,7 @@ function ExpenseFormDialogInner({
       description !== initialDescription
     );
   }, [
+    isSavedPendingReceipt,
     branchId,
     initialBranchId,
     category,
@@ -273,7 +277,7 @@ function ExpenseFormDialogInner({
   ]);
 
   function handleRequestClose() {
-    if (loading) return;
+    if (loading || retryingReceipt) return;
     if (isDirty && !showUnsavedConfirm) {
       setShowUnsavedConfirm(true);
       return;
@@ -289,7 +293,7 @@ function ExpenseFormDialogInner({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submittingRef.current || loading) return;
+    if (submittingRef.current || loading || isSavedPendingReceipt) return;
 
     setServerError(null);
     const nextErrors: {
@@ -358,9 +362,11 @@ function ExpenseFormDialogInner({
           return;
         }
 
-        const newExpenseId = (res as { expenseId?: string | null }).expenseId ?? null;
+        const newExpenseId =
+          (res as { expenseId?: string | null }).expenseId ?? null;
         if (stagedReceiptFile && newExpenseId) {
           setCreatedExpenseId(newExpenseId);
+          setShowReceiptUploader(true);
           const uploadRes = await uploadStorageImage({
             file: stagedReceiptFile,
             category: "expense_receipt",
@@ -420,8 +426,8 @@ function ExpenseFormDialogInner({
   const title = mode === "create" ? "Record Expense" : "Edit Expense";
   const subtitle =
     mode === "create"
-      ? "Add a new gym expense to keep your finances up to date."
-      : "Update the details of this expense.";
+      ? "Log a cash-out entry for your gym ledger."
+      : "Update voucher amount, category, or payment details.";
 
   const editBranchName =
     expense?.branch_name ||
@@ -429,10 +435,23 @@ function ExpenseFormDialogInner({
     branches.find((b) => b.id === expense?.branch_id)?.name ||
     "";
 
+  const parsedPreviewAmount = useMemo(() => {
+    const n = Number(amount);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }, [amount]);
+
+  const formattedPreviewDate = useMemo(() => {
+    return isValidCalendarISODate(expenseDate) ? formatDate(expenseDate) : "";
+  }, [expenseDate]);
+
+  const receiptPanelVisible =
+    showReceiptUploader || Boolean(stagedReceiptFile) || Boolean(receiptUploadError);
+
   return (
-    <ResponsiveMemberDialog
+    <ResponsiveDialog
       isOpen={isOpen}
       onRequestClose={handleRequestClose}
+      preventClose={loading || retryingReceipt}
       title={title}
       subtitle={subtitle}
       icon={
@@ -442,298 +461,393 @@ function ExpenseFormDialogInner({
           <Edit2 className="w-5 h-5" />
         )
       }
-      maxWidthClass="md:max-w-[540px]"
+      maxWidthClass="md:max-w-[500px]"
       showUnsavedConfirm={showUnsavedConfirm}
       onConfirmDiscard={handleConfirmDiscard}
       onCancelDiscard={() => setShowUnsavedConfirm(false)}
       footer={
-        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleRequestClose}
-            className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            form={formId}
-            disabled={loading}
-            className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold shadow-[var(--shadow-card)] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : mode === "create" ? (
-              <Plus className="w-4 h-4" />
-            ) : (
-              <Check className="w-4 h-4" />
-            )}
-            <span>
-              {mode === "create" ? "Save Expense" : "Update Expense"}
-            </span>
-          </button>
-        </div>
+        isSavedPendingReceipt ? (
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              disabled={retryingReceipt}
+              onClick={onClose}
+              className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold shadow-[var(--shadow-card)] transition-all cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Done &amp; Close
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleRequestClose}
+              className="min-h-[44px] md:min-h-0 md:h-10 px-4 py-2 rounded-[10px] border border-border-strong bg-card hover:bg-hover text-sm font-semibold text-foreground transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form={formId}
+              disabled={loading}
+              className="min-h-[44px] md:min-h-0 md:h-10 w-full sm:w-auto px-5 py-2 rounded-[10px] bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-semibold shadow-[var(--shadow-card)] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : mode === "create" ? (
+                <Plus className="w-4 h-4" />
+              ) : (
+                <Check className="w-4 h-4" />
+              )}
+              <span>
+                {mode === "create" ? "Save Expense" : "Update Expense"}
+              </span>
+            </button>
+          </div>
+        )
       }
     >
-      <form id={formId} onSubmit={handleSubmit} className="space-y-3.5">
+      <form id={formId} onSubmit={handleSubmit} className="space-y-3">
         {serverError && (
           <div
             role="alert"
-            className="p-3 rounded-[10px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs md:text-sm font-medium flex items-start gap-2"
+            className="p-2.5 rounded-[10px] bg-destructive-bg border border-destructive-border text-destructive-foreground text-xs md:text-sm font-medium flex items-start gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{serverError}</span>
           </div>
         )}
 
-        {mode === "edit" && expense && (
-          <div className="p-3 rounded-[11px] bg-card-elevated border border-border flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-[10px] bg-accent text-accent-foreground border border-border/80 flex items-center justify-center shrink-0">
-                <Receipt className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-muted-foreground">
-                  Voucher reference
-                </div>
-                <div className="text-xs sm:text-sm font-mono font-bold text-foreground truncate">
-                  {formatVoucherId(expense.id)}
-                </div>
-              </div>
+        {/* 1. Framed Cash-Out Voucher Well: Amount + Date */}
+        <div className="rounded-xl border border-border/80 bg-card-elevated/60 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {mode === "edit" && expense
+                  ? `Voucher ${formatVoucherId(expense.id)}`
+                  : "Cash outflow"}
+              </span>
+              {mode === "edit" && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-primary/10 border border-primary/30 text-[10px] font-semibold text-primary">
+                  Editing
+                </span>
+              )}
             </div>
-            <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent border border-border/80 text-[11px] font-semibold text-accent-foreground">
-              <Edit2 className="w-3 h-3" />
-              Edit Mode
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-medium truncate max-w-[180px] ${getCategoryBadgeClass(category)}`}
+            >
+              {getCategoryLabel(category)}
             </span>
           </div>
-        )}
 
-        <div className="space-y-4">
-            {/* 1. Amount (₹) & Expense Date */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <FormField
-                label="Amount (₹)"
-                htmlFor={`${formId}-amount`}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <FormField
+              label="Amount"
+              htmlFor={`${formId}-amount`}
+              required
+              error={fieldErrors.amount}
+              className="sm:col-span-7"
+            >
+              <CurrencyInput
+                id={`${formId}-amount`}
+                value={amount}
+                disabled={isSavedPendingReceipt}
+                showStepper
+                stepAmount={100}
+                minAmount={0}
+                maxAmount={99999999.99}
+                onValueChange={(nextValue) => {
+                  setAmount(nextValue);
+                  if (fieldErrors.amount) {
+                    setFieldErrors((prev) => ({ ...prev, amount: undefined }));
+                  }
+                }}
+                min={0}
+                placeholder="0"
                 required
-                error={fieldErrors.amount}
-              >
-                <MoneyInput
-                  id={`${formId}-amount`}
-                  value={amount}
-                  onChange={(val) => {
-                    setAmount(val);
-                    if (fieldErrors.amount) {
-                      setFieldErrors((prev) => ({ ...prev, amount: undefined }));
-                    }
-                  }}
-                  min={0}
-                  stepAmount={100}
-                  placeholder="0"
-                  required
-                  hasError={Boolean(fieldErrors.amount)}
-                />
-              </FormField>
+                hasError={Boolean(fieldErrors.amount)}
+                aria-invalid={Boolean(fieldErrors.amount) || undefined}
+              />
+            </FormField>
 
-              <FormField
-                label="Expense date"
-                htmlFor={`${formId}-date`}
+            <FormField
+              label="Expense date"
+              htmlFor={`${formId}-date`}
+              required
+              error={fieldErrors.expenseDate}
+              className="sm:col-span-5"
+            >
+              <DateInput
+                id={`${formId}-date`}
+                value={expenseDate}
+                disabled={isSavedPendingReceipt}
+                onChange={(e) => {
+                  setExpenseDate(e.target.value);
+                  if (fieldErrors.expenseDate) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      expenseDate: undefined,
+                    }));
+                  }
+                }}
                 required
-                error={fieldErrors.expenseDate}
-              >
-                <DatePicker
-                  id={`${formId}-date`}
-                  value={expenseDate}
-                  onChange={(iso) => {
-                    setExpenseDate(iso);
-                    if (fieldErrors.expenseDate) {
+                hasError={Boolean(fieldErrors.expenseDate)}
+                aria-invalid={Boolean(fieldErrors.expenseDate) || undefined}
+                aria-label="Expense date"
+              />
+            </FormField>
+          </div>
+        </div>
+
+        {/* 2. Category & Branch (compact row) */}
+        <div
+          className={`grid grid-cols-1 ${
+            branches.length > 1 ? "sm:grid-cols-2" : ""
+          } gap-3`}
+        >
+          <FormField
+            label="Category"
+            htmlFor={`${formId}-category`}
+            required
+          >
+            <NativeSelect
+              id={`${formId}-category`}
+              value={category}
+              disabled={isSavedPendingReceipt}
+              onChange={(e) =>
+                setCategory(e.target.value as ExpenseItem["category"])
+              }
+              aria-label="Expense category"
+            >
+              {EXPENSE_CATEGORIES.map((c) => (
+                <option
+                  key={c.value}
+                  value={c.value}
+                  className="bg-popover text-popover-foreground"
+                >
+                  {c.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </FormField>
+
+          {branches.length > 1 && (
+            <FormField
+              label="Branch"
+              htmlFor={`${formId}-branch`}
+              required
+              error={fieldErrors.branchId}
+            >
+              {mode === "edit" ? (
+                <div className="h-11 md:h-10 px-3 rounded-[10px] border border-border/80 bg-disabled-bg text-sm text-disabled-text flex items-center gap-2 cursor-not-allowed">
+                  <Building2 className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{editBranchName}</span>
+                </div>
+              ) : (
+                <NativeSelect
+                  id={`${formId}-branch`}
+                  value={branchId}
+                  disabled={isSavedPendingReceipt}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    if (fieldErrors.branchId) {
                       setFieldErrors((prev) => ({
                         ...prev,
-                        expenseDate: undefined,
+                        branchId: undefined,
                       }));
                     }
                   }}
                   required
-                  hasError={Boolean(fieldErrors.expenseDate)}
-                  ariaLabel="Expense date"
-                />
-              </FormField>
+                  hasError={Boolean(fieldErrors.branchId)}
+                  aria-invalid={Boolean(fieldErrors.branchId) || undefined}
+                  aria-label="Branch"
+                >
+                  <option
+                    value=""
+                    disabled
+                    className="bg-popover text-popover-foreground"
+                  >
+                    Select branch
+                  </option>
+                  {branches.map((b) => (
+                    <option
+                      key={b.id}
+                      value={b.id}
+                      className="bg-popover text-popover-foreground"
+                    >
+                      {b.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+            </FormField>
+          )}
+        </div>
+
+        {/* 3. Paid Via — Tactile 6-Option Radio Chip Grid */}
+        <FormField label="Paid via" required>
+          <RadioChipGroup
+            name={`${formId}-method`}
+            value={paymentMethod}
+            onChange={(nextMethod) => {
+              if (!isSavedPendingReceipt) {
+                setPaymentMethod(nextMethod);
+              }
+            }}
+            options={PAYMENT_METHOD_OPTIONS}
+            ariaLabel="Payment method"
+            columnsClass="grid-cols-2 sm:grid-cols-3"
+          />
+        </FormField>
+
+        {/* 4. Description / Vendor Note */}
+        <FormField
+          label="Description"
+          htmlFor={`${formId}-description`}
+          optional
+          error={fieldErrors.description}
+          rightMeta={`${description.length} / 500`}
+        >
+          <TextArea
+            id={`${formId}-description`}
+            rows={2}
+            maxLength={500}
+            disabled={isSavedPendingReceipt}
+            placeholder="e.g. Monthly rent, MSEB bill, or vendor note"
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (fieldErrors.description) {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  description: undefined,
+                }));
+              }
+            }}
+            hasError={Boolean(fieldErrors.description)}
+          />
+        </FormField>
+
+        {/* 5. Optional Receipt Attachment (compact single-line toggle until needed) */}
+        {mode === "edit" && expense?.receipt_url ? (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] border border-border/80 bg-card-elevated/60 text-xs">
+            <span className="font-medium text-foreground inline-flex items-center gap-1.5">
+              <Receipt className="w-3.5 h-3.5 text-primary shrink-0" />
+              Receipt evidence attached
+            </span>
+            <span className="text-muted-foreground">Preserved for audit</span>
+          </div>
+        ) : !receiptPanelVisible ? (
+          <button
+            type="button"
+            onClick={() => setShowReceiptUploader(true)}
+            className="w-full h-9 px-3 rounded-[10px] border border-dashed border-border-strong/80 bg-card-elevated/40 hover:bg-hover/60 text-xs font-medium text-muted-foreground hover:text-foreground inline-flex items-center justify-between transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Paperclip className="w-3.5 h-3.5 shrink-0" />
+              Attach bill or receipt photo
+            </span>
+            <span className="text-[11px] opacity-75">Optional</span>
+          </button>
+        ) : (
+          <div className="rounded-[10px] border border-border/80 bg-card-elevated/60 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-foreground inline-flex items-center gap-1.5">
+                <Paperclip className="w-3.5 h-3.5 text-primary shrink-0" />
+                Receipt photo
+              </span>
+              {!stagedReceiptFile && !receiptUploadError && (
+                <button
+                  type="button"
+                  onClick={() => setShowReceiptUploader(false)}
+                  className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Hide
+                </button>
+              )}
             </div>
 
-            {/* 2. Category Icon Tile Grid */}
-            <FormField label="Category" required>
-              <OptionTileGroup
-                options={EXPENSE_CATEGORY_TILE_OPTIONS}
-                value={category as (typeof EXPENSE_CATEGORIES)[number]["value"]}
-                onChange={(val) => setCategory(val)}
-                columns={4}
-                compact
-                ariaLabel="Expense category"
-              />
-            </FormField>
+            <ImageUploadField
+              category="expense_receipt"
+              label="Receipt Image (Optional)"
+              helperText="JPEG, PNG, or WebP. Preserved once attached."
+              gymId={gymId}
+              entityId={
+                mode === "edit" && expense ? expense.id : createdExpenseId
+              }
+              allowRemove={false}
+              captureMode="environment"
+              onStagedFileChange={setStagedReceiptFile}
+              onCommitted={() => {
+                setReceiptUploadError(null);
+                setStagedReceiptFile(null);
+                onSuccess?.();
+                startTransition(() => router.refresh());
+              }}
+            />
 
-            {/* 3. Payment Method Icon Tile Grid */}
-            <FormField label="Payment method" required>
-              <OptionTileGroup
-                options={PAYMENT_METHOD_TILE_OPTIONS}
-                value={paymentMethod}
-                onChange={(val) => setPaymentMethod(val)}
-                columns={3}
-                compact
-                ariaLabel="Payment method"
-              />
-            </FormField>
-
-            {/* 4. Branch (when multi-branch) */}
-            {branches.length > 1 && (
-              <FormField
-                label="Branch"
-                htmlFor={`${formId}-branch`}
-                required
-                error={fieldErrors.branchId}
+            {receiptUploadError && createdExpenseId && stagedReceiptFile && (
+              <div
+                role="alert"
+                className="rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground space-y-2"
               >
-                {mode === "edit" ? (
-                  <div className="h-11 md:h-10 px-3 rounded-[10px] border border-border bg-disabled-bg text-sm text-disabled-text flex items-center gap-2 cursor-not-allowed">
-                    <Building2 className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{editBranchName}</span>
-                  </div>
-                ) : (
-                  <SelectField
-                    id={`${formId}-branch`}
-                    value={branchId}
-                    onChange={(val) => {
-                      setBranchId(val);
-                      if (fieldErrors.branchId) {
-                        setFieldErrors((prev) => ({
-                          ...prev,
-                          branchId: undefined,
-                        }));
+                <p>
+                  Expense recorded, but receipt upload failed:{" "}
+                  <span className="font-semibold">{receiptUploadError}</span>
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={retryingReceipt}
+                    onClick={async () => {
+                      setRetryingReceipt(true);
+                      const retryRes = await uploadStorageImage({
+                        file: stagedReceiptFile,
+                        category: "expense_receipt",
+                        gymId,
+                        entityId: createdExpenseId,
+                      });
+                      setRetryingReceipt(false);
+                      if (retryRes.success) {
+                        setReceiptUploadError(null);
+                        setStagedReceiptFile(null);
+                        onClose();
+                        onSuccess?.();
+                        startTransition(() => router.refresh());
+                      } else {
+                        setReceiptUploadError(
+                          retryRes.error || "Receipt upload failed again."
+                        );
                       }
                     }}
-                    options={branches.map((b) => ({
-                      value: b.id,
-                      label: b.name,
-                    }))}
-                    placeholder="Select branch"
-                    leftIcon={<Building2 className="w-4 h-4" />}
-                    required
-                    hasError={Boolean(fieldErrors.branchId)}
-                    ariaLabel="Branch"
-                  />
-                )}
-              </FormField>
+                    className="min-h-[40px] md:min-h-[32px] px-3 py-1 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-xs disabled:opacity-50 cursor-pointer"
+                  >
+                    {retryingReceipt ? "Retrying..." : "Retry Receipt Upload"}
+                  </button>
+                </div>
+              </div>
             )}
+          </div>
+        )}
 
-            {/* Optional Receipt Image */}
-            <div className="rounded-[11px] border border-border bg-card-elevated p-3 space-y-2">
-              {mode === "edit" && expense?.receipt_url ? (
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
-                    <Receipt className="w-3.5 h-3.5 text-primary shrink-0" />
-                    Receipt evidence attached
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    Preserved for financial audit
-                  </span>
-                </div>
-              ) : (
-                <ImageUploadField
-                  category="expense_receipt"
-                  label="Receipt Image (Optional)"
-                  helperText="JPEG, PNG, or WebP (max 1600px WebP). Preserved once attached."
-                  gymId={gymId}
-                  entityId={mode === "edit" && expense ? expense.id : createdExpenseId}
-                  allowRemove={false}
-                  captureMode="environment"
-                  onStagedFileChange={setStagedReceiptFile}
-                  onCommitted={() => {
-                    setReceiptUploadError(null);
-                    setStagedReceiptFile(null);
-                    onSuccess?.();
-                    startTransition(() => router.refresh());
-                  }}
-                />
-              )}
-
-              {receiptUploadError && createdExpenseId && stagedReceiptFile && (
-                <div
-                  role="alert"
-                  className="rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-foreground space-y-2"
-                >
-                  <p>
-                    Expense recorded, but receipt upload failed:{" "}
-                    <span className="font-semibold">{receiptUploadError}</span>
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={retryingReceipt}
-                      onClick={async () => {
-                        setRetryingReceipt(true);
-                        const retryRes = await uploadStorageImage({
-                          file: stagedReceiptFile,
-                          category: "expense_receipt",
-                          gymId,
-                          entityId: createdExpenseId,
-                        });
-                        setRetryingReceipt(false);
-                        if (retryRes.success) {
-                          setReceiptUploadError(null);
-                          setStagedReceiptFile(null);
-                          onClose();
-                          onSuccess?.();
-                          startTransition(() => router.refresh());
-                        } else {
-                          setReceiptUploadError(
-                            retryRes.error || "Receipt upload failed again."
-                          );
-                        }
-                      }}
-                      className="min-h-[44px] md:min-h-[34px] px-3 py-1 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground font-semibold text-xs disabled:opacity-50 cursor-pointer"
-                    >
-                      {retryingReceipt ? "Retrying..." : "Retry Receipt Upload"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="min-h-[44px] md:min-h-[34px] px-3 py-1 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground font-medium text-xs cursor-pointer"
-                    >
-                      Close
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* 5. Description / Payee Note (Optional) — at the bottom */}
-            <FormField
-              label="Description"
-              htmlFor={`${formId}-description`}
-              optional
-              error={fieldErrors.description}
-              rightMeta={`${description.length} / 500`}
-            >
-              <TextArea
-                id={`${formId}-description`}
-                rows={2}
-                maxLength={500}
-                placeholder="e.g. Monthly gym rent, equipment repair, or vendor note"
-                value={description}
-                onChange={(e) => {
-                  setDescription(e.target.value);
-                  if (fieldErrors.description) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      description: undefined,
-                    }));
-                  }
-                }}
-                hasError={Boolean(fieldErrors.description)}
-              />
-            </FormField>
+        {/* 6. Quiet 1-Line Live Outflow Confirmation Strip */}
+        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-[10px] border border-border/80 bg-card-elevated/60 text-xs">
+          <span className="text-muted-foreground truncate">
+            {getCategoryLabel(category)} ·{" "}
+            {getPaymentMethodLabel(paymentMethod)}
+            {formattedPreviewDate ? ` · ${formattedPreviewDate}` : ""}
+          </span>
+          <span className="font-semibold text-foreground tabular-nums shrink-0">
+            {parsedPreviewAmount > 0
+              ? `−₹${parsedPreviewAmount.toLocaleString("en-IN", {
+                  maximumFractionDigits: 2,
+                })}`
+              : "₹0"}
+          </span>
         </div>
       </form>
-    </ResponsiveMemberDialog>
+    </ResponsiveDialog>
   );
 }
 
@@ -841,7 +955,6 @@ export function EditExpenseModal({
   );
 }
 
-// ============================================================================
 // 3. VIEW EXPENSE VOUCHER MODAL (05-E)
 // ============================================================================
 interface ViewExpenseModalProps {

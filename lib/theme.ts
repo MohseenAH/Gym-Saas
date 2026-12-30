@@ -28,19 +28,19 @@ export const THEME_CONFIGS: Record<
 > = {
   "titanium-chalk": {
     label: "Titanium Chalk",
-    description: "Crisp architectural chalk-white with sharp zinc contrast (Default Light).",
+    description: "Crisp architectural chalk-white with light rail and zinc contrast.",
     primaryColor: "#18181B",
     bgTone: "#F4F5F7",
     mode: "light",
     swatchColors: ["#FFFFFF", "#18181B"],
   },
-  "glacier-frost": {
-    label: "Glacier Frost",
-    description: "Clean, crisp sapphire & glacier-white SaaS.",
-    primaryColor: "#2563EB",
-    bgTone: "#E6EFF8",
+  "ember-white": {
+    label: "Ember White",
+    description: "Warm-white canvas paired with a charcoal rail and ember orange accents.",
+    primaryColor: "#C2410C",
+    bgTone: "#F6F5F2",
     mode: "light",
-    swatchColors: ["#FFFFFF", "#2563EB"],
+    swatchColors: ["#FFFFFF", "#C2410C"],
   },
   "obsidian-champagne": {
     label: "Obsidian Champagne",
@@ -85,8 +85,8 @@ export function normalizeTheme(rawTheme: string | null | undefined): ThemeId {
   ) {
     return "titanium-chalk";
   }
-  if (rawTheme === "glacier-slate") {
-    return "glacier-frost";
+  if (rawTheme === "glacier-frost" || rawTheme === "glacier-slate") {
+    return "ember-white";
   }
   if (rawTheme === "electric-sapphire" || rawTheme === "arctic-titanium") {
     return "obsidian-ember";

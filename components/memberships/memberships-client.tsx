@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState, startTransition, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, startTransition, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { SelectField } from "@/components/ui/select-field";
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,7 +13,6 @@ import {
   Layers,
   Plus,
   Search,
-  Sparkles,
   Tag,
   UserCheck,
   UserPlus,
@@ -31,6 +29,7 @@ import {
 import { formatDisplayDate, getInitials } from "@/lib/member-form-utils";
 import { getTodayIST } from "@/lib/utils";
 import { OFFERS_ENABLED } from "@/lib/navigation/app-nav";
+import { validatePaymentsReturnTo } from "@/lib/navigation/payments-return-to";
 import { OfferItem } from "@/lib/validations/offers";
 import {
   ManageMembershipModal,
@@ -43,12 +42,18 @@ import {
 import {
   AssignMembershipModal,
   AssignableMember,
+  buildMemberAssignmentEligibilityMap,
 } from "./assign-membership-modal";
-import {
-  BulkAssignModal,
-  AssignableUnassignedMember,
-} from "./bulk-assign-modal";
 import { RenewMembershipModal } from "@/components/members/renew-membership-modal";
+
+export interface AssignableUnassignedMember {
+  id: string;
+  fullName: string;
+  phone: string;
+  branchId: string;
+  branchName: string;
+  createdAt?: string;
+}
 
 export interface MembershipItem {
   id: string;
@@ -263,6 +268,17 @@ function MembershipKpiTile({
   );
 }
 
+export function isMembershipEligibleForRenewalHandoff(
+  membership: Pick<MembershipItem, "status" | "isUpcoming" | "isExpiringSoon">
+): boolean {
+  if (membership.status === "expired") return true;
+  return (
+    membership.status === "active" &&
+    !membership.isUpcoming &&
+    membership.isExpiringSoon
+  );
+}
+
 function getInitialFilterTab(
   initialTab: MembershipsClientProps["initialTab"]
 ): MembershipFilterTab {
@@ -326,7 +342,6 @@ export function MembershipsClient({
   // Modals state
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [manageModalOpen, setManageModalOpen] = useState(false);
-  const [bulkAssignModalOpen, setBulkAssignModalOpen] = useState(false);
   const [createPlanModalOpen, setCreatePlanModalOpen] = useState(false);
   const [createOfferModalOpen, setCreateOfferModalOpen] = useState(false);
   const [targetMembership, setTargetMembership] =
@@ -336,10 +351,147 @@ export function MembershipsClient({
   const [preselectedMemberId, setPreselectedMemberId] = useState<
     string | undefined
   >(undefined);
+  const consumedAutoOpenRef = useRef<string | null>(null);
+  const pendingHandoffRef = useRef<{
+    kind: "assign" | "renew";
+    returnTo: string | null;
+    succeeded: boolean;
+  } | null>(null);
   const [notification, setNotification] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const requestedAction = searchParams.get("action");
+  const requestedMemberId = searchParams.get("memberId");
+  const requestedMembershipId = searchParams.get("membershipId");
+  const requestedReturnToRaw = searchParams.get("returnTo");
+
+  function stripHandoffQueryParams() {
+    const cleaned = new URLSearchParams(searchParams.toString());
+    cleaned.delete("action");
+    cleaned.delete("memberId");
+    cleaned.delete("membershipId");
+    cleaned.delete("returnTo");
+    const nextUrl = cleaned.toString()
+      ? `/app/${gymId}/memberships?${cleaned.toString()}`
+      : `/app/${gymId}/memberships`;
+    router.replace(nextUrl);
+  }
+
+  useEffect(() => {
+    if (requestedAction !== "assign" && requestedAction !== "renew") return;
+    if (!requestedMemberId) return;
+
+    const key = `${requestedAction}|${requestedMemberId}|${requestedMembershipId || ""}|${requestedReturnToRaw || ""}`;
+    if (consumedAutoOpenRef.current === key) return;
+    consumedAutoOpenRef.current = key;
+
+    const safeReturn = validatePaymentsReturnTo(requestedReturnToRaw, gymId);
+
+    if (!canManageMembers) {
+      stripHandoffQueryParams();
+      return;
+    }
+
+    if (requestedAction === "assign") {
+      pendingHandoffRef.current = {
+        kind: "assign",
+        returnTo: safeReturn,
+        succeeded: false,
+      };
+      queueMicrotask(() => {
+        setPreselectedMemberId(requestedMemberId);
+        setAssignModalOpen(true);
+      });
+      return;
+    }
+
+    // Renew handoff: verify exact contract exists in authorized branch scope and is eligible
+    const matchedContract = requestedMembershipId
+      ? memberships.find(
+          (m) => m.id === requestedMembershipId && m.memberId === requestedMemberId
+        ) || null
+      : null;
+
+    if (!matchedContract || !isMembershipEligibleForRenewalHandoff(matchedContract)) {
+      stripHandoffQueryParams();
+      queueMicrotask(() => {
+        setNotification({
+          type: "error",
+          text: "This membership is not available for renewal in your current branch access.",
+        });
+      });
+      setTimeout(() => setNotification(null), 5000);
+      return;
+    }
+
+    pendingHandoffRef.current = {
+      kind: "renew",
+      returnTo: safeReturn,
+      succeeded: false,
+    };
+    queueMicrotask(() => {
+      setRenewTargetMembership(matchedContract);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    requestedAction,
+    requestedMemberId,
+    requestedMembershipId,
+    requestedReturnToRaw,
+    canManageMembers,
+    memberships,
+    gymId,
+  ]);
+
+  function finishHandoffFlow(opts: {
+    kind: "assign" | "renew";
+    succeeded: boolean;
+    message?: string;
+  }) {
+    const activeHandoff =
+      pendingHandoffRef.current?.kind === opts.kind
+        ? pendingHandoffRef.current
+        : null;
+    if (activeHandoff) {
+      activeHandoff.succeeded = opts.succeeded;
+    }
+    pendingHandoffRef.current = null;
+
+    if (activeHandoff?.returnTo) {
+      router.replace(activeHandoff.returnTo);
+      if (opts.succeeded) {
+        router.refresh();
+      }
+      return;
+    }
+
+    if (requestedAction === opts.kind) {
+      stripHandoffQueryParams();
+    }
+
+    if (opts.succeeded && opts.message) {
+      showMessage("success", opts.message);
+      startTransition(() => {
+        router.refresh();
+      });
+    }
+  }
+
+  function scheduleCancelHandoff(kind: "assign" | "renew") {
+    const snapshot =
+      pendingHandoffRef.current?.kind === kind ? pendingHandoffRef.current : null;
+    if (!snapshot) return;
+    // Assign/Renew modals invoke onClose() immediately before onSuccess() on success.
+    // Defer cancel cleanup by one microtask so onSuccess() can mark succeeded = true.
+    queueMicrotask(() => {
+      if (snapshot.succeeded) return;
+      if (pendingHandoffRef.current === snapshot) {
+        finishHandoffFlow({ kind, succeeded: false });
+      }
+    });
+  }
 
   const isMultiBranch = branches.length > 1;
   const scopeLabel =
@@ -423,7 +575,6 @@ export function MembershipsClient({
 
       if (
         m.status !== "cancelled" &&
-        m.status !== "frozen" &&
         m.isBalanceKnown !== false &&
         typeof m.totalDue === "number" &&
         m.totalDue > 0
@@ -461,7 +612,6 @@ export function MembershipsClient({
       } else if (filterTab === "pending") {
         if (
           m.status === "cancelled" ||
-          m.status === "frozen" ||
           m.isBalanceKnown === false ||
           typeof m.totalDue !== "number" ||
           m.totalDue <= 0
@@ -520,6 +670,11 @@ export function MembershipsClient({
     return combinedRecords.slice(start, start + itemsPerPage);
   }, [combinedRecords, safePage]);
 
+  const memberEligibilityById = useMemo(
+    () => buildMemberAssignmentEligibilityMap(memberships),
+    [memberships]
+  );
+
   const selectedPlanObject = useMemo(
     () =>
       selectedPlanFilterId
@@ -527,27 +682,6 @@ export function MembershipsClient({
         : null,
     [selectedPlanFilterId, detailedPlans]
   );
-
-  const bulkPlans = useMemo(() => {
-    if (detailedPlans && detailedPlans.length > 0) {
-      return detailedPlans.map((p) => ({
-        id: p.id,
-        name: p.name,
-        price: p.price,
-        durationDays: p.durationDays,
-        branchId: p.branchId,
-        isActive: p.isActive,
-      }));
-    }
-    return plans.map((p) => ({
-      id: p.id,
-      name: p.name,
-      price: p.price,
-      durationDays: p.durationDays,
-      branchId: selectedBranchId || "",
-      isActive: true,
-    }));
-  }, [detailedPlans, plans, selectedBranchId]);
 
   function handleOpenManagePlan(membership: MembershipItem) {
     setTargetMembership(membership);
@@ -713,17 +847,6 @@ export function MembershipsClient({
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             {viewMode === "overview" && canManageMembers && (
               <>
-                {unassignedMembers.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setBulkAssignModalOpen(true)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-warning-border bg-warning-bg text-warning-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>Bulk assign ({unassignedMembers.length})</span>
-                  </button>
-                )}
-
                 <button
                   type="button"
                   onClick={() => {
@@ -1486,43 +1609,43 @@ export function MembershipsClient({
 
               <div className="flex items-center gap-2">
                 <div className="w-[185px] shrink-0">
-                  <SelectField
+                  <select
                     value={filterTab}
-                    onChange={(val) => {
-                      setFilterTab(val as MembershipFilterTab);
+                    onChange={(e) => {
+                      setFilterTab(e.target.value as MembershipFilterTab);
                       setCurrentPage(1);
                     }}
-                    ariaLabel="Filter membership status"
-                    className="h-[40px] md:h-[40px] text-xs font-semibold"
-                    options={[
-                      {
-                        value: "all",
-                        label: `All records (${stats.total + unassignedMembers.length})`,
-                      },
-                      { value: "active", label: `Active (${stats.active})` },
-                      { value: "expiring", label: `Expiring (${stats.expiring})` },
-                      { value: "expired", label: `Expired (${stats.expired})` },
-                      ...(stats.trial > 0
-                        ? [{ value: "trial", label: `Trial (${stats.trial})` }]
-                        : []),
-                      ...(unassignedMembers.length > 0
-                        ? [
-                            {
-                              value: "unassigned",
-                              label: `Unassigned (${unassignedMembers.length})`,
-                            },
-                          ]
-                        : []),
-                      ...(stats.pendingPayment > 0
-                        ? [
-                            {
-                              value: "pending",
-                              label: `Payment pending (${stats.pendingPayment})`,
-                            },
-                          ]
-                        : []),
-                    ]}
-                  />
+                    aria-label="Filter membership status"
+                    className="w-full h-[40px] px-3 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                  >
+                    <option value="all" className="bg-popover text-popover-foreground">
+                      All records ({stats.total + unassignedMembers.length})
+                    </option>
+                    <option value="active" className="bg-popover text-popover-foreground">
+                      Active ({stats.active})
+                    </option>
+                    <option value="expiring" className="bg-popover text-popover-foreground">
+                      Expiring ({stats.expiring})
+                    </option>
+                    <option value="expired" className="bg-popover text-popover-foreground">
+                      Expired ({stats.expired})
+                    </option>
+                    {stats.trial > 0 && (
+                      <option value="trial" className="bg-popover text-popover-foreground">
+                        Trial ({stats.trial})
+                      </option>
+                    )}
+                    {unassignedMembers.length > 0 && (
+                      <option value="unassigned" className="bg-popover text-popover-foreground">
+                        Unassigned ({unassignedMembers.length})
+                      </option>
+                    )}
+                    {stats.pendingPayment > 0 && (
+                      <option value="pending" className="bg-popover text-popover-foreground">
+                        Payment pending ({stats.pendingPayment})
+                      </option>
+                    )}
+                  </select>
                 </div>
               </div>
             </div>
@@ -1783,20 +1906,18 @@ export function MembershipsClient({
           isActive: p.isActive,
         }))}
         initialMemberId={preselectedMemberId}
+        eligibilityByMemberId={memberEligibilityById}
         isOpen={assignModalOpen}
         onClose={() => {
           setAssignModalOpen(false);
           setPreselectedMemberId(undefined);
+          scheduleCancelHandoff("assign");
         }}
         onSuccess={(result) => {
-          setAssignModalOpen(false);
-          setPreselectedMemberId(undefined);
-          showMessage(
-            "success",
-            `Assigned "${result.planName}" to ${result.memberName}!`
-          );
-          startTransition(() => {
-            router.refresh();
+          finishHandoffFlow({
+            kind: "assign",
+            succeeded: true,
+            message: `Assigned "${result.planName}" to ${result.memberName}!`,
           });
         }}
       />
@@ -1857,37 +1978,21 @@ export function MembershipsClient({
               : plans
           }
           isOpen={true}
-          onClose={() => setRenewTargetMembership(null)}
-          onSuccess={(result) => {
+          onClose={() => {
             setRenewTargetMembership(null);
-            showMessage(
-              "success",
-              `Renewed "${result.planName}" for ${renewTargetMembership.memberName}!`
-            );
-            startTransition(() => {
-              router.refresh();
+            scheduleCancelHandoff("renew");
+          }}
+          onSuccess={(result) => {
+            const targetName = renewTargetMembership.memberName;
+            setRenewTargetMembership(null);
+            finishHandoffFlow({
+              kind: "renew",
+              succeeded: true,
+              message: `Renewed "${result.planName}" for ${targetName}!`,
             });
           }}
         />
       )}
-
-      <BulkAssignModal
-        gymId={gymId}
-        selectedMembers={unassignedMembers}
-        plans={bulkPlans}
-        isOpen={bulkAssignModalOpen}
-        onClose={() => setBulkAssignModalOpen(false)}
-        onSuccess={() => {
-          setBulkAssignModalOpen(false);
-          showMessage(
-            "success",
-            "Bulk plan assignment completed successfully!"
-          );
-          startTransition(() => {
-            router.refresh();
-          });
-        }}
-      />
     </div>
   );
 }

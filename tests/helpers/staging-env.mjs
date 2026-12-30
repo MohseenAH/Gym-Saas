@@ -67,9 +67,27 @@ export function verifyStagingJwt(token, expectedRole, nowSec = Date.now() / 1000
   return payload;
 }
 
+function isModernPublishableKey(value) {
+  return typeof value === "string" && value.startsWith("sb_publishable_") && value.length >= 20;
+}
+
+function isModernSecretKey(value) {
+  return typeof value === "string" && value.startsWith("sb_secret_") && value.length >= 20;
+}
+
+function verifyStagingKey(token, expectedRole, nowSec = Date.now() / 1000) {
+  if (expectedRole === "anon" && isModernPublishableKey(token)) {
+    return { modern: true, role: "publishable" };
+  }
+  if (expectedRole === "service_role" && isModernSecretKey(token)) {
+    return { modern: true, role: "secret" };
+  }
+  return verifyStagingJwt(token, expectedRole, nowSec);
+}
+
 /**
- * Fails closed unless explicit staging project config, matching JWTs, clean env boundaries,
- * and optional per-suite approval are verified. Never falls back to `.env.local`.
+ * Fails closed unless explicit staging project config, matching keys (modern sb_* or legacy JWT),
+ * clean env boundaries, and optional per-suite approval are verified. Never falls back to `.env.local`.
  * @param {{
  *   vars?: Record<string, string | undefined>;
  *   stagingFile?: Record<string, string | undefined> | null;
@@ -89,17 +107,28 @@ export function assertStagingEnvironment({
   expectedApproval,
   allowedApprovalValues,
 } = {}) {
-  const url = vars.TEST_SUPABASE_URL ?? stagingFile?.TEST_SUPABASE_URL;
-  const anonKey = vars.TEST_SUPABASE_ANON_KEY ?? stagingFile?.TEST_SUPABASE_ANON_KEY;
+  const url =
+    vars.TEST_SUPABASE_URL ??
+    vars.NEXT_PUBLIC_SUPABASE_URL ??
+    stagingFile?.TEST_SUPABASE_URL ??
+    stagingFile?.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey =
+    vars.TEST_SUPABASE_ANON_KEY ??
+    vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+    stagingFile?.TEST_SUPABASE_ANON_KEY ??
+    stagingFile?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const serviceKey =
-    vars.TEST_SUPABASE_SERVICE_ROLE_KEY ?? stagingFile?.TEST_SUPABASE_SERVICE_ROLE_KEY;
+    vars.TEST_SUPABASE_SERVICE_ROLE_KEY ??
+    vars.SUPABASE_SECRET_KEY ??
+    stagingFile?.TEST_SUPABASE_SERVICE_ROLE_KEY ??
+    stagingFile?.SUPABASE_SECRET_KEY;
   const confirm =
     vars.CONFIRM_ISOLATED_TEST_PROJECT ?? stagingFile?.CONFIRM_ISOLATED_TEST_PROJECT;
 
   if (!url || !anonKey || confirm !== "YES_ISOLATED_TEST_DB" || (requireServiceKey && !serviceKey)) {
     throw new Error(
-      `Aborted: Isolated staging configuration required (TEST_SUPABASE_URL=${APPROVED_STAGING_ORIGIN}, TEST_SUPABASE_ANON_KEY${
-        requireServiceKey ? ", TEST_SUPABASE_SERVICE_ROLE_KEY" : ""
+      `Aborted: Isolated staging configuration required (NEXT_PUBLIC_SUPABASE_URL=${APPROVED_STAGING_ORIGIN}, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY${
+        requireServiceKey ? ", SUPABASE_SECRET_KEY" : ""
       }, CONFIRM_ISOLATED_TEST_PROJECT=YES_ISOLATED_TEST_DB). Never falls back to .env.local.`
     );
   }
@@ -108,7 +137,7 @@ export function assertStagingEnvironment({
   try {
     parsedOrigin = new URL(url).origin;
   } catch {
-    throw new Error("Aborted: TEST_SUPABASE_URL is malformed.");
+    throw new Error("Aborted: Staging Supabase URL is malformed.");
   }
 
   if (
@@ -121,19 +150,19 @@ export function assertStagingEnvironment({
     );
   }
 
-  verifyStagingJwt(anonKey, "anon");
+  verifyStagingKey(anonKey, "anon");
   if (serviceKey) {
-    verifyStagingJwt(serviceKey, "service_role");
+    verifyStagingKey(serviceKey, "service_role");
     if (serviceKey === anonKey) {
-      throw new Error("Aborted: Anon and service_role credentials must be distinct.");
+      throw new Error("Aborted: Publishable/anon and secret/service_role credentials must be distinct.");
     }
   }
 
   /** @type {Record<string, string>} */
   const app = {
     NEXT_PUBLIC_SUPABASE_URL: APPROVED_STAGING_ORIGIN,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: anonKey,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey,
   };
   if (localOrigin) {
     app.NEXT_PUBLIC_APP_URL = localOrigin;
@@ -148,6 +177,7 @@ export function assertStagingEnvironment({
     CONFIRM_ISOLATED_TEST_PROJECT: "YES_ISOLATED_TEST_DB",
   };
   if (serviceKey) {
+    allowed.SUPABASE_SECRET_KEY = serviceKey;
     allowed.TEST_SUPABASE_SERVICE_ROLE_KEY = serviceKey;
   }
   if (localOrigin) {
@@ -155,9 +185,20 @@ export function assertStagingEnvironment({
   }
 
   for (const source of [vars, ...(stagingFile ? [stagingFile] : [])]) {
+    const isFileSource = source === stagingFile;
     for (const [name, value] of Object.entries(source)) {
       if (value === undefined) continue;
       if (name === "BASE_URL" && value === "/") continue;
+      // Allow the dev-server default origin in .env.staging.local; smoke/e2e always override
+      // app.NEXT_PUBLIC_APP_URL to their isolated loopback localOrigin (3217/3218).
+      if (
+        isFileSource &&
+        localOrigin &&
+        name === "NEXT_PUBLIC_APP_URL" &&
+        value === "http://localhost:3001"
+      ) {
+        continue;
+      }
       if (CONFLICTING_ENV_RE.test(name)) {
         if (!Object.hasOwn(allowed, name) || value !== allowed[name]) {
           throw new Error(

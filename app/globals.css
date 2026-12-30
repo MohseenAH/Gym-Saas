@@ -59,6 +59,7 @@
   --color-destructive-bg: var(--destructive-bg);
   --color-destructive-border: var(--destructive-border);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-solid-foreground: var(--destructive-solid-foreground);
   --color-info: var(--info);
   --color-info-bg: var(--info-bg);
   --color-info-border: var(--info-border);
@@ -131,6 +132,16 @@ input, select, textarea {
   font-family: inherit;
 }
 
+/* Hide native number input spinners on currency fields */
+.no-spinners::-webkit-outer-spin-button,
+.no-spinners::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spinners {
+  -moz-appearance: textfield;
+}
+
 /* Scoped flex-shrink protection for Lucide UI icons inside interactive controls */
 :where(button, a, [role="button"], label) svg.lucide {
   flex-shrink: 0;
@@ -201,9 +212,22 @@ select:-webkit-autofill {
   line-height: 1.5rem !important;
 }
 
+/* Scoped manual theme-switch transition (180ms ease, skipped under reduced-motion) */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-switching,
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition-property: background-color, border-color, color !important;
+    transition-duration: 180ms !important;
+    transition-timing-function: ease !important;
+  }
+}
+
 /* ==========================================================================
    GymApra V2 — Final 4 Solid Color Themes (2 Light + 2 Dark)
-   Clean Linear + Vercel solid surface hierarchy, >= 4.5:1 text contrast
+   Clean Linear + Vercel solid surface hierarchy, >= 4.5:1 text contrast,
+   >= 3:1 input border contrast, separate solid-button foregrounds
    ========================================================================== */
 
 /* 1. Light — Default Light Theme: Titanium Chalk (Aliases: emerald-mist, alpine-jade) */
@@ -211,9 +235,11 @@ select:-webkit-autofill {
 html[data-theme="titanium-chalk"],
 html[data-theme="emerald-mist"],
 html[data-theme="alpine-jade"],
+html[data-theme="ember-white"] [data-auth-surface],
 html[data-theme="glacier-frost"] [data-auth-surface],
 html[data-theme="glacier-slate"] [data-auth-surface] {
   color-scheme: light;
+  accent-color: var(--primary);
   --background: #F4F5F7;
   --canvas: #F7F8FA;
   --topbar: #FFFFFF;
@@ -225,22 +251,23 @@ html[data-theme="glacier-slate"] [data-auth-surface] {
   --popover: #FFFFFF;
   --popover-foreground: #09090B;
   --input-bg: #FFFFFF;
-  --sidebar: #18181B;
-  --sidebar-surface: #222226;
-  --sidebar-accent: #2E2E33;
-  --sidebar-hover: #27272A;
-  --sidebar-border: #2E2E35;
-  --sidebar-foreground: #FFFFFF;
-  --sidebar-active-foreground: #FFFFFF;
-  --sidebar-muted: #D4D4D8;
+  /* Light architectural rail */
+  --sidebar: #FAFAFB;
+  --sidebar-surface: #FFFFFF;
+  --sidebar-accent: #E8E8EC;
+  --sidebar-hover: #F0F0F3;
+  --sidebar-border: #E4E4E7;
+  --sidebar-foreground: #09090B;
+  --sidebar-active-foreground: #09090B;
+  --sidebar-muted: #52525B;
   --foreground: #09090B;
   --text-secondary: #3F3F46;
   --muted: #F0F1F4;
   --muted-foreground: #52525B;
   --border: #E4E4E7;
-  --border-strong: #D4D4D8;
+  --border-strong: #71717A;
   --divider: #EBECEF;
-  --input: #D4D4D8;
+  --input: #8B8B93;
   --primary: #18181B;
   --primary-hover: #27272A;
   --primary-foreground: #FFFFFF;
@@ -262,11 +289,12 @@ html[data-theme="glacier-slate"] [data-auth-surface] {
   --warning: #B45309;
   --warning-bg: #FFFBEB;
   --warning-border: #FDE68A;
-  --warning-foreground: #B45309;
+  --warning-foreground: #92400E;
   --destructive: #DC2626;
   --destructive-bg: #FEF2F2;
   --destructive-border: #FECACA;
   --destructive-foreground: #B91C1C;
+  --destructive-solid-foreground: #FFFFFF;
   --info: #1D4ED8;
   --info-bg: #EFF6FF;
   --info-border: #BFDBFE;
@@ -289,51 +317,54 @@ html[data-theme="glacier-slate"] [data-auth-surface] {
   --radius: 0.625rem;
 }
 
-/* 2. Light — Glacier Frost (Aliases: glacier-slate) */
+/* 2. Light — Ember White (Aliases: glacier-frost, glacier-slate) */
+html[data-theme="ember-white"],
 html[data-theme="glacier-frost"],
 html[data-theme="glacier-slate"] {
   color-scheme: light;
-  --background: #E6EFF8;
-  --canvas: #EEF4FB;
+  accent-color: var(--primary);
+  --background: #F6F5F2;
+  --canvas: #FAF9F7;
   --topbar: #FFFFFF;
   --mobile-nav: #FFFFFF;
   --card: #FFFFFF;
-  --card-elevated: #F7FAFE;
-  --card-foreground: #10243E;
+  --card-elevated: #FBF9F6;
+  --card-foreground: #1A1816;
   --modal: #FFFFFF;
   --popover: #FFFFFF;
-  --popover-foreground: #10243E;
+  --popover-foreground: #1A1816;
   --input-bg: #FFFFFF;
-  --sidebar: #10243E;
-  --sidebar-surface: #173254;
-  --sidebar-accent: #234C78;
-  --sidebar-hover: #1B3B61;
-  --sidebar-border: #1F4068;
-  --sidebar-foreground: #FFFFFF;
-  --sidebar-active-foreground: #FFFFFF;
-  --sidebar-muted: #BFDBFE;
-  --foreground: #10243E;
-  --text-secondary: #234164;
-  --muted: #DCE9F6;
-  --muted-foreground: #3A5472;
-  --border: #C5D9EC;
-  --border-strong: #9FC0DF;
-  --divider: #D6E5F3;
-  --input: #B6CEE5;
-  --primary: #2563EB;
-  --primary-hover: #1D4ED8;
+  /* Warm charcoal rail */
+  --sidebar: #1A1816;
+  --sidebar-surface: #25221F;
+  --sidebar-accent: #2E251F;
+  --sidebar-hover: #292420;
+  --sidebar-border: #332E29;
+  --sidebar-foreground: #FAF7F2;
+  --sidebar-active-foreground: #FDBA74;
+  --sidebar-muted: #C2B9AF;
+  --foreground: #1A1816;
+  --text-secondary: #3E3A35;
+  --muted: #EFECE6;
+  --muted-foreground: #57524B;
+  --border: #E5E0D8;
+  --border-strong: #736C64;
+  --divider: #ECE8E1;
+  --input: #8C857D;
+  --primary: #C2410C;
+  --primary-hover: #9A3412;
   --primary-foreground: #FFFFFF;
-  --secondary: #DCE9F6;
-  --secondary-hover: #CEE0F2;
-  --secondary-foreground: #10243E;
-  --accent: #E8F0FE;
-  --accent-foreground: #1D4ED8;
-  --hover: #E6F0FA;
-  --active: #D4E4F4;
-  --selected: #DFECFA;
-  --ring: #2563EB;
-  --disabled-bg: #E3EDF7;
-  --disabled-text: #4C6582;
+  --secondary: #EFECE6;
+  --secondary-hover: #E6E1D9;
+  --secondary-foreground: #1A1816;
+  --accent: #FFF1E6;
+  --accent-foreground: #9A3412;
+  --hover: #F4F1EC;
+  --active: #EAE5DC;
+  --selected: #FCEEE2;
+  --ring: #C2410C;
+  --disabled-bg: #F2EFEA;
+  --disabled-text: #6E675F;
   --success: #15803D;
   --success-bg: #ECFDF3;
   --success-border: #BBF7D0;
@@ -341,36 +372,38 @@ html[data-theme="glacier-slate"] {
   --warning: #B45309;
   --warning-bg: #FFFBEB;
   --warning-border: #FDE68A;
-  --warning-foreground: #B45309;
+  --warning-foreground: #92400E;
   --destructive: #DC2626;
   --destructive-bg: #FEF2F2;
   --destructive-border: #FECACA;
   --destructive-foreground: #B91C1C;
+  --destructive-solid-foreground: #FFFFFF;
   --info: #1D4ED8;
   --info-bg: #EFF6FF;
   --info-border: #BFDBFE;
   --info-foreground: #1D4ED8;
-  --chart-1: #2563EB;
-  --chart-2: #0284C7;
+  --chart-1: #C2410C;
+  --chart-2: #0F766E;
   --chart-3: #D97706;
-  --chart-4: #7C3AED;
-  --chart-5: #0D9488;
-  --chart-6: #476484;
-  --chart-grid: #C5D9EC;
-  --chart-axis: #3A5472;
+  --chart-4: #6D28D9;
+  --chart-5: #BE185D;
+  --chart-6: #57524B;
+  --chart-grid: #E5E0D8;
+  --chart-axis: #57524B;
   --chart-tooltip-bg: #FFFFFF;
-  --chart-tooltip-border: #C5D9EC;
-  --chart-tooltip-text: #10243E;
-  --chart-legend-text: #234164;
-  --shadow-card: 0 1px 2px rgba(16, 36, 62, 0.05);
-  --shadow-elevated: 0 4px 12px rgba(16, 36, 62, 0.08);
-  --shadow-popover: 0 10px 28px rgba(16, 36, 62, 0.12);
+  --chart-tooltip-border: #E5E0D8;
+  --chart-tooltip-text: #1A1816;
+  --chart-legend-text: #3E3A35;
+  --shadow-card: 0 1px 2px rgba(26, 24, 22, 0.05);
+  --shadow-elevated: 0 4px 12px rgba(26, 24, 22, 0.07);
+  --shadow-popover: 0 10px 28px rgba(26, 24, 22, 0.10);
   --radius: 0.625rem;
 }
 
 /* 3. Dark — Obsidian Champagne */
 html[data-theme="obsidian-champagne"] {
   color-scheme: dark;
+  accent-color: var(--primary);
   --background: #111111;
   --canvas: #141414;
   --topbar: #161616;
@@ -386,18 +419,18 @@ html[data-theme="obsidian-champagne"] {
   --sidebar-surface: #141414;
   --sidebar-accent: #2E271C;
   --sidebar-hover: #1B1B1B;
-  --sidebar-border: #222222;
+  --sidebar-border: #242424;
   --sidebar-foreground: #F5F5F4;
-  --sidebar-active-foreground: #F5F5F4;
+  --sidebar-active-foreground: #E2C693;
   --sidebar-muted: #B5AFA9;
   --foreground: #F5F5F4;
   --text-secondary: #D6D3D1;
   --muted: #262626;
   --muted-foreground: #A8A29E;
   --border: #2E2E2E;
-  --border-strong: #3F3F3F;
+  --border-strong: #4A4640;
   --divider: #262626;
-  --input: #363636;
+  --input: #757068;
   --primary: #C9A66B;
   --primary-hover: #D6B77E;
   --primary-foreground: #141414;
@@ -405,7 +438,7 @@ html[data-theme="obsidian-champagne"] {
   --secondary-hover: #303030;
   --secondary-foreground: #F5F5F4;
   --accent: #2E271C;
-  --accent-foreground: #D6B77E;
+  --accent-foreground: #E2C693;
   --hover: #252525;
   --active: #2E2E2E;
   --selected: #2E271C;
@@ -424,6 +457,7 @@ html[data-theme="obsidian-champagne"] {
   --destructive-bg: #2E1517;
   --destructive-border: #542226;
   --destructive-foreground: #F87171;
+  --destructive-solid-foreground: #FFFFFF;
   --info: #38BDF8;
   --info-bg: #122638;
   --info-border: #1E405E;
@@ -437,7 +471,7 @@ html[data-theme="obsidian-champagne"] {
   --chart-grid: #2E2E2E;
   --chart-axis: #A8A29E;
   --chart-tooltip-bg: #222222;
-  --chart-tooltip-border: #3F3F3F;
+  --chart-tooltip-border: #4A4640;
   --chart-tooltip-text: #F5F5F4;
   --chart-legend-text: #D6D3D1;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
@@ -452,6 +486,7 @@ html[data-theme="electric-sapphire"],
 html[data-theme="arctic-titanium"],
 html[data-theme="obsidian-champagne"] [data-auth-surface] {
   color-scheme: dark;
+  accent-color: var(--primary);
   --background: #0E0E10;
   --canvas: #121214;
   --topbar: #151517;
@@ -467,18 +502,18 @@ html[data-theme="obsidian-champagne"] [data-auth-surface] {
   --sidebar-surface: #131315;
   --sidebar-accent: #2D1B0F;
   --sidebar-hover: #17171A;
-  --sidebar-border: #202024;
+  --sidebar-border: #232328;
   --sidebar-foreground: #FAFAFA;
-  --sidebar-active-foreground: #FF7A26;
+  --sidebar-active-foreground: #FF8A3D;
   --sidebar-muted: #A1A1AA;
   --foreground: #FAFAFA;
   --text-secondary: #D4D4D8;
   --muted: #242428;
   --muted-foreground: #A1A1AA;
   --border: #2C2C31;
-  --border-strong: #3D3D44;
+  --border-strong: #4A4A54;
   --divider: #232328;
-  --input: #34343B;
+  --input: #6D6D78;
   --primary: #FF6500;
   --primary-hover: #FF7A26;
   --primary-foreground: #09090A;
@@ -486,7 +521,7 @@ html[data-theme="obsidian-champagne"] [data-auth-surface] {
   --secondary-hover: #2E2E34;
   --secondary-foreground: #FAFAFA;
   --accent: #2D1B0F;
-  --accent-foreground: #FF7A26;
+  --accent-foreground: #FF8A3D;
   --hover: #222226;
   --active: #2C2C32;
   --selected: #2D1B0F;
@@ -505,6 +540,7 @@ html[data-theme="obsidian-champagne"] [data-auth-surface] {
   --destructive-bg: #2E1517;
   --destructive-border: #542226;
   --destructive-foreground: #F87171;
+  --destructive-solid-foreground: #FFFFFF;
   --info: #38BDF8;
   --info-bg: #122638;
   --info-border: #1E405E;
@@ -518,7 +554,7 @@ html[data-theme="obsidian-champagne"] [data-auth-surface] {
   --chart-grid: #2C2C31;
   --chart-axis: #A1A1AA;
   --chart-tooltip-bg: #202024;
-  --chart-tooltip-border: #3D3D44;
+  --chart-tooltip-border: #4A4A54;
   --chart-tooltip-text: #FAFAFA;
   --chart-legend-text: #D4D4D8;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);

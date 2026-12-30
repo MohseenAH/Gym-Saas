@@ -10,7 +10,6 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { SelectField } from "@/components/ui/select-field";
 import {
   CANONICAL_MIGRATION_HEADERS,
   HEADER_KEY_BY_FIELD,
@@ -75,18 +74,22 @@ export function MigrationUploadStep({
             <span>Destination branch</span>
           </div>
           <div className="w-full sm:w-[220px]">
-            <SelectField
-              ariaLabel="Destination branch"
+            <select
+              aria-label="Destination branch"
               value={selectedBranchId}
               disabled={isPreviewing}
-              placeholder="Select branch…"
-              className="h-9 md:h-9 text-xs font-medium"
-              onChange={onBranchChange}
-              options={branches.map((b) => ({
-                value: b.id,
-                label: b.name,
-              }))}
-            />
+              onChange={(e) => onBranchChange(e.target.value)}
+              className="w-full h-9 px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer disabled:opacity-60"
+            >
+              <option value="" disabled className="bg-popover text-popover-foreground">
+                Select branch…
+              </option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id} className="bg-popover text-popover-foreground">
+                  {b.name}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       )}
@@ -208,17 +211,21 @@ export function MigrationUploadStep({
                     {label}
                     {isRequired && <span className="text-destructive-foreground ml-0.5">*</span>}
                   </label>
-                  <SelectField
-                    ariaLabel={`Map column for ${label}`}
+                  <select
+                    aria-label={`Map column for ${label}`}
                     value={columnMapping[field] || ""}
-                    placeholder={isRequired ? "Select column…" : "Skip column"}
-                    className="h-9 md:h-9 text-xs"
-                    onChange={(val) => onColumnMappingChange(field, val)}
-                    options={[
-                      ...(isRequired ? [] : [{ value: "", label: "Skip column" }]),
-                      ...detectedHeaders.map((h) => ({ value: h, label: h })),
-                    ]}
-                  />
+                    onChange={(e) => onColumnMappingChange(field, e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-[10px] border border-input bg-input-bg text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                  >
+                    <option value="" disabled={isRequired} className="bg-popover text-popover-foreground">
+                      {isRequired ? "Select column…" : "Skip column"}
+                    </option>
+                    {detectedHeaders.map((h) => (
+                      <option key={h} value={h} className="bg-popover text-popover-foreground">
+                        {h}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               );
             })}
@@ -240,7 +247,7 @@ export function MigrationUploadStep({
       {/* Single Compact Template Utility Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 border-t border-border/70">
         <span className="text-[11px] text-muted-foreground">
-          {CANONICAL_MIGRATION_HEADERS.length} standard columns supported
+          Simple 7-column template (extra columns also work)
         </span>
         <div className="flex items-center gap-2">
           <button

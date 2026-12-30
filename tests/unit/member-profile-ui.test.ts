@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemberProfileClient } from "@/components/members/member-profile-client";
+import { PaymentSummaryCard } from "@/components/members/member-profile-overview-cards";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -172,5 +175,90 @@ describe("MemberProfileClient (Module 1)", () => {
     expect(html).not.toContain("Check in today");
     // Identity header pill for Kothrud should not appear when single branch (branch still shown inside Additional info)
     expect(html).not.toContain('bg-muted text-muted-foreground border-border">Kothrud</span>');
+  });
+
+  it("QM-02: PaymentSummaryCard hides Record payment on unknown-only, keeps it on mixed dues, and never shows No dues with unknown balance", () => {
+    const unknownOnly = renderToStaticMarkup(
+      createElement(PaymentSummaryCard, {
+        totalPaid: 0,
+        outstandingDues: 0,
+        isBalanceKnown: false,
+        hasUnknownBalanceContract: true,
+        canRecordPayments: true,
+        onOpenPaymentsTab: () => {},
+        onOpenRecordPayment: () => {},
+      })
+    );
+    expect(unknownOnly).toContain("Not recorded");
+    expect(unknownOnly).toContain("Opening balance not recorded");
+    expect(unknownOnly).not.toContain("Record payment");
+    expect(unknownOnly).not.toContain("No dues");
+
+    const mixedDues = renderToStaticMarkup(
+      createElement(PaymentSummaryCard, {
+        totalPaid: 500,
+        outstandingDues: 1000,
+        isBalanceKnown: true,
+        hasUnknownBalanceContract: true,
+        canRecordPayments: true,
+        onOpenPaymentsTab: () => {},
+        onOpenRecordPayment: () => {},
+      })
+    );
+    expect(mixedDues).toContain("₹1,000");
+    expect(mixedDues).toContain("Unconfirmed balance also present");
+    expect(mixedDues).toContain("Record payment");
+
+    // After final confirmed payment drops dues to ₹0, unresolved unknown balance stays visible
+    const afterFinalConfirmed = renderToStaticMarkup(
+      createElement(PaymentSummaryCard, {
+        totalPaid: 1500,
+        outstandingDues: 0,
+        isBalanceKnown: true,
+        hasUnknownBalanceContract: true,
+        canRecordPayments: true,
+        onOpenPaymentsTab: () => {},
+        onOpenRecordPayment: () => {},
+      })
+    );
+    expect(afterFinalConfirmed).toContain("Not recorded");
+    expect(afterFinalConfirmed).toContain("Opening balance not recorded");
+    expect(afterFinalConfirmed).not.toContain("No dues");
+    expect(afterFinalConfirmed).not.toContain("Record payment");
+  });
+
+  it("QM-02: removes legacy auto-expiry warning from previewBulkImportMembersAction and renders Imported badge in Membership History", () => {
+    const membersAction = fs.readFileSync(
+      path.resolve(process.cwd(), "lib/actions/members.ts"),
+      "utf8"
+    );
+    expect(membersAction).not.toContain("Expiry date auto-calculated from plan duration");
+
+    const profileClient = fs.readFileSync(
+      path.resolve(process.cwd(), "components/members/member-profile-client.tsx"),
+      "utf8"
+    );
+    expect(profileClient).toContain("AssignMembershipModal");
+    expect(profileClient).toContain("handleOpenRenewOrAssign");
+    expect(profileClient).toContain("m.isImported && (");
+    expect(profileClient).toContain("Imported");
+  });
+
+  it("QM-02: displays Not recorded for imported contracts with null agreed_fee and preserves valid fees", () => {
+    const profileClient = fs.readFileSync(
+      path.resolve(process.cwd(), "components/members/member-profile-client.tsx"),
+      "utf8"
+    );
+    const occurrences = profileClient.split("m.isImported && m.agreedFee === null").length - 1;
+    // Both mobile card and desktop table row in Membership History must guard null agreedFee.
+    expect(occurrences).toBe(2);
+    expect(profileClient).toContain('"Not recorded"');
+
+    const profilePage = fs.readFileSync(
+      path.resolve(process.cwd(), "app/app/[gymId]/members/[memberId]/page.tsx"),
+      "utf8"
+    );
+    expect(profilePage).toContain("agreedFee:");
+    expect(profilePage).toContain("m.agreedFee !== null && m.agreedFee !== undefined");
   });
 });

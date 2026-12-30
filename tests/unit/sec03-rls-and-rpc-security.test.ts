@@ -215,6 +215,7 @@ describe("SEC-03.2 & SEC-04 application compatibility callers", () => {
       gymId,
       branchId,
       memberId,
+      membershipId: "44444444-4444-4444-8444-444444444444",
       amount: 1000,
       paymentMethod: "cash",
       paymentStatus: "paid",

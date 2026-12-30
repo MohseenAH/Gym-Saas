@@ -6,6 +6,7 @@ import { ReceiptModal } from "@/components/payments/receipt-modal";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/lib/actions/payments", () => ({
@@ -30,6 +31,150 @@ describe("Module 3 — Payments & Receipts Option B UI", () => {
     }));
     expect(html).toContain("Record payment");
     expect(html).not.toMatch(/Total collected|Collection trend|Collection methods|No payments found|₹0/);
+  });
+
+  it("renders Unconfirmed for unknown opening balance and Settled only for confirmed zero due", () => {
+    const html = renderToStaticMarkup(
+      createElement(PaymentsLedgerClient, {
+        gymId: "gym-1",
+        gymName: "Gym",
+        todayStr: "2026-12-28",
+        branches: [{ id: "b-1", name: "Main" }],
+        members: [],
+        payments: [],
+        initialView: "migrated",
+        migratedBalances: [
+          {
+            membershipId: "ms-unknown",
+            memberId: "m-1",
+            memberName: "Asha Unknown",
+            memberPhone: "9876543210",
+            branchId: "b-1",
+            branchName: "Main",
+            planName: "Monthly",
+            startDate: "2026-12-01",
+            endDate: "2026-12-31",
+            status: "active",
+            agreedFee: null,
+            openingPaidAmount: null,
+            currentDue: null,
+            isBalanceKnown: false,
+          },
+          {
+            membershipId: "ms-settled",
+            memberId: "m-2",
+            memberName: "Vikram Zero",
+            memberPhone: "9876543211",
+            branchId: "b-1",
+            branchName: "Main",
+            planName: "Monthly",
+            startDate: "2026-12-01",
+            endDate: "2026-12-31",
+            status: "active",
+            agreedFee: 1000,
+            openingPaidAmount: 1000,
+            currentDue: 0,
+            isBalanceKnown: true,
+          },
+        ],
+      })
+    );
+    expect(html).toContain("Asha Unknown");
+    expect(html).toContain("Unconfirmed");
+    expect(html).toContain("1 unconfirmed");
+    expect(html).toContain("Vikram Zero");
+    expect(html).toContain("Settled");
+    expect(html).toContain("Current Payments");
+    expect(html).toContain("Opening Balances");
+    expect(html).toContain("Opening dues recovery");
+    expect(html).toContain("Imported balance distribution");
+  });
+
+  it("QM-04: renders Outstanding dues & Verification tabs inside Current Payments, hides Opening Balances for hidden/restricted, and falls back from ?view=migrated", () => {
+    const liveHtml = renderToStaticMarkup(
+      createElement(PaymentsLedgerClient, {
+        gymId: "gym-1",
+        gymName: "Gym",
+        todayStr: "2026-12-29",
+        branches: [{ id: "b-1", name: "Main" }],
+        members: [],
+        payments: [],
+        initialView: "migrated",
+        openingBalancesLifecycle: "hidden",
+      })
+    );
+    expect(liveHtml).toContain("Outstanding dues");
+    expect(liveHtml).toContain("Verification");
+    expect(liveHtml).not.toContain("Opening Balances");
+
+    const emptyBranchHtml = renderToStaticMarkup(
+      createElement(PaymentsLedgerClient, {
+        gymId: "gym-1",
+        gymName: "Gym",
+        todayStr: "2026-12-29",
+        branches: [
+          { id: "b-1", name: "Branch 1" },
+          { id: "b-2", name: "Branch 2" },
+        ],
+        members: [],
+        payments: [],
+        initialView: "migrated",
+        openingBalancesLifecycle: "empty_branch",
+        isBranchScoped: true,
+      })
+    );
+    expect(emptyBranchHtml).toContain("No imported opening balances in this branch");
+    expect(emptyBranchHtml).not.toContain("Completed — Read-only historical archive");
+
+    const completedHtml = renderToStaticMarkup(
+      createElement(PaymentsLedgerClient, {
+        gymId: "gym-1",
+        gymName: "Gym",
+        todayStr: "2026-12-29",
+        branches: [{ id: "b-1", name: "Main" }],
+        members: [],
+        payments: [],
+        initialView: "migrated",
+        openingBalancesLifecycle: "completed",
+        migratedBalances: [
+          {
+            membershipId: "ms-1",
+            memberId: "m-1",
+            memberName: "Settled Member",
+            memberPhone: "9800000001",
+            branchId: "b-1",
+            branchName: "Main",
+            planName: "Monthly",
+            startDate: "2026-12-01",
+            endDate: "2026-12-30",
+            status: "active",
+            agreedFee: 3000,
+            openingPaidAmount: 3000,
+            openingDueAmount: 0,
+            verifiedPaidPostImport: 0,
+            currentDue: 0,
+            isBalanceKnown: true,
+          },
+        ],
+      })
+    );
+    expect(completedHtml).toContain("Completed — Read-only historical archive");
+    expect(completedHtml).toContain("No opening dues — All settled");
+
+    const restrictedHtml = renderToStaticMarkup(
+      createElement(PaymentsLedgerClient, {
+        gymId: "gym-1",
+        gymName: "Gym",
+        todayStr: "2026-12-29",
+        branches: [{ id: "b-1", name: "Main" }],
+        members: [],
+        payments: null,
+        initialView: "migrated",
+        openingBalancesLifecycle: "hidden",
+        contractsReadState: "restricted",
+      })
+    );
+    expect(restrictedHtml).not.toContain("Opening Balances");
   });
 
   it("renders Option B KPIs, Collection trend, Collection methods donut, and hides internal member codes", () => {

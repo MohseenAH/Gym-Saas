@@ -7,10 +7,10 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   AlertTriangle,
   Calendar,
@@ -1260,17 +1260,21 @@ export function StaffCheckInClient({
 
                 {filtersOpen && (
                   <>
-                    {/* Mobile backdrop */}
-                    <div
-                      aria-hidden="true"
-                      onClick={() => setFiltersOpen(false)}
-                      className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[1px] lg:hidden"
-                    />
+                    {/* Mobile backdrop (portaled above topbar z-30 and bottom nav z-40) */}
+                    {typeof document !== "undefined" &&
+                      createPortal(
+                        <div
+                          aria-hidden="true"
+                          onClick={() => setFiltersOpen(false)}
+                          className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-[1px] lg:hidden"
+                        />,
+                        document.body
+                      )}
 
                     <div
                       role="dialog"
                       aria-label="Filter and sort attendance"
-                      className="fixed inset-x-0 bottom-0 z-[71] max-h-[82dvh] flex flex-col rounded-t-[18px] border border-border bg-popover shadow-[var(--shadow-popover)] pb-[env(safe-area-inset-bottom)] lg:absolute lg:inset-auto lg:left-0 lg:top-[calc(100%+6px)] lg:z-40 lg:w-[360px] lg:max-h-[70vh] lg:rounded-[14px] lg:pb-0"
+                      className="fixed inset-x-0 bottom-0 z-[81] max-h-[82dvh] flex flex-col rounded-t-[18px] border border-border bg-popover shadow-[var(--shadow-popover)] pb-[env(safe-area-inset-bottom)] lg:absolute lg:inset-auto lg:left-0 lg:top-[calc(100%+6px)] lg:z-40 lg:w-[360px] lg:max-h-[70vh] lg:rounded-[14px] lg:pb-0"
                     >
                       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-divider shrink-0">
                         <strong className="text-[14.5px] font-bold text-foreground">
@@ -1559,12 +1563,13 @@ export function StaffCheckInClient({
                 </button>
 
                 <div className="w-[142px] shrink-0">
-                  <DatePicker
+                  <input
+                    type="date"
                     value={selectedDate}
                     max={todayDate}
-                    onChange={handleNavigateHistoryDate}
-                    ariaLabel="Pick attendance history date"
-                    className="h-9 md:h-9 text-[12.5px] font-semibold"
+                    onChange={(e) => handleNavigateHistoryDate(e.target.value)}
+                    aria-label="Pick attendance history date"
+                    className="h-9 px-2.5 rounded-[10px] border border-input bg-input-bg text-[12.5px] font-semibold text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
                   />
                 </div>
               </div>

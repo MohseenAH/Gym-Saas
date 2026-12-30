@@ -4,8 +4,6 @@ import { setPreferenceCookie } from "@/lib/preference-cookie";
 import { useState, useMemo, startTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   Wallet,
   Building2,
@@ -422,19 +420,25 @@ export function ExpenseOverviewClient({
 
         <div className="contents sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0">
           <div className="col-span-2 row-start-2 w-full sm:w-[210px]">
-            <SelectField
+            <select
               value={activePeriodOption?.value || "this_month"}
-              onChange={(val) => {
-                setPeriod(val as ExpensePeriod);
+              onChange={(e) => {
+                setPeriod(e.target.value as ExpensePeriod);
                 setCategoryFilter(null);
               }}
-              ariaLabel="Select reporting period"
-              className="h-[38px] sm:h-[39px] md:h-[39px] text-[12.5px] sm:text-[13px] font-semibold"
-              options={periodOptions.map((opt) => ({
-                value: opt.value,
-                label: opt.label,
-              }))}
-            />
+              aria-label="Select reporting period"
+              className="w-full h-[38px] sm:h-[39px] px-3 rounded-[10px] border border-input bg-input-bg text-[12.5px] sm:text-[13px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              {periodOptions.map((opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="bg-popover text-popover-foreground"
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           {canManage && (
@@ -455,20 +459,22 @@ export function ExpenseOverviewClient({
       {period === "custom" && (
         <div className="rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)] flex flex-wrap items-center gap-2">
           <div className="w-[160px]">
-            <DatePicker
-              ariaLabel="Custom start date"
+            <input
+              type="date"
+              aria-label="Custom start date"
               value={customStartDate}
-              onChange={setCustomStartDate}
-              className="h-[38px] md:h-[38px] text-[13px] font-semibold"
+              onChange={(e) => setCustomStartDate(e.target.value)}
+              className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-[13px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
             />
           </div>
           <span className="text-[13px] text-muted-foreground">–</span>
           <div className="w-[160px]">
-            <DatePicker
-              ariaLabel="Custom end date"
+            <input
+              type="date"
+              aria-label="Custom end date"
               value={customEndDate}
-              onChange={setCustomEndDate}
-              className="h-[38px] md:h-[38px] text-[13px] font-semibold"
+              onChange={(e) => setCustomEndDate(e.target.value)}
+              className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-[13px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
             />
           </div>
         </div>
@@ -566,22 +572,30 @@ export function ExpenseOverviewClient({
           <div className="flex items-center gap-2.5">
             {isMultiBranch && (
               <div className="w-[160px] shrink-0">
-                <SelectField
+                <select
                   value={selectedBranchId}
-                  onChange={handleBranchChange}
-                  leftIcon={<Building2 className="w-3.5 h-3.5" />}
-                  ariaLabel="Filter by branch"
-                  className="h-[34px] md:h-[34px] text-xs font-semibold"
-                  options={[
-                    ...(canSelectAllBranches
-                      ? [{ value: "all", label: "All branches" }]
-                      : []),
-                    ...branches.map((b) => ({
-                      value: b.id,
-                      label: b.name,
-                    })),
-                  ]}
-                />
+                  onChange={(e) => handleBranchChange(e.target.value)}
+                  aria-label="Filter by branch"
+                  className="w-full h-[34px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                >
+                  {canSelectAllBranches && (
+                    <option
+                      value="all"
+                      className="bg-popover text-popover-foreground"
+                    >
+                      All branches
+                    </option>
+                  )}
+                  {branches.map((b) => (
+                    <option
+                      key={b.id}
+                      value={b.id}
+                      className="bg-popover text-popover-foreground"
+                    >
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
@@ -632,7 +646,10 @@ export function ExpenseOverviewClient({
                 : "border-border-strong bg-card hover:bg-hover text-foreground"
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <SlidersHorizontal
+              className="w-3.5 h-3.5 shrink-0"
+              aria-hidden="true"
+            />
             <span>Filters</span>
             {categoryFilter && (
               <span
@@ -689,7 +706,7 @@ export function ExpenseOverviewClient({
         )}
 
         {/* Ledger Card */}
-        <div className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+        <div className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)]">
           {queryError ? (
             <div className="p-6 text-center text-xs text-destructive-foreground">
               Failed to load expense transactions.
@@ -734,17 +751,24 @@ export function ExpenseOverviewClient({
             </div>
           ) : (
             <div className="divide-y divide-divider">
-              {filteredTransactions.map((exp) => {
+              {filteredTransactions.map((exp, idx) => {
                 const Icon = getCategoryIcon(exp.category);
                 const colorVar =
                   CATEGORY_CHART_COLORS[exp.category] || "var(--chart-1)";
                 const label = getCategoryLabel(exp.category);
                 const voucherId = formatVoucherId(exp.id);
+                const isMenuOpen = openMenuId === exp.id;
+                const openUpward =
+                  filteredTransactions.length >= 2 &&
+                  idx >= filteredTransactions.length - 2 &&
+                  idx > 0;
 
                 return (
                   <div
                     key={exp.id}
-                    className="px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-hover/50 transition-colors"
+                    className={`relative px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 sm:gap-3 hover:bg-hover/50 transition-colors first:rounded-t-[13px] last:rounded-b-[13px] ${
+                      isMenuOpen ? "z-50" : ""
+                    }`}
                   >
                     <button
                       type="button"
@@ -792,7 +816,7 @@ export function ExpenseOverviewClient({
                         <button
                           type="button"
                           aria-label={`Actions for ${voucherId}`}
-                          aria-expanded={openMenuId === exp.id}
+                          aria-expanded={isMenuOpen}
                           onClick={() =>
                             setOpenMenuId((prev) =>
                               prev === exp.id ? null : exp.id
@@ -803,13 +827,17 @@ export function ExpenseOverviewClient({
                           <MoreVertical className="w-4 h-4" />
                         </button>
 
-                        {openMenuId === exp.id && (
+                        {isMenuOpen && (
                           <>
                             <div
-                              className="fixed inset-0 z-20"
+                              className="fixed inset-0 z-40"
                               onClick={() => setOpenMenuId(null)}
                             />
-                            <div className="absolute right-0 top-9 w-44 bg-popover text-popover-foreground border border-border rounded-[var(--radius)] shadow-[var(--shadow-popover)] p-1.5 z-30 text-xs font-semibold">
+                            <div
+                              className={`absolute right-0 ${
+                                openUpward ? "bottom-9" : "top-9"
+                              } w-44 bg-popover text-popover-foreground border border-border rounded-[var(--radius)] shadow-[var(--shadow-popover)] p-1.5 z-50 text-xs font-semibold`}
+                            >
                               <button
                                 type="button"
                                 onClick={() => {

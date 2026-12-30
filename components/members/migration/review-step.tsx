@@ -23,7 +23,6 @@ import {
   type PlanDurationBucket,
 } from "@/lib/migration/plan-intent";
 import { FilterPillBar } from "@/components/ui/filter-pill-bar";
-import { SelectField } from "@/components/ui/select-field";
 import {
   formatMoneyOrDash,
   formatShortDateLabel,
@@ -266,7 +265,7 @@ export function MigrationReviewStep({
           {unknownPlans.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs font-semibold text-foreground">
-                Map unmatched plan labels
+                Match plan names from your file
               </p>
               <div className="divide-y divide-divider rounded-lg border border-border overflow-hidden">
                 {unknownPlans.map((dp) => {
@@ -289,23 +288,27 @@ export function MigrationReviewStep({
                         </span>
                       </div>
                       <div className="w-full sm:w-[220px] shrink-0">
-                        <SelectField
-                          ariaLabel={`Map plan ${dp.rawLabel}`}
+                        <select
+                          aria-label={`Map plan ${dp.rawLabel}`}
                           value={selectVal}
                           disabled={isPreviewing || isCreatingPlans}
-                          placeholder="Choose plan…"
-                          className="h-8 md:h-8 text-xs"
-                          onChange={(val) =>
-                            onOverridePlanMapping(dp.normalizedKey, val)
+                          onChange={(e) =>
+                            onOverridePlanMapping(dp.normalizedKey, e.target.value)
                           }
-                          options={[
-                            ...activePlans.map((ap) => ({
-                              value: ap.id,
-                              label: `${ap.name} (₹${ap.price.toLocaleString("en-IN")})`,
-                            })),
-                            { value: "__unassigned__", label: "Leave unassigned" },
-                          ]}
-                        />
+                          className="w-full h-8 px-2 rounded-lg border border-input bg-input-bg text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer disabled:opacity-60"
+                        >
+                          <option value="" disabled className="bg-popover text-popover-foreground">
+                            Choose plan…
+                          </option>
+                          {activePlans.map((ap) => (
+                            <option key={ap.id} value={ap.id} className="bg-popover text-popover-foreground">
+                              {ap.name} (₹{ap.price.toLocaleString("en-IN")})
+                            </option>
+                          ))}
+                          <option value="__unassigned__" className="bg-popover text-popover-foreground">
+                            Leave unassigned
+                          </option>
+                        </select>
                       </div>
                     </div>
                   );
@@ -318,7 +321,7 @@ export function MigrationReviewStep({
           {durationGroups.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs font-semibold text-foreground">
-                Map blank-plan rows by detected duration
+                Choose a plan for rows with dates only
               </p>
               <div className="divide-y divide-divider rounded-lg border border-border overflow-hidden">
                 {durationGroups.map((group) => {
@@ -330,27 +333,31 @@ export function MigrationReviewStep({
                     >
                       <div className="text-xs min-w-0">
                         <span className="font-semibold text-foreground">
-                          {def.name} duration ({group.bucket})
+                          {def.name} ({def.durationDays} days)
                         </span>
                         <span className="text-muted-foreground ml-1.5 tabular-nums">
                           {group.rowCount} row{group.rowCount === 1 ? "" : "s"}
                         </span>
                       </div>
                       <div className="w-full sm:w-[220px] shrink-0">
-                        <SelectField
-                          ariaLabel={`Map ${group.bucket} duration rows`}
+                        <select
+                          aria-label={`Map ${group.bucket} duration rows`}
                           value={group.selectedPlanId}
                           disabled={isPreviewing || isCreatingPlans}
-                          placeholder="Choose plan…"
-                          className="h-8 md:h-8 text-xs"
-                          onChange={(val) =>
-                            onDurationGroupMapping(group.bucket, val)
+                          onChange={(e) =>
+                            onDurationGroupMapping(group.bucket, e.target.value)
                           }
-                          options={activePlans.map((ap) => ({
-                            value: ap.id,
-                            label: `${ap.name} (₹${ap.price.toLocaleString("en-IN")})`,
-                          }))}
-                        />
+                          className="w-full h-8 px-2 rounded-lg border border-input bg-input-bg text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer disabled:opacity-60"
+                        >
+                          <option value="" disabled className="bg-popover text-popover-foreground">
+                            Choose plan…
+                          </option>
+                          {activePlans.map((ap) => (
+                            <option key={ap.id} value={ap.id} className="bg-popover text-popover-foreground">
+                              {ap.name} (₹{ap.price.toLocaleString("en-IN")})
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   );

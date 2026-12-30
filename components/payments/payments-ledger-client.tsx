@@ -2,9 +2,7 @@
 
 import { useState, useMemo, startTransition, type CSSProperties } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Banknote,
@@ -39,9 +37,12 @@ import {
 import { shiftISTDateString } from "@/lib/attendance-utils";
 import { formatDisplayDate } from "@/lib/member-form-utils";
 import {
+  computeOpeningBalancesRecoveryMetrics,
   summarizeMigratedBalances,
   type MigratedBalanceRow,
+  type OpeningBalancesLifecycleState,
 } from "@/lib/payments/migrated-balances";
+import { buildPaymentsReturnTo } from "@/lib/navigation/payments-return-to";
 
 export interface PaymentLedgerItem {
   id: string;
@@ -85,9 +86,13 @@ interface PaymentsLedgerClientProps {
   initialView?: "live" | "migrated";
   members: RecordPaymentMemberOption[];
   branches: { id: string; name: string }[];
+  canManageMembers?: boolean;
+  contractsReadState?: "ready" | "loading" | "error" | "restricted";
+  openingBalancesLifecycle?: OpeningBalancesLifecycleState;
+  isBranchScoped?: boolean;
 }
 
-export type TabType = "history" | "verification";
+export type TabType = "history" | "dues" | "verification";
 export type HistoryStatusFilter = "all" | "confirmed" | "rejected";
 export type MethodFilterType =
   | "all"
@@ -315,18 +320,84 @@ export function PaymentsLedgerClient({
   initialView = "live",
   members,
   branches,
+  canManageMembers = false,
+  contractsReadState = "ready",
+  openingBalancesLifecycle,
+  isBranchScoped = false,
 }: PaymentsLedgerClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const isMultiBranch = branches.length > 1;
-  const [ledgerView, setLedgerView] = useState<"live" | "migrated">(
-    initialView === "migrated" && migratedBalances.length > 0
-      ? "migrated"
-      : "live"
+  const effectiveOpeningLifecycle: OpeningBalancesLifecycleState =
+    openingBalancesLifecycle ??
+    (initialPayments === null
+      ? "hidden"
+      : migratedBalances.length > 0
+        ? "in_progress"
+        : "hidden");
+  const showOpeningTab =
+    initialPayments !== null && effectiveOpeningLifecycle !== "hidden";
+  const paymentsReturnTo = useMemo(
+    () => buildPaymentsReturnTo({ gymId, searchParams }),
+    [gymId, searchParams]
   );
+  const [ledgerView, setLedgerView] = useState<"live" | "migrated">(
+    initialView === "migrated" && showOpeningTab ? "migrated" : "live"
+  );
+  const [openingRowFilter, setOpeningRowFilter] = useState<
+    "all" | "pending" | "settled" | "unconfirmed"
+  >("all");
   const migratedSummary = useMemo(
     () => summarizeMigratedBalances(migratedBalances),
     [migratedBalances]
   );
+  const openingMetrics = useMemo(
+    () => computeOpeningBalancesRecoveryMetrics(migratedBalances),
+    [migratedBalances]
+  );
+  const filteredMigratedBalances = useMemo(() => {
+    if (openingRowFilter === "all") return migratedBalances;
+    if (openingRowFilter === "unconfirmed") {
+      return migratedBalances.filter((r) => !r.isBalanceKnown || r.currentDue === null);
+    }
+    if (openingRowFilter === "pending") {
+      return migratedBalances.filter(
+        (r) => r.isBalanceKnown && r.currentDue !== null && r.currentDue > 0
+      );
+    }
+    return migratedBalances.filter(
+      (r) => r.isBalanceKnown && r.currentDue !== null && r.currentDue <= 0
+    );
+  }, [migratedBalances, openingRowFilter]);
+  const outstandingDuesItems = useMemo(() => {
+    const items: Array<{
+      memberId: string;
+      memberName: string;
+      memberPhone: string;
+      membershipId: string;
+      planName: string;
+      currentDue: number;
+      endDate?: string | null;
+      isImported?: boolean;
+    }> = [];
+    for (const m of members) {
+      for (const c of m.contracts || []) {
+        if (c.isBalanceKnown && c.currentDue !== null && c.currentDue > 0) {
+          items.push({
+            memberId: m.id,
+            memberName: m.fullName,
+            memberPhone: m.phone,
+            membershipId: c.id,
+            planName: c.planName,
+            currentDue: c.currentDue,
+            endDate: c.endDate,
+            isImported: c.isImported,
+          });
+        }
+      }
+    }
+    return items;
+  }, [members]);
 
   const [statusOverrides, setStatusOverrides] = useState<
     Record<string, { paymentStatus: string; notes?: string | null }>
@@ -794,25 +865,24 @@ export function PaymentsLedgerClient({
         <div className="contents min-[360px]:flex min-[360px]:items-center gap-1.5 sm:gap-2 shrink-0">
           {initialPayments !== null && (
             <div className="col-span-2 row-start-2 w-full min-[360px]:w-[155px]">
-              <SelectField
+              <select
                 value={dateFilter}
-                onChange={(val) => {
-                  setDateFilter(val as DateFilterType);
+                onChange={(e) => {
+                  setDateFilter(e.target.value as DateFilterType);
                   setRangeError(null);
                   setCurrentPage(1);
                 }}
-                ariaLabel="Collection period"
-                className="h-[38px] sm:h-[39px] md:h-[39px] text-[12.5px] sm:text-[13px] font-semibold"
-                options={[
-                  { value: "today", label: "Today" },
-                  { value: "7d", label: "Last 7 days" },
-                  { value: "this_month", label: "This month" },
-                  { value: "last_month", label: "Last month" },
-                  { value: "this_year", label: "This year" },
-                  { value: "custom", label: "Custom range" },
-                  { value: "all", label: "All time" },
-                ]}
-              />
+                aria-label="Collection period"
+                className="w-full h-[38px] sm:h-[39px] px-3 rounded-[10px] border border-input bg-input-bg text-[12.5px] sm:text-[13px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+              >
+                <option value="today" className="bg-popover text-popover-foreground">Today</option>
+                <option value="7d" className="bg-popover text-popover-foreground">Last 7 days</option>
+                <option value="this_month" className="bg-popover text-popover-foreground">This month</option>
+                <option value="last_month" className="bg-popover text-popover-foreground">Last month</option>
+                <option value="this_year" className="bg-popover text-popover-foreground">This year</option>
+                <option value="custom" className="bg-popover text-popover-foreground">Custom range</option>
+                <option value="all" className="bg-popover text-popover-foreground">All time</option>
+              </select>
             </div>
           )}
 
@@ -820,6 +890,11 @@ export function PaymentsLedgerClient({
             gymId={gymId}
             branches={branches}
             members={members}
+            canAssignMembership={canManageMembers}
+            canRenewMembership={canManageMembers}
+            assignReturnTo={paymentsReturnTo}
+            contractsReadState={contractsReadState}
+            todayIST={todayStr}
             renderTrigger={(openModal) => (
               <button
                 type="button"
@@ -837,7 +912,7 @@ export function PaymentsLedgerClient({
 
       {initialPayments !== null && (
         <>
-          {migratedBalances.length > 0 && (
+          {showOpeningTab && (
             <div
               role="tablist"
               aria-label="Payments view"
@@ -854,7 +929,7 @@ export function PaymentsLedgerClient({
                     : "text-muted-foreground hover:text-foreground border border-transparent"
                 }`}
               >
-                Live Payments ({paymentsList.length})
+                Current Payments ({paymentsList.length})
               </button>
               <button
                 type="button"
@@ -867,137 +942,322 @@ export function PaymentsLedgerClient({
                     : "text-muted-foreground hover:text-foreground border border-transparent"
                 }`}
               >
-                Migrated Balances ({migratedBalances.length})
+                Opening Balances
+                {effectiveOpeningLifecycle === "in_progress" &&
+                  migratedSummary.unpaidCount > 0 && (
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-warning-bg text-warning-foreground border border-warning-border tabular-nums">
+                      {migratedSummary.unpaidCount}
+                    </span>
+                  )}
+                {effectiveOpeningLifecycle === "completed" && (
+                  <span className="ml-1.5 text-[10px] font-semibold text-success-foreground">
+                    Done
+                  </span>
+                )}
               </button>
             </div>
           )}
 
-          {ledgerView === "migrated" && migratedBalances.length > 0 ? (
+          {ledgerView === "migrated" && showOpeningTab ? (
             <section className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-[14px] border border-border bg-card p-4 shadow-[var(--shadow-card)]">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Historical Paid (Imported)
+              {effectiveOpeningLifecycle === "unavailable" ? (
+                <div
+                  role="alert"
+                  className="rounded-[14px] border border-destructive-border bg-destructive-bg p-4 text-xs font-semibold text-destructive-foreground"
+                >
+                  Opening balance records could not be verified. Retry before relying on recovery status.
+                </div>
+              ) : effectiveOpeningLifecycle === "empty_branch" ? (
+                <div
+                  role="status"
+                  className="rounded-[14px] border border-border bg-card p-5 text-center space-y-1.5"
+                >
+                  <p className="text-sm font-semibold text-foreground">
+                    No imported opening balances in this branch
                   </p>
-                  <p className="text-2xl font-bold tracking-tight text-foreground tabular-nums mt-1">
-                    ₹{migratedSummary.historicalPaidTotal.toLocaleString("en-IN")}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    Excluded from live cash &amp; Today&apos;s Collection
+                  <p className="text-xs text-muted-foreground">
+                    Switch to All Branches to view gym migration recovery.
                   </p>
                 </div>
-                <div className="rounded-[14px] border border-warning-border bg-warning-bg/60 p-4 shadow-[var(--shadow-card)]">
-                  <p className="text-xs font-medium text-warning-foreground">
-                    Remaining Migrated Dues
-                  </p>
-                  <p className="text-2xl font-bold tracking-tight text-warning-foreground tabular-nums mt-1">
-                    ₹{migratedSummary.remainingDueTotal.toLocaleString("en-IN")}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {migratedSummary.unpaidCount} contract{migratedSummary.unpaidCount === 1 ? "" : "s"} with confirmed balance due
-                  </p>
-                </div>
-              </div>
+              ) : (
+                <>
+                  {/* Lifecycle Status Banner */}
+                  <div
+                    role="status"
+                    className={`rounded-[14px] border px-4 py-3 flex flex-wrap items-center justify-between gap-2 ${
+                      effectiveOpeningLifecycle === "completed"
+                        ? "border-success-border bg-success-bg/60 text-success-foreground"
+                        : "border-warning-border bg-warning-bg/60 text-warning-foreground"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold">
+                        {effectiveOpeningLifecycle === "completed"
+                          ? "Completed — Read-only historical archive"
+                          : "Migration recovery in progress"}
+                      </p>
+                      <p className="text-[11px] opacity-90 mt-0.5">
+                        {isBranchScoped ? "Scoped to selected branch" : "Across authorized branches"}
+                        {openingMetrics.unconfirmedCount > 0
+                          ? ` · ${openingMetrics.unconfirmedCount} unconfirmed balance${openingMetrics.unconfirmedCount === 1 ? "" : "s"} unresolved`
+                          : ""}
+                      </p>
+                    </div>
+                    <span className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-current/25 bg-card/60 tabular-nums">
+                      {openingMetrics.recoveryMode === "no_opening_dues"
+                        ? "No opening dues"
+                        : openingMetrics.recoveryMode === "unconfirmed_only"
+                          ? "Unconfirmed"
+                          : `${openingMetrics.recoveryPct ?? 0}% recovered`}
+                    </span>
+                  </div>
 
-              <div className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
-                <div className="hidden md:grid grid-cols-[1.4fr_1.3fr_0.8fr_0.8fr_0.8fr_auto] gap-3 px-4 py-2.5 bg-card-elevated border-b border-border text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  <span>Member</span>
-                  <span>Plan &amp; Dates</span>
-                  <span className="text-right">Agreed Fee</span>
-                  <span className="text-right">Previously Paid</span>
-                  <span className="text-right">Pending Due</span>
-                  <span className="text-right">Action</span>
-                </div>
-                <div className="divide-y divide-divider">
-                  {migratedBalances.map((row) => {
-                    const hasDue = row.isBalanceKnown && (row.currentDue ?? 0) > 0;
-                    return (
-                      <div
-                        key={row.membershipId}
-                        className="p-3.5 md:px-4 md:py-3 grid grid-cols-1 md:grid-cols-[1.4fr_1.3fr_0.8fr_0.8fr_0.8fr_auto] gap-2 md:gap-3 md:items-center hover:bg-hover/40 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <Link
-                            href={`/app/${gymId}/members/${row.memberId}`}
-                            className="text-sm font-semibold text-foreground hover:text-primary truncate block"
-                          >
-                            {row.memberName}
-                          </Link>
-                          <p className="text-xs text-muted-foreground font-mono truncate">
-                            {row.memberPhone}
-                            {isMultiBranch && row.branchName ? ` · ${row.branchName}` : ""}
-                          </p>
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-foreground truncate">
-                            {row.planName}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground tabular-nums">
-                            {formatDisplayDate(row.startDate)} → {formatDisplayDate(row.endDate)}
-                          </p>
-                        </div>
-                        <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
-                          <span className="md:hidden text-muted-foreground">Agreed Fee</span>
-                          <span className="font-medium text-foreground">
-                            {row.agreedFee !== null
-                              ? `₹${row.agreedFee.toLocaleString("en-IN")}`
-                              : "—"}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
-                          <span className="md:hidden text-muted-foreground">Previously Paid</span>
-                          <span className="font-semibold text-success-foreground">
-                            {row.openingPaidAmount !== null
-                              ? `₹${row.openingPaidAmount.toLocaleString("en-IN")}`
-                              : "—"}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
-                          <span className="md:hidden text-muted-foreground">Pending Due</span>
-                          <span
-                            className={
-                              hasDue
-                                ? "font-bold text-warning-foreground"
-                                : "font-medium text-muted-foreground"
-                            }
-                          >
-                            {row.isBalanceKnown && row.currentDue !== null
-                              ? `₹${row.currentDue.toLocaleString("en-IN")}`
-                              : "Unknown"}
-                          </span>
-                        </div>
-                        <div className="flex justify-end pt-1 md:pt-0">
-                          {hasDue ? (
-                            <RecordPaymentModal
-                              gymId={gymId}
-                              branches={branches}
-                              members={members}
-                              initialMemberId={row.memberId}
-                              initialMembershipId={row.membershipId}
-                              initialAmount={
-                                row.currentDue !== null ? String(row.currentDue) : undefined
-                              }
-                              renderTrigger={(openModal) => (
-                                <button
-                                  type="button"
-                                  onClick={openModal}
-                                  className="min-h-[34px] px-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold cursor-pointer whitespace-nowrap"
-                                >
-                                  Collect Due
-                                </button>
-                              )}
-                            />
-                          ) : (
-                            <span className="text-[11px] font-semibold text-success-foreground px-2 py-1 rounded-md bg-success-bg border border-success-border">
-                              Settled
-                            </span>
-                          )}
-                        </div>
+                  {/* 4 KPI Summary Tiles */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                    <div className="rounded-[14px] border border-border bg-card p-3.5 shadow-[var(--shadow-card)]">
+                      <p className="text-[11px] font-medium text-muted-foreground">Previously paid</p>
+                      <p className="text-xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                        ₹{openingMetrics.confirmedPreviouslyPaidTotal.toLocaleString("en-IN")}
+                      </p>
+                    </div>
+                    <div className="rounded-[14px] border border-border bg-card p-3.5 shadow-[var(--shadow-card)]">
+                      <p className="text-[11px] font-medium text-muted-foreground">Opening dues</p>
+                      <p className="text-xl font-bold tracking-tight text-foreground tabular-nums mt-1">
+                        ₹{openingMetrics.originalOpeningDues.toLocaleString("en-IN")}
+                      </p>
+                    </div>
+                    <div className="rounded-[14px] border border-success-border bg-success-bg/50 p-3.5 shadow-[var(--shadow-card)]">
+                      <p className="text-[11px] font-medium text-success-foreground">Recovered</p>
+                      <p className="text-xl font-bold tracking-tight text-success-foreground tabular-nums mt-1">
+                        ₹{openingMetrics.recoveredAmount.toLocaleString("en-IN")}
+                      </p>
+                    </div>
+                    <div className="rounded-[14px] border border-warning-border bg-warning-bg/50 p-3.5 shadow-[var(--shadow-card)]">
+                      <p className="text-[11px] font-medium text-warning-foreground">Remaining</p>
+                      <p className="text-xl font-bold tracking-tight text-warning-foreground tabular-nums mt-1">
+                        ₹{openingMetrics.remainingDueTotal.toLocaleString("en-IN")}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Two Lightweight CSS Token-Styled Visuals (320px-safe, zero chart libs) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="rounded-[14px] border border-border bg-card p-3.5 space-y-2 shadow-[var(--shadow-card)]">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-foreground">Opening dues recovery</span>
+                        <span className="font-semibold text-muted-foreground tabular-nums">
+                          {openingMetrics.recoveryMode === "no_opening_dues"
+                            ? "No opening dues — All settled"
+                            : openingMetrics.recoveryMode === "unconfirmed_only"
+                              ? "Unconfirmed balances only"
+                              : `${openingMetrics.recoveryPct ?? 0}%${openingMetrics.unconfirmedCount > 0 ? " of confirmed" : ""}`}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                      <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden border border-border/60">
+                        <div
+                          className="h-full rounded-full bg-success transition-all"
+                          style={{
+                            width: `${
+                              openingMetrics.recoveryMode === "no_opening_dues"
+                                ? 100
+                                : openingMetrics.recoveryPct ?? 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-[14px] border border-border bg-card p-3.5 space-y-2 shadow-[var(--shadow-card)]">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-foreground">Imported balance distribution</span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {openingMetrics.totalContracts} contracts
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden border border-border/60 flex">
+                        {openingMetrics.totalContracts > 0 && (
+                          <>
+                            {openingMetrics.settledCount > 0 && (
+                              <div
+                                className="h-full bg-success"
+                                style={{
+                                  width: `${(openingMetrics.settledCount / openingMetrics.totalContracts) * 100}%`,
+                                }}
+                              />
+                            )}
+                            {openingMetrics.pendingCount > 0 && (
+                              <div
+                                className="h-full bg-warning"
+                                style={{
+                                  width: `${(openingMetrics.pendingCount / openingMetrics.totalContracts) * 100}%`,
+                                }}
+                              />
+                            )}
+                            {openingMetrics.unconfirmedCount > 0 && (
+                              <div
+                                className="h-full bg-muted-foreground/50"
+                                style={{
+                                  width: `${(openingMetrics.unconfirmedCount / openingMetrics.totalContracts) * 100}%`,
+                                }}
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                          Settled ({openingMetrics.settledCount})
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
+                          Pending ({openingMetrics.pendingCount})
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full bg-muted-foreground/50 shrink-0" />
+                          Unconfirmed ({openingMetrics.unconfirmedCount})
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row Filter Pills */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: `All (${openingMetrics.totalContracts})` },
+                        { id: "pending", label: `Pending (${openingMetrics.pendingCount})` },
+                        { id: "settled", label: `Settled (${openingMetrics.settledCount})` },
+                        { id: "unconfirmed", label: `Unconfirmed (${openingMetrics.unconfirmedCount})` },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setOpeningRowFilter(f.id)}
+                        className={`min-h-[34px] px-3 rounded-full text-xs font-semibold border transition-colors cursor-pointer tabular-nums ${
+                          openingRowFilter === f.id
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-card text-foreground border-border hover:bg-hover"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+                    <div className="hidden md:grid grid-cols-[1.4fr_1.3fr_0.8fr_0.8fr_0.8fr_auto] gap-3 px-4 py-2.5 bg-card-elevated border-b border-border text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <span>Member</span>
+                      <span>Plan &amp; Dates</span>
+                      <span className="text-right">Agreed Fee</span>
+                      <span className="text-right">Previously Paid</span>
+                      <span className="text-right">Pending Due</span>
+                      <span className="text-right">Action</span>
+                    </div>
+                    <div className="divide-y divide-divider">
+                      {filteredMigratedBalances.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-muted-foreground">
+                          No imported contracts match this filter.
+                        </div>
+                      ) : (
+                        filteredMigratedBalances.map((row) => {
+                          const hasDue = row.isBalanceKnown && (row.currentDue ?? 0) > 0;
+                          return (
+                            <div
+                              key={row.membershipId}
+                              className="p-3.5 md:px-4 md:py-3 grid grid-cols-1 md:grid-cols-[1.4fr_1.3fr_0.8fr_0.8fr_0.8fr_auto] gap-2 md:gap-3 md:items-center hover:bg-hover/40 transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <Link
+                                  href={`/app/${gymId}/members/${row.memberId}`}
+                                  className="text-sm font-semibold text-foreground hover:text-primary truncate block"
+                                >
+                                  {row.memberName}
+                                </Link>
+                                <p className="text-xs text-muted-foreground font-mono truncate">
+                                  {row.memberPhone}
+                                  {isMultiBranch && row.branchName ? ` · ${row.branchName}` : ""}
+                                </p>
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-foreground truncate">
+                                  {row.planName}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                  {formatDisplayDate(row.startDate)} → {formatDisplayDate(row.endDate)}
+                                </p>
+                              </div>
+                              <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
+                                <span className="md:hidden text-muted-foreground">Agreed Fee</span>
+                                <span className="font-medium text-foreground">
+                                  {row.agreedFee !== null
+                                    ? `₹${row.agreedFee.toLocaleString("en-IN")}`
+                                    : "—"}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
+                                <span className="md:hidden text-muted-foreground">Previously Paid</span>
+                                <span className="font-semibold text-success-foreground">
+                                  {row.openingPaidAmount !== null
+                                    ? `₹${row.openingPaidAmount.toLocaleString("en-IN")}`
+                                    : "—"}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between md:block md:text-right text-xs tabular-nums">
+                                <span className="md:hidden text-muted-foreground">Pending Due</span>
+                                <span
+                                  className={
+                                    hasDue
+                                      ? "font-bold text-warning-foreground"
+                                      : "font-medium text-muted-foreground"
+                                  }
+                                >
+                                  {row.isBalanceKnown && row.currentDue !== null
+                                    ? `₹${row.currentDue.toLocaleString("en-IN")}`
+                                    : "Unknown"}
+                                </span>
+                              </div>
+                              <div className="flex justify-end pt-1 md:pt-0">
+                                {hasDue ? (
+                                  <RecordPaymentModal
+                                    gymId={gymId}
+                                    branches={branches}
+                                    members={members}
+                                    contractsReadState={contractsReadState}
+                                    initialMemberId={row.memberId}
+                                    initialMembershipId={row.membershipId}
+                                    initialAmount={
+                                      row.currentDue !== null ? String(row.currentDue) : undefined
+                                    }
+                                    renderTrigger={(openModal) => (
+                                      <button
+                                        type="button"
+                                        onClick={openModal}
+                                        className="min-h-[34px] px-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                      >
+                                        Collect Due
+                                      </button>
+                                    )}
+                                  />
+                                ) : !row.isBalanceKnown ? (
+                                  <span className="text-[11px] font-semibold text-warning-foreground px-2 py-1 rounded-md bg-warning-bg border border-warning-border">
+                                    Unconfirmed
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] font-semibold text-success-foreground px-2 py-1 rounded-md bg-success-bg border border-success-border">
+                                    Settled
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </section>
           ) : (
           <>
@@ -1007,22 +1267,24 @@ export function PaymentsLedgerClient({
               <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
                 <div className="text-xs font-semibold text-foreground grid gap-1">
                   <span>From</span>
-                  <DatePicker
+                  <input
+                    type="date"
                     value={customFrom}
                     max={todayStr}
-                    onChange={setCustomFrom}
-                    ariaLabel="From date"
-                    className="h-[38px] md:h-[38px] text-xs font-semibold"
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    aria-label="From date"
+                    className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
                   />
                 </div>
                 <div className="text-xs font-semibold text-foreground grid gap-1">
                   <span>To</span>
-                  <DatePicker
+                  <input
+                    type="date"
                     value={customTo}
                     max={todayStr}
-                    onChange={setCustomTo}
-                    ariaLabel="To date"
-                    className="h-[38px] md:h-[38px] text-xs font-semibold"
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    aria-label="To date"
+                    className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
                   />
                 </div>
                 <button
@@ -1136,6 +1398,25 @@ export function PaymentsLedgerClient({
               />
               <span>Payment history</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "dues"}
+              onClick={() => setActiveTab("dues")}
+              className={`flex-1 sm:flex-none min-h-[38px] px-3 sm:px-4 py-1.5 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === "dues"
+                  ? "bg-card text-foreground border border-border/80 shadow-[var(--shadow-card)]"
+                  : "text-muted-foreground border border-transparent hover:text-foreground"
+              }`}
+            >
+              <Wallet
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  activeTab === "dues" ? "text-primary" : ""
+                }`}
+                aria-hidden="true"
+              />
+              <span>Outstanding dues ({outstandingDuesItems.length})</span>
+            </button>
 
             <button
               type="button"
@@ -1164,7 +1445,69 @@ export function PaymentsLedgerClient({
           </nav>
 
           {/* TAB: VERIFICATION */}
-          {activeTab === "verification" ? (
+          {activeTab === "dues" ? (
+            <section className="rounded-[14px] border border-border bg-card shadow-[var(--shadow-card)] overflow-hidden">
+              <div className="p-3.5 sm:p-4 border-b border-border flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">Outstanding dues</h2>
+                  <p className="text-xs text-muted-foreground">
+                    {outstandingDuesItems.length} confirmed unpaid contract{outstandingDuesItems.length === 1 ? "" : "s"}
+                  </p>
+                </div>
+              </div>
+              {outstandingDuesItems.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground">
+                  No confirmed outstanding dues right now.
+                </div>
+              ) : (
+                <div className="divide-y divide-divider">
+                  {outstandingDuesItems.map((item) => (
+                    <div
+                      key={item.membershipId}
+                      className="p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-2.5 hover:bg-hover/40 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/app/${gymId}/members/${item.memberId}`}
+                          className="text-sm font-semibold text-foreground hover:text-primary truncate block"
+                        >
+                          {item.memberName}
+                        </Link>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {item.planName}
+                          {item.isImported ? " · Imported" : ""}
+                          {item.endDate ? ` · Ends ${formatDisplayDate(item.endDate)}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="text-sm font-bold text-warning-foreground tabular-nums">
+                          ₹{item.currentDue.toLocaleString("en-IN")}
+                        </span>
+                        <RecordPaymentModal
+                          gymId={gymId}
+                          branches={branches}
+                          members={members}
+                          contractsReadState={contractsReadState}
+                          initialMemberId={item.memberId}
+                          initialMembershipId={item.membershipId}
+                          initialAmount={String(item.currentDue)}
+                          renderTrigger={(openModal) => (
+                            <button
+                              type="button"
+                              onClick={openModal}
+                              className="min-h-[36px] px-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              Collect
+                            </button>
+                          )}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : activeTab === "verification" ? (
             <section className="rounded-[14px] border border-border bg-card p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-4">
               {pendingInPeriod.length > 0 ? (
                 <>
@@ -1293,24 +1636,23 @@ export function PaymentsLedgerClient({
                 </label>
 
                 <div className="w-[140px] sm:w-[155px] shrink-0">
-                  <SelectField
+                  <select
                     value={methodFilter}
-                    onChange={(val) => {
-                      setMethodFilter(val as MethodFilterType);
+                    onChange={(e) => {
+                      setMethodFilter(e.target.value as MethodFilterType);
                       setCurrentPage(1);
                     }}
-                    ariaLabel="Filter payment method"
-                    className="h-[42px] md:h-[42px] text-[12.5px] sm:text-[13px] font-semibold"
-                    options={[
-                      { value: "all", label: "All methods" },
-                      { value: "digital", label: "Digital" },
-                      { value: "upi", label: "UPI" },
-                      { value: "cash", label: "Cash" },
-                      { value: "card", label: "Card" },
-                      { value: "bank_transfer", label: "Bank" },
-                      { value: "cheque", label: "Cheque" },
-                    ]}
-                  />
+                    aria-label="Filter payment method"
+                    className="w-full h-[42px] px-3 rounded-[10px] border border-input bg-input-bg text-[12.5px] sm:text-[13px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                  >
+                    <option value="all" className="bg-popover text-popover-foreground">All methods</option>
+                    <option value="digital" className="bg-popover text-popover-foreground">Digital</option>
+                    <option value="upi" className="bg-popover text-popover-foreground">UPI</option>
+                    <option value="cash" className="bg-popover text-popover-foreground">Cash</option>
+                    <option value="card" className="bg-popover text-popover-foreground">Card</option>
+                    <option value="bank_transfer" className="bg-popover text-popover-foreground">Bank</option>
+                    <option value="cheque" className="bg-popover text-popover-foreground">Cheque</option>
+                  </select>
                 </div>
               </div>
 
@@ -1699,20 +2041,19 @@ export function PaymentsLedgerClient({
                         <ChevronRight className="w-4 h-4" />
                       </button>
                       <div className="w-[74px] shrink-0">
-                        <SelectField
+                        <select
                           value={String(rowsPerPage)}
-                          onChange={(val) => {
-                            setRowsPerPage(Number(val));
+                          onChange={(e) => {
+                            setRowsPerPage(Number(e.target.value));
                             setCurrentPage(1);
                           }}
-                          ariaLabel="Rows per page"
-                          className="h-8 md:h-8 text-xs font-semibold px-2"
-                          options={[
-                            { value: "10", label: "10" },
-                            { value: "25", label: "25" },
-                            { value: "50", label: "50" },
-                          ]}
-                        />
+                          aria-label="Rows per page"
+                          className="w-full h-8 px-2 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                        >
+                          <option value="10" className="bg-popover text-popover-foreground">10</option>
+                          <option value="25" className="bg-popover text-popover-foreground">25</option>
+                          <option value="50" className="bg-popover text-popover-foreground">50</option>
+                        </select>
                       </div>
                     </div>
                   </div>

@@ -7,8 +7,12 @@ import { resolveBranchContext } from "@/lib/auth/branch-context";
 import { getTodayIST } from "@/lib/utils";
 import { computeMembershipFinancials } from "@/lib/utils/membership-dues";
 import {
-  hasMigratedBalanceEvidence,
+  buildVerifiedPaidByMembership,
+  computeOpeningBalancesRecoveryMetrics,
+  deriveOpeningBalancesLifecycleState,
+  isAuthoritativeImportedContract,
   type MigratedBalanceRow,
+  type OpeningBalancesLifecycleState,
 } from "@/lib/payments/migrated-balances";
 import { PaymentsLedgerClient, PaymentLedgerItem } from "@/components/payments/payments-ledger-client";
 import {
@@ -67,6 +71,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
   const canViewLedger =
     hasCapability(authContext.role, "financial:view") ||
     hasCapability(authContext.role, "payments:manage");
+  const canManageMembers = hasCapability(authContext.role, "members:manage");
 
   // Prepare active members & payments queries filtered by branch context
   let membersQuery = supabase
@@ -112,8 +117,34 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     membershipsQuery = membershipsQuery.in("branch_id", branchContext.effectiveBranchIds);
   }
 
+  // Lightweight authorized RLS count query (skipped completely for restricted !canViewLedger staff)
+  const authorizedImportedCountPromise = canViewLedger
+    ? supabase
+        .from("memberships")
+        .select("id", { count: "exact", head: true })
+        .eq("gym_id", gymId)
+        .eq("is_imported", true)
+        .neq("status", "cancelled")
+    : Promise.resolve({ count: 0, error: null });
+
   // Execute all payments queries concurrently in parallel (skip full payments ledger for restricted staff)
-  const [membersRes, paymentsRes, membershipsRes, gymDetailsRes, staffUsersRes] = await Promise.all([
+  const staffContractsPromise =
+    !canViewLedger && typeof supabase.rpc === "function"
+      ? supabase.rpc("get_staff_payment_contracts_v1", {
+          p_gym_id: gymId,
+          p_branch_id: branchContext.selectedBranchId ?? null,
+        })
+      : Promise.resolve({ data: null, error: null });
+
+  const [
+    membersRes,
+    paymentsRes,
+    membershipsRes,
+    gymDetailsRes,
+    staffUsersRes,
+    staffContractsRes,
+    authorizedImportedCountRes,
+  ] = await Promise.all([
     membersQuery,
     canViewLedger
       ? paymentsQuery
@@ -130,6 +161,8 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       .from("gym_users")
       .select("user_id, role, profiles(id, full_name)")
       .eq("gym_id", gymId),
+    staffContractsPromise,
+    authorizedImportedCountPromise,
   ]);
 
   const hasLedgerError = Boolean(
@@ -193,18 +226,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     historicalMemberRefMap.set(ref.member_id, ref);
   }
 
-  const verifiedPaidByMembership = new Map<string, number>();
-  for (const p of allPayments) {
-    if (
-      p.membership_id &&
-      (p.payment_status === "paid" || p.payment_status === "partial")
-    ) {
-      verifiedPaidByMembership.set(
-        p.membership_id,
-        (verifiedPaidByMembership.get(p.membership_id) || 0) + Number(p.amount || 0)
-      );
-    }
-  }
+  const verifiedPaidByMembership = buildVerifiedPaidByMembership(allPayments);
 
   // Build authorized staff lookup for payment recording attribution
   const staffMap = new Map<string, { name: string; role: string }>();
@@ -374,14 +396,7 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
       });
       contractsByMemberId.set(ms.member_id, existing);
 
-      if (
-        hasMigratedBalanceEvidence({
-          isImported: ms.is_imported,
-          agreedFee: ms.agreed_fee,
-          openingPaidAmount: ms.opening_paid_amount,
-          openingDueAmount: ms.opening_due_amount,
-        })
-      ) {
+      if (isAuthoritativeImportedContract({ isImported: ms.is_imported })) {
         const memberObj = memberLookupById.get(ms.member_id);
         if (memberObj) {
           migratedBalances.push({
@@ -397,6 +412,8 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
             status: ms.status,
             agreedFee: financials.effectiveAgreedFee,
             openingPaidAmount: financials.openingPaidAmount,
+            openingDueAmount: financials.openingDueAmount,
+            verifiedPaidPostImport: verifiedPaidByMembership.get(ms.id) || 0,
             currentDue: financials.currentDue,
             isBalanceKnown: financials.isBalanceKnown,
           });
@@ -405,22 +422,86 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
     }
   }
 
+  const staffContractsReady = Boolean(
+    !canViewLedger &&
+      !membersRes.error &&
+      !staffContractsRes.error &&
+      Array.isArray(staffContractsRes.data)
+  );
+
+  if (staffContractsReady) {
+    interface StaffContractProjectionRow {
+      membership_id: string;
+      member_id: string;
+      plan_name: string;
+      start_date?: string | null;
+      end_date?: string | null;
+      status?: string | null;
+      is_imported?: boolean | null;
+      current_due: number | string | null;
+      is_balance_known: boolean;
+    }
+    for (const row of staffContractsRes.data as StaffContractProjectionRow[]) {
+      const existing = contractsByMemberId.get(row.member_id) || [];
+      existing.push({
+        id: row.membership_id,
+        planName: row.plan_name || "Membership",
+        startDate: row.start_date ?? null,
+        endDate: row.end_date ?? null,
+        status: row.status ?? null,
+        isImported: Boolean(row.is_imported),
+        currentDue:
+          row.is_balance_known && row.current_due !== null && row.current_due !== undefined
+            ? Number(row.current_due)
+            : null,
+        isBalanceKnown: Boolean(row.is_balance_known),
+      });
+      contractsByMemberId.set(row.member_id, existing);
+    }
+  }
+
+  const hasContractsData = (canViewLedger && !hasLedgerError) || staffContractsReady;
+
   const modalMembers = members.map((m) => ({
     id: m.id,
     fullName: m.full_name,
     phone: m.phone,
     branchId: m.branch_id,
     avatarUrl: (m.avatar_url ? avatarSignedMap.get(m.avatar_url) : undefined) || null,
-    contracts:
-      canViewLedger && !hasLedgerError
-        ? contractsByMemberId.get(m.id) || []
-        : undefined,
+    contracts: hasContractsData
+      ? contractsByMemberId.get(m.id) || []
+      : undefined,
   }));
 
   const modalBranches = (branches || []).map((b) => ({
     id: b.id,
     name: b.name,
   }));
+
+  const contractsReadState: "ready" | "error" | "restricted" = canViewLedger
+    ? hasLedgerError
+      ? "error"
+      : "ready"
+    : staffContractsReady
+      ? "ready"
+      : "restricted";
+
+  const openingMetrics = computeOpeningBalancesRecoveryMetrics(migratedBalances);
+  const openingBalancesLifecycle: OpeningBalancesLifecycleState = !canViewLedger
+    ? "hidden"
+    : deriveOpeningBalancesLifecycleState({
+        hasAuthorizedImportedContracts:
+          !authorizedImportedCountRes.error &&
+          Number(authorizedImportedCountRes.count ?? 0) > 0,
+        branchImportedCount: migratedBalances.length,
+        isComplete:
+          !hasLedgerError &&
+          !authorizedImportedCountRes.error &&
+          typeof authorizedImportedCountRes.count === "number",
+        remainingDueTotal: openingMetrics.remainingDueTotal,
+        unconfirmedCount: openingMetrics.unconfirmedCount,
+        isBranchScoped: Boolean(branchContext.selectedBranchId),
+      });
 
   const todayStr = getTodayIST();
 
@@ -452,9 +533,18 @@ export default async function PaymentsPage({ params, searchParams }: PaymentsPag
         todayStr={todayStr}
         payments={canViewLedger && !hasLedgerError ? formattedLedger : null}
         migratedBalances={canViewLedger && !hasLedgerError ? migratedBalances : []}
-        initialView={resolvedSearchParams.view === "migrated" ? "migrated" : "live"}
+        initialView={
+          resolvedSearchParams.view === "migrated" ||
+          resolvedSearchParams.view === "opening"
+            ? "migrated"
+            : "live"
+        }
         members={modalMembers}
         branches={modalBranches}
+        canManageMembers={canManageMembers}
+        contractsReadState={contractsReadState}
+        openingBalancesLifecycle={openingBalancesLifecycle}
+        isBranchScoped={Boolean(branchContext.selectedBranchId)}
       />
     </div>
   );

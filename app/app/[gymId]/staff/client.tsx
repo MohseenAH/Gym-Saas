@@ -9,7 +9,6 @@ import {
 } from "@/components/staff/revoke-invitation-dialog";
 import { ResponsiveMemberDialog } from "@/components/members/member-form-primitives";
 import { FormField } from "@/components/ui/form-field";
-import { SelectField } from "@/components/ui/select-field";
 import {
   AlertCircle,
   Building2,
@@ -1483,18 +1482,21 @@ export function StaffClientView({
           )}
 
           <FormField label="Role" htmlFor="staff-role-select">
-            <SelectField
+            <select
               id="staff-role-select"
               value={editRoleValue}
-              onChange={(val) =>
-                setEditRoleValue(val as Exclude<StaffRole, "owner">)
+              onChange={(e) =>
+                setEditRoleValue(e.target.value as Exclude<StaffRole, "owner">)
               }
-              options={assignableRoles.map((r) => ({
-                value: r,
-                label: getRoleDisplayLabel(r),
-              }))}
-              ariaLabel="Role"
-            />
+              aria-label="Role"
+              className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              {assignableRoles.map((r) => (
+                <option key={r} value={r} className="bg-popover text-popover-foreground">
+                  {getRoleDisplayLabel(r)}
+                </option>
+              ))}
+            </select>
           </FormField>
 
           <div className="rounded-lg border border-info-border bg-info-bg text-info-foreground p-3 text-xs">

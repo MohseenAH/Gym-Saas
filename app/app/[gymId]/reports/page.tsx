@@ -11,6 +11,10 @@ import {
 import { fetchAllPaginatedRows, isCompleteRead } from "@/lib/supabase/paginate";
 import { APP_TIMEZONE } from "@/lib/config/timezone";
 import {
+  summarizeOpeningBalancesFromMemberships,
+  type MigratedBalancesSummary,
+} from "@/lib/payments/migrated-balances";
+import {
   UnifiedReportsClient,
   type UnifiedReportAttendance,
   type UnifiedReportExpense,
@@ -96,6 +100,10 @@ export default async function ReportsPage({
     end_date: string;
     status: string;
     branch_id?: string | null;
+    is_imported?: boolean | null;
+    agreed_fee?: number | string | null;
+    opening_paid_amount?: number | string | null;
+    opening_due_amount?: number | string | null;
     membership_plans?: { name?: string; price?: number | string | null } | null;
     members?: { branch_id?: string } | null;
   }
@@ -155,7 +163,7 @@ export default async function ReportsPage({
         supabase
           .from("memberships")
           .select(
-            "id, member_id, plan_id, start_date, end_date, status, branch_id, membership_plans(name, price), members(branch_id)"
+            "id, member_id, plan_id, start_date, end_date, status, branch_id, is_imported, agreed_fee, opening_paid_amount, opening_due_amount, membership_plans(name, price), members(branch_id)"
           )
           .eq("gym_id", gymId)
           .in("branch_id", activeBranchFilterIds)
@@ -306,6 +314,28 @@ export default async function ReportsPage({
       }))
     : null;
 
+  const memberImportedAtById = new Map<string, string | null>();
+  for (const m of membersRes.data || []) {
+    memberImportedAtById.set(m.id, m.imported_at ?? null);
+  }
+
+  const openingBalancesSummary: MigratedBalancesSummary | null = financialReady
+    ? summarizeOpeningBalancesFromMemberships({
+        memberships: filteredMemberships.map((ms) => ({
+          id: ms.id,
+          member_id: ms.member_id,
+          status: ms.status,
+          is_imported: ms.is_imported,
+          agreed_fee: ms.agreed_fee,
+          opening_paid_amount: ms.opening_paid_amount,
+          opening_due_amount: ms.opening_due_amount,
+          planPrice: ms.membership_plans?.price ?? null,
+        })),
+        payments: paymentsRes.data,
+        memberImportedAtById,
+      })
+    : null;
+
   const authorizedBranches =
     branchContext.effectiveBranchIds.length > 0
       ? authContext.accessibleBranches.filter((b) =>
@@ -338,6 +368,7 @@ export default async function ReportsPage({
         attendanceTruncated={attendanceTruncated}
         payments={payments}
         expenses={expenses}
+        openingBalancesSummary={openingBalancesSummary}
         loadError={loadError}
       />
     </div>

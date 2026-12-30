@@ -2,6 +2,24 @@ import { Unzip, UnzipInflate, UnzipPassThrough, zipSync, strToU8 } from "fflate"
 import { readSheet } from "read-excel-file/universal-single-thread";
 import { normalizeIndianPhone } from "@/lib/utils";
 
+export const OFFICIAL_TEMPLATE_HEADERS = [
+  "Member Name",
+  "Phone Number",
+  "WhatsApp Number",
+  "Membership Plan",
+  "Start Date",
+  "Paid",
+  "Pending Dues",
+] as const;
+
+export type OfficialTemplateHeader = (typeof OFFICIAL_TEMPLATE_HEADERS)[number];
+
+export const OFFICIAL_TEMPLATE_EXAMPLE_ROWS: ReadonlyArray<readonly string[]> = [
+  ["Rahul Sharma", "9876543210", "", "1 Month Plan", "01-12-2026", "1500", "0"],
+  ["Priya Patel", "9876543211", "9876543299", "3 Months Plan", "01-11-2026", "2500", "1500"],
+  ["Amit Verma", "9876543212", "", "", "", "", ""],
+] as const;
+
 export const CANONICAL_MIGRATION_HEADERS = [
   "Full Name",
   "Phone",
@@ -21,7 +39,7 @@ export const DIAGNOSTIC_MIGRATION_HEADERS = [
   "Import Status",
   "Reason",
   "Suggested Fix",
-  "Row Ref",
+  "Reference ID",
 ] as const;
 
 export const NOT_IMPORTED_WORKBOOK_HEADERS = [
@@ -37,7 +55,16 @@ const IGNORED_DIAGNOSTIC_HEADERS = new Set([
   "suggested fix",
 ]);
 
-const ROW_REF_HEADER = "row ref";
+// Silently accept both legacy `Row Ref` and new `Reference ID` strictly as idempotency rowId
+const ROW_REF_HEADERS = new Set(["row ref", "reference id"]);
+
+const WHATSAPP_HEADER_ALIASES = new Set([
+  "whatsapp",
+  "whatsapp number",
+  "whatsapp no",
+  "wa",
+  "wa number",
+]);
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -155,8 +182,6 @@ const HEADER_ALIAS_MAP: Record<string, MigrationFieldKey> = {
   "mobile no": "phone",
   ph: "phone",
   "ph no": "phone",
-  whatsapp: "phone",
-  "whatsapp number": "phone",
   contact: "phone",
   "contact no": "phone",
   "phone number": "phone",
@@ -274,10 +299,14 @@ const MONTH_INDEX_BY_NAME: Record<string, number> = {
   december: 12,
 };
 
+export type MigrationRawRecord = Record<MigrationFieldKey, string> & {
+  whatsapp_number?: string;
+};
+
 export interface ParsedMigrationRowInput {
   rowId: string;
   sourceRowNumber: number;
-  raw: Record<MigrationFieldKey, string>;
+  raw: MigrationRawRecord;
   dateErrors?: Partial<Record<"joining_date" | "start_date" | "expiry_date", string>>;
   amountErrors?: Partial<
     Record<"agreed_fee" | "opening_paid_amount" | "opening_due_amount", string>
@@ -858,7 +887,7 @@ export function triangulateOpeningFinancials(input: {
       errors.push("Pending Dues cannot exceed Amount to Pay");
     } else if (roundInr(agreed) !== roundInr(paid + due)) {
       errors.push(
-        `Opening amounts do not reconcile (Amount to Pay ₹${agreed} must equal Previously Paid ₹${paid} + Pending Dues ₹${due})`
+        `Amounts don't add up (Total ₹${agreed} must equal Paid ₹${paid} + Pending ₹${due})`
       );
     }
   }
@@ -872,7 +901,64 @@ export function triangulateOpeningFinancials(input: {
   };
 }
 
-function cellToString(cell: unknown, field: MigrationFieldKey): {
+export function resolveEffectivePrimaryPhone(
+  raw: Pick<MigrationRawRecord, "phone" | "whatsapp_number">
+): string {
+  const primary = (raw.phone || "").trim();
+  // Never silently override a non-empty (even invalid) Phone value
+  if (primary.length > 0) {
+    return primary;
+  }
+  const wa = (raw.whatsapp_number || "").trim();
+  return wa;
+}
+
+/**
+ * Builds the final notes string for the RPC payload without mutating source `raw`.
+ * Appends `WhatsApp: <original value>` only when non-empty, distinct from the effective
+ * primary phone after normalization, and not already represented in `notes`.
+ */
+export function buildNotesWithSecondaryWhatsApp(params: {
+  notes?: string | null;
+  primaryPhoneRaw?: string | null;
+  whatsappNumberRaw?: string | null;
+}): string | null {
+  const existingNotes = (params.notes || "").trim();
+  const waTrimmed = (params.whatsappNumberRaw || "").trim();
+  if (!waTrimmed) {
+    return existingNotes || null;
+  }
+
+  const primaryTrimmed = (params.primaryPhoneRaw || "").trim();
+  const primaryNorm = normalizeIndianPhone(primaryTrimmed);
+  const waNorm = normalizeIndianPhone(waTrimmed);
+
+  const primaryComparable = primaryNorm.isValid
+    ? primaryNorm.phone
+    : primaryTrimmed.replace(/\D/g, "");
+  const waComparable = waNorm.isValid
+    ? waNorm.phone
+    : waTrimmed.replace(/\D/g, "");
+
+  if (primaryComparable && waComparable && primaryComparable === waComparable) {
+    return existingNotes || null;
+  }
+
+  // Prevent duplicate `WhatsApp: ...` notes across parse -> export -> re-upload cycles
+  const lowerNotes = existingNotes.toLowerCase();
+  const notesDigits = existingNotes.replace(/\D/g, "");
+  if (
+    lowerNotes.includes(`whatsapp: ${waTrimmed.toLowerCase()}`) ||
+    (waComparable.length >= 10 && notesDigits.includes(waComparable))
+  ) {
+    return existingNotes || null;
+  }
+
+  const waTag = `WhatsApp: ${waTrimmed}`;
+  return existingNotes ? `${existingNotes} · ${waTag}` : waTag;
+}
+
+function cellToString(cell: unknown, field: MigrationFieldKey | "whatsapp_number"): {
   rawText: string;
   dateError?: string;
   amountError?: string;
@@ -882,7 +968,7 @@ function cellToString(cell: unknown, field: MigrationFieldKey): {
   }
 
   // Strip spreadsheet-export single-quote escape ONLY if guarding a phone/number string safely
-  if (field === "phone") {
+  if (field === "phone" || field === "whatsapp_number") {
     if (typeof cell === "number" && Number.isFinite(cell)) {
       const text = Number.isInteger(cell) ? String(cell) : cell.toFixed(0);
       return { rawText: text };
@@ -954,7 +1040,7 @@ function createEmptyRawRecord(): Record<MigrationFieldKey, string> {
  */
 async function assertSafeXlsxZipBounds(bytes: Uint8Array): Promise<void> {
   if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
-    throw new Error("The uploaded .xlsx file is malformed or not a valid workbook.");
+    throw new Error("The uploaded .xlsx file could not be opened. Please re-save it and try again.");
   }
 
   await new Promise<void>((resolve, reject) => {
@@ -974,7 +1060,7 @@ async function assertSafeXlsxZipBounds(bytes: Uint8Array): Promise<void> {
         entryCount += 1;
         if (entryCount > MAX_ZIP_ARCHIVE_ENTRIES) {
           file.terminate();
-          fail("Workbook contains too many archive entries.");
+          fail("This .xlsx file has too many internal sections. Try re-saving it as a clean spreadsheet.");
           return;
         }
         if (
@@ -1034,10 +1120,18 @@ function buildRowsFromMatrix(
     return { valid: false, error: "The uploaded file has no header row." };
   }
 
-  const columnBindings: Array<{ colIndex: number; field: MigrationFieldKey }> = [];
-  const seenFields = new Set<MigrationFieldKey>();
+  const columnBindings: Array<{ colIndex: number; field: MigrationFieldKey | "whatsapp_number" }> = [];
+  const seenFields = new Set<MigrationFieldKey | "whatsapp_number">();
   const detectedHeaders: string[] = [];
   let rowRefColIndex: number | null = null;
+  let whatsappFallbackColIndex: number | null = null;
+
+  // Detect whether an explicit Phone column exists so WhatsApp can stay separate without collision
+  const hasExplicitPhoneColumn = headerRow.some((cell) => {
+    const rawH = cell == null ? "" : String(cell).trim();
+    if (!rawH) return false;
+    return resolveMigrationHeaderField(rawH) === "phone";
+  });
 
   for (let c = 0; c < headerRow.length; c++) {
     const rawHeader = headerRow[c] == null ? "" : String(headerRow[c]).trim();
@@ -1048,8 +1142,21 @@ function buildRowsFromMatrix(
     if (IGNORED_DIAGNOSTIC_HEADERS.has(normalized)) {
       continue;
     }
-    if (normalized === ROW_REF_HEADER) {
+    if (ROW_REF_HEADERS.has(normalized)) {
       rowRefColIndex = c;
+      continue;
+    }
+    if (WHATSAPP_HEADER_ALIASES.has(normalized)) {
+      if (hasExplicitPhoneColumn) {
+        if (!seenFields.has("whatsapp_number")) {
+          seenFields.add("whatsapp_number");
+          columnBindings.push({ colIndex: c, field: "whatsapp_number" });
+        }
+      } else if (whatsappFallbackColIndex === null) {
+        whatsappFallbackColIndex = c;
+        seenFields.add("phone");
+        columnBindings.push({ colIndex: c, field: "phone" });
+      }
       continue;
     }
     const field = resolveMigrationHeaderField(rawHeader);
@@ -1101,13 +1208,17 @@ function buildRowsFromMatrix(
 
   const rows: ParsedMigrationRowInput[] = nonEmptyDataRows.map(
     ({ sourceRowNumber, rowCells }) => {
-      const raw = createEmptyRawRecord();
+      const raw: MigrationRawRecord = createEmptyRawRecord();
       const dateErrors: ParsedMigrationRowInput["dateErrors"] = {};
       const amountErrors: ParsedMigrationRowInput["amountErrors"] = {};
 
       for (const { colIndex, field } of columnBindings) {
         const res = cellToString(rowCells[colIndex], field);
-        raw[field] = res.rawText;
+        if (field === "whatsapp_number") {
+          raw.whatsapp_number = res.rawText;
+        } else {
+          raw[field] = res.rawText;
+        }
         if (
           res.dateError &&
           (field === "joining_date" || field === "start_date" || field === "expiry_date")
@@ -1151,7 +1262,7 @@ function buildRowsFromMatrix(
     return {
       valid: false,
       error:
-        "Parsed batch exceeds the maximum serialized payload size (950 KB). Split into smaller batches.",
+        "This file is too large to import at once. Split it into smaller files.",
     };
   }
 
@@ -1210,7 +1321,7 @@ export async function parseMigrationSpreadsheet(params: {
       const msg =
         err instanceof Error && err.message
           ? err.message
-          : "Could not read the uploaded .xlsx workbook.";
+          : "Could not read the uploaded .xlsx file. Please re-save it and try again.";
       return { valid: false, error: msg };
     }
   }
@@ -1395,35 +1506,79 @@ function rowsToMatrix(
 
 export interface NotImportedDiagnosticRow {
   rowId: string;
-  raw: Record<MigrationFieldKey, string>;
+  raw: MigrationRawRecord;
   importStatus: string;
   reason: string;
   suggestedFix: string;
 }
 
+const OPTIONAL_EXPORT_COLUMNS: ReadonlyArray<{
+  key: keyof MigrationRawRecord;
+  header: string;
+}> = [
+  { key: "email", header: "Email" },
+  { key: "whatsapp_number", header: "WhatsApp Number" },
+  { key: "notes", header: "Notes" },
+  { key: "joining_date", header: "Joining Date" },
+  { key: "agreed_fee", header: "Amount to Pay" },
+  { key: "payment_status", header: "Payment Status" },
+];
+
+const CORE_EXPORT_COLUMNS: ReadonlyArray<{
+  key: MigrationFieldKey;
+  header: string;
+}> = [
+  { key: "full_name", header: "Member Name" },
+  { key: "phone", header: "Phone" },
+  { key: "plan_name", header: "Plan" },
+  { key: "start_date", header: "Start Date" },
+  { key: "expiry_date", header: "End Date" },
+  { key: "opening_paid_amount", header: "Paid Amount" },
+  { key: "opening_due_amount", header: "Pending Dues" },
+];
+
 /**
- * Formats rejected/skipped rows as 12 canonical unmutated `raw` columns + 4 diagnostic columns.
- * Used identically for XLSX export (verbatim `inlineStr`) and CSV export (formula-safe serialization).
+ * Builds headers + rows for `GymApra_Not_Imported_Members.xlsx` / `.csv`:
+ * - 7 core columns (unmutated original `raw` values)
+ * - Any optional columns (`Email`, `WhatsApp Number`, `Notes`, `Joining Date`, `Amount to Pay`, `Payment Status`)
+ *   that contain data in at least one exported row
+ * - 4 diagnostic columns (`Import Status`, `Reason`, `Suggested Fix`, `Reference ID`)
  */
-export function buildNotImportedWorkbookMatrix(
+export function buildNotImportedWorkbookData(
   rows: ReadonlyArray<NotImportedDiagnosticRow>
-): Array<Array<string>> {
-  const orderedKeys = Object.keys(HEADER_KEY_BY_FIELD) as MigrationFieldKey[];
-  return rows.map((row) => [
-    ...orderedKeys.map((k) => row.raw[k] ?? ""),
+): { headers: string[]; matrix: string[][] } {
+  const includedOptional = OPTIONAL_EXPORT_COLUMNS.filter((col) =>
+    rows.some((r) => Boolean((r.raw[col.key] ?? "").trim()))
+  );
+  const headers = [
+    ...CORE_EXPORT_COLUMNS.map((c) => c.header),
+    ...includedOptional.map((c) => c.header),
+    ...DIAGNOSTIC_MIGRATION_HEADERS,
+  ];
+  const matrix = rows.map((row) => [
+    ...CORE_EXPORT_COLUMNS.map((c) => row.raw[c.key] ?? ""),
+    ...includedOptional.map((c) => row.raw[c.key] ?? ""),
     row.importStatus,
     row.reason,
     row.suggestedFix,
     row.rowId,
   ]);
+  return { headers, matrix };
+}
+
+export function buildNotImportedWorkbookMatrix(
+  rows: ReadonlyArray<NotImportedDiagnosticRow>
+): Array<Array<string>> {
+  return buildNotImportedWorkbookData(rows).matrix;
 }
 
 export function buildNotImportedXlsxBytes(
   rows: ReadonlyArray<NotImportedDiagnosticRow>
 ): Uint8Array {
+  const { headers, matrix } = buildNotImportedWorkbookData(rows);
   return buildMigrationXlsxBytes({
-    headers: NOT_IMPORTED_WORKBOOK_HEADERS,
-    rows: buildNotImportedWorkbookMatrix(rows),
+    headers,
+    rows: matrix,
     sheetName: "Not Imported",
   });
 }
@@ -1431,10 +1586,8 @@ export function buildNotImportedXlsxBytes(
 export function buildNotImportedCsvText(
   rows: ReadonlyArray<NotImportedDiagnosticRow>
 ): string {
-  return serializeMigrationCsv(
-    NOT_IMPORTED_WORKBOOK_HEADERS,
-    buildNotImportedWorkbookMatrix(rows)
-  );
+  const { headers, matrix } = buildNotImportedWorkbookData(rows);
+  return serializeMigrationCsv(headers, matrix);
 }
 
 export function triggerMigrationDownload(params: {

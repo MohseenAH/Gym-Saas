@@ -35,11 +35,13 @@ import {
   RenewMembershipModal,
   MembershipPlanOption,
 } from "@/components/members/renew-membership-modal";
+import {
+  AssignMembershipModal,
+  buildMemberAssignmentEligibilityMap,
+  getMemberAssignmentEligibility,
+} from "@/components/memberships/assign-membership-modal";
 import { ReceiptModal, ReceiptData } from "@/components/payments/receipt-modal";
 import { FormField } from "@/components/ui/form-field";
-import { MoneyInput } from "@/components/ui/money-input";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
 import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { GraceOverrideDialog } from "@/components/attendance/attendance-dialogs";
 import { performManualCheckIn } from "@/lib/attendance/manual-checkin-client";
@@ -109,6 +111,7 @@ export interface MemberProfileClientProps {
     planId?: string;
     planName: string;
     planPrice: number;
+    agreedFee?: number | null;
     currentDue?: number | null;
     isImported?: boolean;
     openingPaidAmount?: number | null;
@@ -139,6 +142,7 @@ export interface MemberProfileClientProps {
   totalPaid: number | null;
   outstandingDues: number;
   isBalanceKnown?: boolean;
+  financialReadError?: boolean;
   totalWorkouts: number;
   currentMonthAttendance: number;
 }
@@ -269,12 +273,14 @@ export function MemberProfileClient({
   totalPaid,
   outstandingDues,
   isBalanceKnown = true,
+  financialReadError = false,
   totalWorkouts,
   currentMonthAttendance,
 }: MemberProfileClientProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<MemberProfileTab>("overview");
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isAssignOpen, setIsAssignOpen] = useState(false);
   const [isRenewOpen, setIsRenewOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(
@@ -406,6 +412,47 @@ export function MemberProfileClient({
       : memberships.find((m) => (m.currentDue ?? 0) > 0) ??
         currentContract ?? memberships.find((m) => m.status === "expired");
   const paymentTargetMembershipId = paymentTarget?.id ?? null;
+  const paymentTargetDue =
+    paymentTarget &&
+    typeof paymentTarget.currentDue === "number" &&
+    Number.isFinite(paymentTarget.currentDue)
+      ? paymentTarget.currentDue
+      : null;
+  const isPaymentTargetUnknown = Boolean(
+    !financialReadError &&
+      !isMembershipSettled &&
+      paymentTarget &&
+      paymentTargetDue === null
+  );
+  const isPaymentBlocked =
+    financialReadError || isPaymentTargetUnknown || (!isMembershipSettled && !paymentTargetMembershipId);
+
+  const assignmentEligibilityByMemberId = useMemo(
+    () =>
+      buildMemberAssignmentEligibilityMap(
+        memberships.map((m) => ({
+          memberId: member.id,
+          status: (m.status === "expired" || m.status === "frozen" || m.status === "cancelled"
+            ? m.status
+            : "active") as "active" | "expired" | "frozen" | "cancelled",
+          isUpcoming: m.status === "active" && m.startDate > todayStr,
+        }))
+      ),
+    [memberships, member.id, todayStr]
+  );
+
+  const isEligibleForAssign = getMemberAssignmentEligibility(
+    member.id,
+    assignmentEligibilityByMemberId
+  ).eligible;
+
+  function handleOpenRenewOrAssign() {
+    if (isEligibleForAssign) {
+      setIsAssignOpen(true);
+    } else {
+      setIsRenewOpen(true);
+    }
+  }
 
   function copyMemberDetails() {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -493,9 +540,19 @@ export function MemberProfileClient({
     e.preventDefault();
     if (payLoading) return;
     setPayError(null);
+    if (financialReadError) {
+      setPayError("Financial records could not be verified. Retry before recording a payment.");
+      return;
+    }
     if (isMembershipSettled) {
       setPayError(
         "This member has Rs. 0 outstanding balance on their current membership. Renew or assign a new membership to collect a new fee."
+      );
+      return;
+    }
+    if (!paymentTargetMembershipId || paymentTargetDue === null) {
+      setPayError(
+        "This contract has an unconfirmed opening balance and cannot accept direct payments until it is confirmed."
       );
       return;
     }
@@ -504,9 +561,9 @@ export function MemberProfileClient({
       setPayError("Please enter a valid positive amount.");
       return;
     }
-    if (isBalanceKnown && outstandingDues > 0 && numAmount > outstandingDues) {
+    if (paymentTargetDue > 0 && numAmount > paymentTargetDue + 0.001) {
       setPayError(
-        `Amount cannot exceed the current balance due of ₹${outstandingDues.toLocaleString("en-IN")}.`
+        `Amount cannot exceed the current balance due of ₹${paymentTargetDue.toLocaleString("en-IN")}.`
       );
       return;
     }
@@ -662,7 +719,7 @@ export function MemberProfileClient({
         }}
         onOpenEdit={() => setIsEditOpen(true)}
         onOpenPayment={openPaymentModal}
-        onOpenRenew={() => setIsRenewOpen(true)}
+        onOpenRenew={handleOpenRenewOrAssign}
         onCopyDetails={copyMemberDetails}
         copiedDetails={copiedDetails}
       />
@@ -679,7 +736,7 @@ export function MemberProfileClient({
               badgeInfo={badgeInfo}
               canManageMembers={permissions.canManageMembers}
               onOpenMembershipHistory={() => setActiveTab("membership")}
-              onOpenRenewOrAssign={() => setIsRenewOpen(true)}
+              onOpenRenewOrAssign={handleOpenRenewOrAssign}
             />
 
             {totalPaid === null ? (
@@ -689,6 +746,7 @@ export function MemberProfileClient({
                 totalPaid={totalPaid}
                 outstandingDues={outstandingDues}
                 isBalanceKnown={isBalanceKnown}
+                hasUnknownBalanceContract={hasUnknownBalanceContract}
                 lastPayment={
                   lastPayment
                     ? {
@@ -735,7 +793,7 @@ export function MemberProfileClient({
             {permissions.canManageMembers && (
               <button
                 type="button"
-                onClick={() => setIsRenewOpen(true)}
+                onClick={handleOpenRenewOrAssign}
                 className="text-xs font-semibold text-accent-foreground hover:underline cursor-pointer"
               >
                 + New contract
@@ -751,8 +809,13 @@ export function MemberProfileClient({
               memberships.map((m) => (
                 <div key={m.id} className="p-3.5 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-foreground truncate">
-                      {m.planName}
+                    <span className="font-bold text-foreground inline-flex items-center gap-1.5 min-w-0">
+                      <span className="truncate">{m.planName}</span>
+                      {m.isImported && (
+                        <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-[5px] text-[10px] font-semibold bg-info-bg text-info-foreground border border-info-border">
+                          Imported
+                        </span>
+                      )}
                     </span>
                     <span className={getStatusBadgeClass(m.status)}>
                       {m.status}
@@ -763,7 +826,9 @@ export function MemberProfileClient({
                       {formatDate(m.startDate)} – {formatDate(m.endDate)}
                     </span>
                     <span className="font-bold text-foreground tabular-nums">
-                      ₹{m.planPrice.toLocaleString("en-IN")}
+                      {m.isImported && m.agreedFee === null
+                        ? "Not recorded"
+                        : `₹${m.planPrice.toLocaleString("en-IN")}`}
                     </span>
                   </div>
                 </div>
@@ -799,10 +864,19 @@ export function MemberProfileClient({
                       className="hover:bg-hover transition-colors"
                     >
                       <td className="p-3.5 pl-4 font-semibold text-foreground">
-                        {m.planName}
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{m.planName}</span>
+                          {m.isImported && (
+                            <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-[5px] text-[10px] font-semibold bg-info-bg text-info-foreground border border-info-border">
+                              Imported
+                            </span>
+                          )}
+                        </span>
                       </td>
                       <td className="p-3.5 font-semibold tabular-nums">
-                        ₹{m.planPrice.toLocaleString("en-IN")}
+                        {m.isImported && m.agreedFee === null
+                          ? "Not recorded"
+                          : `₹${m.planPrice.toLocaleString("en-IN")}`}
                       </td>
                       <td className="p-3.5 text-muted-foreground">
                         {formatDate(m.startDate)}
@@ -848,6 +922,11 @@ export function MemberProfileClient({
                 !isBalanceKnown
                   ? "Not recorded"
                   : `₹${outstandingDues.toLocaleString("en-IN")}`
+              }
+              subtext={
+                hasUnknownBalanceContract && isBalanceKnown && outstandingDues > 0
+                  ? "+ unconfirmed balance"
+                  : undefined
               }
               variant={
                 !isBalanceKnown
@@ -1132,20 +1211,19 @@ export function MemberProfileClient({
               </div>
 
               <div className="w-[140px] shrink-0">
-                <SelectField
+                <select
                   value={attendancePeriodFilter}
-                  onChange={(val) =>
-                    setAttendancePeriodFilter(val as "all" | VisitPeriod)
+                  onChange={(e) =>
+                    setAttendancePeriodFilter(e.target.value as "all" | VisitPeriod)
                   }
-                  options={[
-                    { value: "all", label: "All Time" },
-                    { value: "Morning", label: "Morning" },
-                    { value: "Afternoon", label: "Afternoon" },
-                    { value: "Evening", label: "Evening" },
-                  ]}
-                  ariaLabel="Filter visits by time of day"
-                  className="h-9 md:h-9 text-xs font-semibold"
-                />
+                  aria-label="Filter visits by time of day"
+                  className="w-full h-9 px-2.5 rounded-[10px] border border-input bg-input-bg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+                >
+                  <option value="all" className="bg-popover text-popover-foreground">All Time</option>
+                  <option value="Morning" className="bg-popover text-popover-foreground">Morning</option>
+                  <option value="Afternoon" className="bg-popover text-popover-foreground">Afternoon</option>
+                  <option value="Evening" className="bg-popover text-popover-foreground">Evening</option>
+                </select>
               </div>
             </div>
 
@@ -1254,6 +1332,25 @@ export function MemberProfileClient({
                 </button>
               )}
             </div>
+          ) : isPaymentBlocked ? (
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => setIsPaymentModalOpen(false)}
+                className="min-h-[40px] px-4 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              {financialReadError && (
+                <button
+                  type="button"
+                  onClick={() => startTransition(() => router.refresh())}
+                  className="min-h-[40px] px-4 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
           ) : (
             <div className="flex items-center justify-end gap-2 w-full">
               <button
@@ -1293,6 +1390,20 @@ export function MemberProfileClient({
               fee, renew or assign a new membership.
             </p>
           </div>
+        ) : financialReadError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-destructive-border bg-destructive-bg p-4 text-xs font-medium text-destructive-foreground"
+          >
+            Financial records could not be verified. Retry before recording a payment.
+          </div>
+        ) : isPaymentBlocked ? (
+          <div
+            role="status"
+            className="rounded-xl border border-warning-border bg-warning-bg p-4 text-xs font-medium text-warning-foreground"
+          >
+            This contract has an unconfirmed opening balance and cannot accept direct payments until it is confirmed.
+          </div>
         ) : (
         <form
           id="member-profile-payment-form"
@@ -1318,26 +1429,32 @@ export function MemberProfileClient({
           )}
 
           <FormField label="Amount (₹)" htmlFor="mp-pay-amount" required>
-            <MoneyInput
-              id="mp-pay-amount"
-              min={0}
-              max={isBalanceKnown && outstandingDues > 0 ? outstandingDues : undefined}
-              stepAmount={100}
-              required
-              value={payAmount}
-              onChange={setPayAmount}
-              placeholder="0"
-            />
+            <div className="relative flex items-center">
+              <span className="pointer-events-none absolute left-3 text-sm font-medium text-muted-foreground">₹</span>
+              <input
+                id="mp-pay-amount"
+                type="number"
+                step="any"
+                inputMode="decimal"
+                min={0}
+                max={paymentTargetDue !== null && paymentTargetDue > 0 ? paymentTargetDue : undefined}
+                required
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                placeholder="0"
+                className="w-full h-11 md:h-10 pl-7 pr-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground tabular-nums focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
+              />
+            </div>
           </FormField>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Method" htmlFor="mp-pay-method" required>
-              <SelectField
+              <select
                 id="mp-pay-method"
                 value={payMethod}
-                onChange={(val) =>
+                onChange={(e) =>
                   setPayMethod(
-                    val as
+                    e.target.value as
                       | "cash"
                       | "upi"
                       | "card"
@@ -1346,24 +1463,26 @@ export function MemberProfileClient({
                       | "other"
                   )
                 }
-                options={[
-                  { value: "upi", label: "UPI" },
-                  { value: "cash", label: "Cash" },
-                  { value: "card", label: "Card" },
-                  { value: "bank_transfer", label: "Bank Transfer" },
-                  { value: "cheque", label: "Cheque" },
-                  { value: "other", label: "Other" },
-                ]}
-                ariaLabel="Payment method"
-              />
+                aria-label="Payment method"
+                className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+              >
+                <option value="upi" className="bg-popover text-popover-foreground">UPI</option>
+                <option value="cash" className="bg-popover text-popover-foreground">Cash</option>
+                <option value="card" className="bg-popover text-popover-foreground">Card</option>
+                <option value="bank_transfer" className="bg-popover text-popover-foreground">Bank Transfer</option>
+                <option value="cheque" className="bg-popover text-popover-foreground">Cheque</option>
+                <option value="other" className="bg-popover text-popover-foreground">Other</option>
+              </select>
             </FormField>
             <FormField label="Payment date" htmlFor="mp-pay-date" required>
-              <DatePicker
+              <input
                 id="mp-pay-date"
+                type="date"
                 required
                 value={payDate}
-                onChange={setPayDate}
-                ariaLabel="Payment date"
+                onChange={(e) => setPayDate(e.target.value)}
+                aria-label="Payment date"
+                className="w-full h-11 md:h-10 px-3 rounded-[10px] border border-input bg-input-bg text-[16px] md:text-sm text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
               />
             </FormField>
           </div>
@@ -1415,6 +1534,39 @@ export function MemberProfileClient({
         isOpen={isEditOpen}
         onClose={() => setIsEditOpen(false)}
         onSuccess={() => router.refresh()}
+      />
+
+      <AssignMembershipModal
+        gymId={gymId}
+        members={[
+          {
+            id: member.id,
+            fullName: member.fullName,
+            phone: member.phone,
+            branchId: member.branchId,
+            branchName: member.branchName,
+          },
+        ]}
+        plans={plans.map((p) => ({
+          id: p.id,
+          name: p.name,
+          price: p.price,
+          durationDays: p.durationDays,
+          branchId: member.branchId,
+          isActive: true,
+        }))}
+        initialMemberId={member.id}
+        eligibilityByMemberId={assignmentEligibilityByMemberId}
+        isOpen={isAssignOpen}
+        onClose={() => setIsAssignOpen(false)}
+        onSuccess={(result) => {
+          setIsAssignOpen(false);
+          setActionFeedback({
+            type: "success",
+            message: `Assigned "${result.planName}" to ${result.memberName}.`,
+          });
+          startTransition(() => router.refresh());
+        }}
       />
 
       <RenewMembershipModal

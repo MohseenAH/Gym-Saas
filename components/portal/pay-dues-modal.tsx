@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { CreditCard, X, Info } from "lucide-react";
+import { useBodyScrollLock } from "@/components/ui/scroll-lock";
 
 interface PayDuesModalProps {
   gymId: string;
@@ -21,6 +23,7 @@ export function PayDuesModal({
   isBalanceKnown = true,
 }: PayDuesModalProps) {
   const [isOpen, setIsOpen] = useState(false);
+  useBodyScrollLock(isOpen);
 
   const hasConfirmedDue = isBalanceKnown && typeof amount === "number" && amount > 0;
   const safeAmount = hasConfirmedDue ? amount : 0;
@@ -36,8 +39,10 @@ export function PayDuesModal({
         Pay / Clear Dues
       </button>
 
-      {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      {isOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-card text-card-foreground rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-150 text-center">
             <div className="flex items-center justify-between pb-3 border-b border-border text-left">
               <div>
@@ -95,8 +100,9 @@ export function PayDuesModal({
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }

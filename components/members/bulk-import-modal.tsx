@@ -26,12 +26,13 @@ import {
   buildNotImportedCsvText,
   buildNotImportedXlsxBytes,
   CANONICAL_MIGRATION_HEADERS,
-  EXAMPLE_MIGRATION_ROWS,
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_ROWS,
   type MigrationFieldKey,
   NOT_IMPORTED_WORKBOOK_FILENAME_BASE,
   type NotImportedDiagnosticRow,
+  OFFICIAL_TEMPLATE_EXAMPLE_ROWS,
+  OFFICIAL_TEMPLATE_HEADERS,
   type ParsedMigrationRowInput,
   parseCsvMatrix,
   parseMigrationSpreadsheet,
@@ -530,8 +531,9 @@ export function BulkImportModal({
     triggerMigrationDownload({
       format,
       filenameBase: "gymapra-migration-template",
-      headers: [...CANONICAL_MIGRATION_HEADERS],
-      rows: EXAMPLE_MIGRATION_ROWS.map((row) => ({ ...row })),
+      headers: [...OFFICIAL_TEMPLATE_HEADERS],
+      rows: OFFICIAL_TEMPLATE_EXAMPLE_ROWS.map((row) => [...row]),
+      sheetName: "Quick Migration",
     });
   };
 
@@ -828,7 +830,7 @@ export function BulkImportModal({
             ? "Upload Excel or CSV to import members, plans & opening balances."
             : stage === 2
               ? "Review summary & confirm import. Editable Excel fixes follow."
-              : "Server-reconciled import summary & recovery."
+              : "Review saved members and download any skipped rows."
         }
         icon={<Upload className="w-4 h-4" aria-hidden="true" />}
         maxWidthClass={modalWidthClass}
@@ -920,7 +922,7 @@ export function BulkImportModal({
                   onClick={closeModal}
                   className="h-10 px-3.5 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center justify-center"
                 >
-                  View Migrated Balances
+                  View Opening Balances
                 </Link>
                 <button
                   type="button"

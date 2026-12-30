@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, AlertTriangle } from "lucide-react";
+import { useBodyScrollLock } from "@/components/ui/scroll-lock";
 
 export interface ResponsiveDialogProps {
   isOpen: boolean;
@@ -15,6 +16,7 @@ export interface ResponsiveDialogProps {
   showUnsavedConfirm?: boolean;
   onConfirmDiscard?: () => void;
   onCancelDiscard?: () => void;
+  onEscapeKeyDown?: (e: KeyboardEvent) => void;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -57,35 +59,39 @@ export function ResponsiveDialog({
   showUnsavedConfirm = false,
   onConfirmDiscard,
   onCancelDiscard,
+  onEscapeKeyDown,
   footer,
   children,
 }: ResponsiveDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   const onRequestCloseRef = useRef(onRequestClose);
   const preventCloseRef = useRef(preventClose);
+  const onEscapeKeyDownRef = useRef(onEscapeKeyDown);
   const resolvedWidthClass = resolveDialogWidthClass(maxWidthClass);
   const isWide = isWideDialogWidth(maxWidthClass);
 
   useEffect(() => {
     onRequestCloseRef.current = onRequestClose;
     preventCloseRef.current = preventClose;
+    onEscapeKeyDownRef.current = onEscapeKeyDown;
   });
+
+  useBodyScrollLock(isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
 
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
 
     if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
       dialogRef.current.focus({ preventScroll: true });
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Allow portaled popovers (z-[95]) to consume Escape first
-      if (e.defaultPrevented) return;
       if (e.key === "Escape") {
+        onEscapeKeyDownRef.current?.(e);
+        if (e.defaultPrevented) return;
         e.preventDefault();
         if (!preventCloseRef.current) {
           onRequestCloseRef.current();
@@ -94,7 +100,6 @@ export function ResponsiveDialog({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
       if (previouslyFocused && typeof previouslyFocused.focus === "function") {
         previouslyFocused.focus({ preventScroll: true });
@@ -109,7 +114,7 @@ export function ResponsiveDialog({
       className="fixed inset-0 z-[80] flex items-end md:items-center justify-center p-0 md:p-5 bg-black/60 backdrop-blur-[2px] animate-in fade-in duration-150 motion-reduce:animate-none"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="responsive-member-dialog-title"
+      aria-labelledby={titleId}
       onClick={(e) => {
         if (e.target === e.currentTarget && !preventClose) {
           onRequestClose();
@@ -139,7 +144,7 @@ export function ResponsiveDialog({
             </div>
             <div className="min-w-0">
               <h2
-                id="responsive-member-dialog-title"
+                id={titleId}
                 className="text-base sm:text-lg font-semibold leading-snug tracking-tight text-foreground truncate"
               >
                 {title}
@@ -180,7 +185,7 @@ export function ResponsiveDialog({
               <button
                 type="button"
                 onClick={onConfirmDiscard}
-                className="min-h-[44px] md:min-h-[34px] px-3 py-1 rounded-lg bg-destructive text-destructive-foreground border border-destructive-border font-semibold hover:opacity-90 transition-opacity duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-[44px] md:min-h-[34px] px-3 py-1 rounded-lg bg-destructive text-destructive-solid-foreground border border-destructive font-semibold hover:opacity-90 transition-opacity duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Discard
               </button>
@@ -202,7 +207,7 @@ export function ResponsiveDialog({
           <div
             className={`shrink-0 border-t border-border/80 bg-muted/35 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:py-3 ${
               isWide ? "lg:px-6 lg:py-4" : ""
-            } flex flex-wrap items-center sm:justify-end gap-2.5 [&>*]:w-full max-md:[&_button]:min-h-[44px] max-md:[&_a]:min-h-[44px]`}
+            } flex flex-wrap items-center justify-end gap-2.5 [&>div]:w-full [&>button]:shrink-0 [&>a]:shrink-0 max-md:[&_button]:min-h-[44px] max-md:[&_a]:min-h-[44px]`}
           >
             {footer}
           </div>

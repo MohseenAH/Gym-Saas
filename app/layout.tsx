@@ -61,10 +61,10 @@ export default function RootLayout({
                   t = (pt === "titanium-chalk" || pt === "obsidian-ember") ? pt : "titanium-chalk";
                   localStorage.setItem("gymapra_public_theme", t);
                 } else {
-                  var validThemes = ["titanium-chalk", "glacier-frost", "obsidian-champagne", "obsidian-ember"];
+                  var validThemes = ["titanium-chalk", "ember-white", "obsidian-champagne", "obsidian-ember"];
                   t = localStorage.getItem("gymapra_theme");
                   if (t === "emerald-mist" || t === "alpine-jade" || t === "light" || t === "sage") t = "titanium-chalk";
-                  else if (t === "glacier-slate") t = "glacier-frost";
+                  else if (t === "glacier-frost" || t === "glacier-slate") t = "ember-white";
                   else if (t === "electric-sapphire" || t === "arctic-titanium") t = "obsidian-ember";
                   else if (t === "royal-bordeaux" || t === "dark" || t === "iron") t = "obsidian-champagne";
                   if (!t || validThemes.indexOf(t) === -1) {

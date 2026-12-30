@@ -526,7 +526,8 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     });
 
     const planPrice = Number(m.membership_plans?.price || 0);
-    if (duesReady && m.status !== "cancelled" && m.status !== "frozen") {
+    // Include active, expired, and frozen contracts in dues & unknown-balance tracking (cancelled excluded).
+    if (duesReady && m.status !== "cancelled") {
       const paid = paymentSumByMembership.get(m.id) || 0;
       const financials = computeMembershipFinancials({
         isMigrated: m.is_imported,

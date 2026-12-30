@@ -2,7 +2,6 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
-import { SelectField } from "@/components/ui/select-field";
 import {
   Users,
   CalendarCheck,
@@ -722,19 +721,18 @@ export function ReportsOverviewClient({
 
         {/* Mobile Period Dropdown */}
         <div className="sm:hidden w-full">
-          <SelectField
+          <select
             value={period}
-            onChange={(val) => setPeriod(val as ReportPeriod)}
-            ariaLabel="Reporting period"
-            className="h-9 md:h-9 text-xs font-medium"
-            options={[
-              { value: "today", label: "Today" },
-              { value: "weekly", label: "Weekly" },
-              { value: "monthly", label: "Monthly" },
-              { value: "last_month", label: "Last Month" },
-              { value: "all_time", label: "All Time" },
-            ]}
-          />
+            onChange={(e) => setPeriod(e.target.value as ReportPeriod)}
+            aria-label="Reporting period"
+            className="w-full h-9 px-3 rounded-[10px] border border-input bg-input-bg text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+          >
+            <option value="today" className="bg-popover text-popover-foreground">Today</option>
+            <option value="weekly" className="bg-popover text-popover-foreground">Weekly</option>
+            <option value="monthly" className="bg-popover text-popover-foreground">Monthly</option>
+            <option value="last_month" className="bg-popover text-popover-foreground">Last Month</option>
+            <option value="all_time" className="bg-popover text-popover-foreground">All Time</option>
+          </select>
         </div>
 
         {/* Prominent Financial Reports Link */}

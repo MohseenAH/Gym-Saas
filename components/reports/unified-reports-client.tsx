@@ -9,8 +9,6 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SelectField } from "@/components/ui/select-field";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   Wallet,
   Users,
@@ -53,6 +51,7 @@ import {
   summarizeOperationalSnapshot,
   summarizePeriodFinancials,
 } from "@/lib/analytics/shared-metrics";
+import type { MigratedBalancesSummary } from "@/lib/payments/migrated-balances";
 
 export type UnifiedReportTab = "overview" | "financial" | "members" | "attendance";
 type ActiveReportTab = "financial" | "members" | "attendance";
@@ -122,6 +121,7 @@ export interface UnifiedReportsProps {
   attendanceTruncated?: boolean;
   payments: UnifiedReportPayment[] | null;
   expenses: UnifiedReportExpense[] | null;
+  openingBalancesSummary?: MigratedBalancesSummary | null;
   loadError?: string | null;
 }
 
@@ -365,6 +365,7 @@ export function UnifiedReportsClient({
   attendanceTruncated = false,
   payments,
   expenses,
+  openingBalancesSummary = null,
   loadError,
 }: UnifiedReportsProps) {
   const router = useRouter();
@@ -980,18 +981,20 @@ export function UnifiedReportsClient({
           </div>
 
           <div className="w-[155px] sm:w-[175px] shrink-0">
-            <SelectField
-              ariaLabel="Reporting period"
+            <select
+              aria-label="Reporting period"
               value={period}
-              onChange={(val) =>
-                handlePeriodChange(val as UnifiedReportPeriod)
+              onChange={(e) =>
+                handlePeriodChange(e.target.value as UnifiedReportPeriod)
               }
-              className="min-h-[38px] h-[38px] md:h-[38px] text-[12.5px] sm:text-[13px] font-semibold"
-              options={PERIOD_OPTIONS.map((opt) => ({
-                value: opt.id,
-                label: opt.label,
-              }))}
-            />
+              className="w-full min-h-[38px] h-[38px] px-3 rounded-[10px] border border-input bg-input-bg text-[12.5px] sm:text-[13px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring cursor-pointer"
+            >
+              {PERIOD_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} className="bg-popover text-popover-foreground">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -1050,24 +1053,26 @@ export function UnifiedReportsClient({
           <div className="flex flex-wrap items-end gap-2 pt-0.5 rounded-[12px] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
             <div className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground w-[150px]">
               <span>From</span>
-              <DatePicker
-                ariaLabel="Custom start date"
+              <input
+                type="date"
+                aria-label="Custom start date"
                 min="2020-01-01"
                 max={todayStr}
                 value={customDraftStart}
-                onChange={setCustomDraftStart}
-                className="h-[38px] md:h-[38px] text-[13px] font-semibold"
+                onChange={(e) => setCustomDraftStart(e.target.value)}
+                className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-[13px] font-semibold text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
               />
             </div>
             <div className="flex flex-col gap-1 text-[11.5px] font-semibold text-muted-foreground w-[150px]">
               <span>To</span>
-              <DatePicker
-                ariaLabel="Custom end date"
+              <input
+                type="date"
+                aria-label="Custom end date"
                 min="2020-01-01"
                 max={todayStr}
                 value={customDraftEnd}
-                onChange={setCustomDraftEnd}
-                className="h-[38px] md:h-[38px] text-[13px] font-semibold"
+                onChange={(e) => setCustomDraftEnd(e.target.value)}
+                className="w-full h-[38px] px-2.5 rounded-[10px] border border-input bg-input-bg text-[13px] font-semibold text-foreground dark:[color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-ring/20 focus:border-ring"
               />
             </div>
             <button
@@ -1612,6 +1617,71 @@ export function UnifiedReportsClient({
           </>
         )}
       </div>
+
+      {/* Calm Opening Balances Summary Strip (strictly separate from live revenue/collections) */}
+      {canViewFinancials &&
+        resolvedActiveTab === "financial" &&
+        openingBalancesSummary &&
+        openingBalancesSummary.rowCount > 0 && (
+          <section
+            aria-label="Opening Balances"
+            className="rounded-[14px] border border-border bg-card-elevated/70 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-foreground">
+                  Opening Balances
+                </h2>
+                <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                  {openingBalancesSummary.rowCount}{" "}
+                  {openingBalancesSummary.rowCount === 1
+                    ? "membership"
+                    : "memberships"}
+                </span>
+                {openingBalancesSummary.unconfirmedCount > 0 && (
+                  <span className="inline-flex items-center rounded-full border border-warning-border bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning-foreground tabular-nums">
+                    {openingBalancesSummary.unconfirmedCount} unconfirmed
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                From previous records — kept separate from live revenue and collections
+                {openingBalancesSummary.unconfirmedCount > 0
+                  ? ` · ${openingBalancesSummary.unconfirmedCount} unconfirmed ${
+                      openingBalancesSummary.unconfirmedCount === 1
+                        ? "balance"
+                        : "balances"
+                    } excluded from ₹ totals`
+                  : ""}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 shrink-0">
+              <div className="text-left sm:text-right tabular-nums">
+                <p className="text-[11px] text-muted-foreground">
+                  Previously Collected
+                </p>
+                <p className="text-sm font-bold text-foreground">
+                  {formatRupees(openingBalancesSummary.historicalPaidTotal)}
+                </p>
+              </div>
+              <div className="text-left sm:text-right tabular-nums">
+                <p className="text-[11px] text-warning-foreground">
+                  Still Pending
+                </p>
+                <p className="text-sm font-bold text-warning-foreground">
+                  {formatRupees(openingBalancesSummary.remainingDueTotal)}
+                </p>
+              </div>
+              <Link
+                href={`/app/${gymId}/payments?view=migrated`}
+                className="h-8 px-3 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <span>View Opening Balances</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+        )}
 
       {/* Concise Metric Footnote */}
       <p className="text-[12px] text-muted-foreground leading-relaxed pb-2">

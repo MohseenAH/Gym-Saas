@@ -21,7 +21,7 @@ const recordPaymentSchema = z.object({
   gymId: z.string().uuid("Invalid gym ID"),
   branchId: z.string().uuid("Invalid branch ID"),
   memberId: z.string().uuid("Invalid member ID"),
-  membershipId: z.string().uuid().optional().nullable(),
+  membershipId: z.string().uuid("Select a valid membership contract"),
   amount: z.number().positive("Amount must be greater than 0"),
   paymentMethod: z
     .enum(["cash", "upi", "card", "bank_transfer", "cheque", "other"])
@@ -35,6 +35,27 @@ const recordPaymentSchema = z.object({
   notes: z.string().max(500).optional().nullable(),
   idempotencyKey: z.string().min(1).max(255).optional().nullable(),
 });
+
+export function mapPaymentRpcErrorMessage(rawMessage: string): string {
+  const msg = (rawMessage || "").trim();
+  const lower = msg.toLowerCase();
+  if (lower.includes("membership contract is required")) {
+    return "A membership contract is required to record a payment.";
+  }
+  if (lower.includes("unknown opening balance")) {
+    return "Cannot record payment against a contract with an unknown opening balance. Confirm the opening balance first.";
+  }
+  if (lower.includes("cancelled membership contract")) {
+    return "Cannot record payment against a cancelled membership contract.";
+  }
+  if (lower.includes("exceeds known outstanding dues")) {
+    return msg;
+  }
+  if (lower.includes("does not belong to member and branch")) {
+    return "Selected membership contract does not belong to this member and branch.";
+  }
+  return msg || "Failed to record payment.";
+}
 
 export type RecordPaymentInput = z.input<typeof recordPaymentSchema>;
 
@@ -79,7 +100,7 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
       p_gym_id: context.gymId,
       p_branch_id: validated.branchId,
       p_member_id: validated.memberId,
-      p_membership_id: validated.membershipId || null,
+      p_membership_id: validated.membershipId,
       p_amount: validated.amount,
       p_payment_method: validated.paymentMethod,
       p_payment_status: validated.paymentStatus,
@@ -89,7 +110,7 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
     });
 
     if (rpcErr) {
-      return { success: false, error: rpcErr.message };
+      return { success: false, error: mapPaymentRpcErrorMessage(rpcErr.message) };
     }
 
     if (!rpcRes || typeof rpcRes !== "object") {
@@ -109,7 +130,7 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
     if (resObj.success !== true || typeof resObj.payment_id !== "string" || !resObj.payment_id) {
       return {
         success: false,
-        error: resObj.error || "Failed to record payment.",
+        error: mapPaymentRpcErrorMessage(resObj.error || "Failed to record payment."),
       };
     }
 
@@ -195,7 +216,7 @@ export async function verifyPaymentAction(input: VerifyPaymentInput) {
     );
 
     if (rpcVerifyErr) {
-      return { success: false, error: rpcVerifyErr.message };
+      return { success: false, error: mapPaymentRpcErrorMessage(rpcVerifyErr.message) };
     }
 
     if (!rpcVerify || typeof rpcVerify !== "object") {
@@ -217,7 +238,7 @@ export async function verifyPaymentAction(input: VerifyPaymentInput) {
     if (verifyObj.success !== true) {
       return {
         success: false,
-        error: verifyObj.error || "Failed to verify payment.",
+        error: mapPaymentRpcErrorMessage(verifyObj.error || "Failed to verify payment."),
       };
     }
 

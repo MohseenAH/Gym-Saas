@@ -48,8 +48,8 @@ export async function performManualCheckIn(
     typeof window !== "undefined" &&
     Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
     Boolean(
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     );
 
   if (canTryBrowserRpc) {

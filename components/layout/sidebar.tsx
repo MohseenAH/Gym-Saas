@@ -62,7 +62,7 @@ export function Sidebar({
       aria-label="Primary sidebar navigation"
       className={`${
         collapsed ? "w-[64px]" : "w-[252px]"
-      } transition-[width] duration-200 ease-in-out border-r border-border flex flex-col shrink-0 h-full select-none`}
+      } transition-[width] duration-200 ease-in-out border-r border-[var(--sidebar-border)] flex flex-col shrink-0 h-full select-none`}
     >
       {/* Top Brand Header + Subscription Badge + Collapse Control */}
       <div
@@ -74,7 +74,7 @@ export function Sidebar({
           href={dashboardHref}
           prefetch={true}
           title={collapsed ? `${gymName} — Dashboard` : gymName}
-          className={`flex items-center min-w-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35 ${
+          className={`flex items-center min-w-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 ${
             collapsed ? "justify-center p-1" : "gap-2.5 flex-1 py-1"
           }`}
         >
@@ -110,7 +110,7 @@ export function Sidebar({
             onClick={onToggleCollapse}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="w-7 h-7 rounded-md border border-[var(--sidebar-border)] hover:bg-[var(--sidebar-hover)] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
+            className="w-7 h-7 rounded-md border border-[var(--sidebar-border)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-foreground)] flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40"
             style={{ color: "var(--sidebar-muted)" }}
           >
             <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -124,7 +124,7 @@ export function Sidebar({
         className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain py-2.5 ${
           collapsed
             ? "space-y-1 px-2"
-            : "flex flex-col gap-1 px-3 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.14)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/[0.14] hover:[&::-webkit-scrollbar-thumb]:bg-white/[0.24]"
+            : "flex flex-col gap-1 px-3 [scrollbar-width:thin] [scrollbar-color:var(--sidebar-border)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--sidebar-border)] hover:[&::-webkit-scrollbar-thumb]:bg-[var(--sidebar-muted)]"
         }`}
       >
         {mainItems.map((item) => {
@@ -135,14 +135,13 @@ export function Sidebar({
             : "#";
 
           const baseClass = collapsed
-            ? "w-10 h-10 mx-auto flex items-center justify-center rounded-xl transition-colors duration-150 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-            : "min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium transition-colors duration-150 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35";
+            ? "w-10 h-10 mx-auto flex items-center justify-center rounded-xl transition-colors duration-150 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40"
+            : "min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium transition-colors duration-150 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40";
 
           const stateStyle = active
             ? {
                 backgroundColor: "var(--sidebar-accent)",
-                color:
-                  "var(--sidebar-active-foreground, var(--sidebar-foreground))",
+                color: "var(--sidebar-active-foreground)",
                 fontSize: collapsed ? undefined : "14px",
                 letterSpacing: collapsed ? undefined : "-0.008em",
               }
@@ -163,12 +162,8 @@ export function Sidebar({
               aria-current={active ? "page" : undefined}
               className={`${baseClass} ${
                 active
-                  ? collapsed
-                    ? "font-semibold shadow-2xs"
-                    : "font-medium"
-                  : collapsed
-                  ? "font-medium hover:bg-white/10"
-                  : "hover:bg-white/[0.06] hover:text-white"
+                  ? "font-semibold"
+                  : "font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-foreground)]"
               }`}
               style={stateStyle}
             >
@@ -177,7 +172,7 @@ export function Sidebar({
                 strokeWidth={active ? 2 : 1.75}
                 style={{
                   color: active
-                    ? "var(--sidebar-active-foreground, var(--sidebar-foreground))"
+                    ? "var(--sidebar-active-foreground)"
                     : "var(--sidebar-muted)",
                 }}
               />
@@ -198,7 +193,7 @@ export function Sidebar({
                   type="button"
                   onClick={onOpenHelpSupport}
                   aria-label={item.label}
-                  className="w-full min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium text-left hover:bg-[var(--sidebar-hover)] hover:text-white transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-white/35"
+                  className="w-full min-h-[42px] h-[42px] shrink-0 flex items-center gap-3 px-3 rounded-lg font-medium text-left hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-foreground)] transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40"
                   style={{
                     color: "var(--sidebar-muted)",
                     fontSize: "14px",
@@ -245,7 +240,7 @@ export function Sidebar({
                 onClick={onOpenHelpSupport}
                 title={item.label}
                 aria-label={item.label}
-                className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl font-medium hover:bg-white/10 transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl font-medium hover:bg-[var(--sidebar-hover)] transition-colors duration-150 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40"
                 style={{ color: "var(--sidebar-muted)" }}
               >
                 <Icon

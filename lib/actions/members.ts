@@ -17,14 +17,17 @@ import {
 import { roundMoney } from "@/lib/utils/membership-dues";
 import {
   addDaysInclusiveIST,
+  buildNotesWithSecondaryWhatsApp,
   diffDaysInclusiveIST,
   MAX_IMPORT_JSON_BYTES,
   MAX_IMPORT_ROWS,
   type MigrationFieldKey,
+  type MigrationRawRecord,
   type ParsedMigrationRowInput,
   parsePaymentStatusHint,
   parseSmartMigrationDate,
   parseSmartMigrationMoney,
+  resolveEffectivePrimaryPhone,
   resolveMigrationHeaderField,
   subtractDaysInclusiveIST,
   triangulateOpeningFinancials,
@@ -676,7 +679,7 @@ export interface PreviewImportRow {
   rowIndex: number;
   sourceRowNumber: number;
   rowId: string;
-  raw: Record<MigrationFieldKey, string>;
+  raw: MigrationRawRecord;
   parsed: {
     fullName: string;
     phone: string;
@@ -750,7 +753,7 @@ export interface BulkImportRowPayload {
   rowId: string;
   rowIndex: number;
   sourceRowNumber: number;
-  raw: Record<MigrationFieldKey, string>;
+  raw: MigrationRawRecord;
   full_name: string;
   phone: string;
   email: string | null;
@@ -772,7 +775,7 @@ export interface BulkImportRowExecutionOutcome {
   memberId?: string;
   reason?: string;
   code?: string;
-  raw: Record<MigrationFieldKey, string>;
+  raw: MigrationRawRecord;
 }
 
 export interface BulkImportExecutionResult {
@@ -790,7 +793,7 @@ export interface BulkImportExecutionResult {
     rowId: string;
     phone: string;
     reason: string;
-    raw: Record<MigrationFieldKey, string>;
+    raw: MigrationRawRecord;
   }>;
   errors?: Array<{ row: number; phone: string; error: string }>;
   error?: string;
@@ -845,6 +848,9 @@ function normalizeIncomingPreviewInput(
         opening_due_amount: String(typed.raw.opening_due_amount ?? "").trim(),
         payment_status: String(typed.raw.payment_status ?? "").trim(),
         notes: String(typed.raw.notes ?? "").trim(),
+        ...(typed.raw.whatsapp_number !== undefined
+          ? { whatsapp_number: String(typed.raw.whatsapp_number ?? "").trim() }
+          : {}),
       },
       dateErrors: typed.dateErrors,
       amountErrors: typed.amountErrors,
@@ -1178,7 +1184,9 @@ export async function previewBulkImportMembersAction(
         reasons.push("Notes cannot exceed 500 characters");
       }
 
-      const phoneRes = normalizeIndianPhone(raw.phone);
+      // Only fall back to WhatsApp when Phone is blank (never override an invalid non-empty Phone)
+      const effectivePhoneRaw = resolveEffectivePrimaryPhone(raw);
+      const phoneRes = normalizeIndianPhone(effectivePhoneRaw);
       let normalizedPhone = "";
       if (!phoneRes.isValid) {
         reasons.push(phoneRes.error || "Invalid phone number format");
@@ -1311,7 +1319,6 @@ export async function previewBulkImportMembersAction(
           }
           if (!endDate && startDate && !normalizedInput.dateErrors?.expiry_date) {
             endDate = addDaysInclusiveIST(startDate, planResolution.plan.duration_days);
-            warnings.push("Expiry date auto-calculated from plan duration");
             autoNotes.push(`Expiry auto-set to ${endDate}`);
           }
 
@@ -1673,7 +1680,15 @@ export async function bulkImportMembersAction(
         typeof item.rowId === "string" && uuidRegex.test(item.rowId.trim())
           ? item.rowId.trim()
           : crypto.randomUUID();
-      const phoneRes = normalizeIndianPhone(item.phone);
+      const phoneRes = normalizeIndianPhone(
+        item.phone || resolveEffectivePrimaryPhone(item.raw)
+      );
+      // Build a fresh RPC notes string without mutating item.raw.notes or item.raw.whatsapp_number
+      const mergedNotes = buildNotesWithSecondaryWhatsApp({
+        notes: item.notes,
+        primaryPhoneRaw: phoneRes.isValid ? phoneRes.phone : item.phone || item.raw.phone,
+        whatsappNumberRaw: item.raw?.whatsapp_number,
+      });
       return {
         original: item,
         rpcPayload: {
@@ -1681,7 +1696,7 @@ export async function bulkImportMembersAction(
           full_name: String(item.full_name || "").trim(),
           phone: phoneRes.isValid ? phoneRes.phone : String(item.phone || "").trim(),
           email: item.email ? item.email.trim().toLowerCase() : null,
-          notes: item.notes ? item.notes.trim() : null,
+          notes: mergedNotes,
           joining_date: item.joining_date || null,
           plan_id: item.plan_id || null,
           start_date: item.start_date || null,

@@ -225,6 +225,7 @@ export function PaymentSummaryCard({
   totalPaid,
   outstandingDues,
   isBalanceKnown = true,
+  hasUnknownBalanceContract = false,
   lastPayment,
   canRecordPayments,
   onOpenPaymentsTab,
@@ -233,12 +234,15 @@ export function PaymentSummaryCard({
   totalPaid: number;
   outstandingDues: number;
   isBalanceKnown?: boolean;
+  hasUnknownBalanceContract?: boolean;
   lastPayment?: { amount: number; paymentDate: string } | null;
   canRecordPayments: boolean;
   onOpenPaymentsTab: () => void;
   onOpenRecordPayment: () => void;
 }) {
-  const showUnknownBalance = !isBalanceKnown;
+  const hasPayableConfirmedDue = isBalanceKnown && outstandingDues > 0;
+  const showUnknownOnly = !hasPayableConfirmedDue && (!isBalanceKnown || hasUnknownBalanceContract);
+  const showMixedUncertainty = hasPayableConfirmedDue && hasUnknownBalanceContract;
   return (
     <section className="rounded-[var(--radius)] border border-border bg-card p-3.5 sm:p-4 shadow-[var(--shadow-card)] space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -267,36 +271,29 @@ export function PaymentSummaryCard({
           <p className="text-xs text-muted-foreground">Outstanding balance</p>
           <p
             className={`text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-tight mt-0.5 break-words ${
-              showUnknownBalance
+              showUnknownOnly
                 ? "text-muted-foreground"
-                : outstandingDues > 0
+                : hasPayableConfirmedDue
                   ? "text-warning-foreground"
                   : "text-success-foreground"
             }`}
           >
-            {showUnknownBalance
+            {showUnknownOnly
               ? "Not recorded"
               : `₹${outstandingDues.toLocaleString("en-IN")}`}
           </p>
+          {showMixedUncertainty && (
+            <p className="text-[11px] font-medium text-muted-foreground mt-0.5">
+              Unconfirmed balance also present
+            </p>
+          )}
         </div>
 
-        {showUnknownBalance ? (
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-[6px] text-[11px] font-semibold bg-muted text-muted-foreground border border-border">
-              Opening balance not recorded
-            </span>
-            {canRecordPayments && (
-              <button
-                type="button"
-                onClick={onOpenRecordPayment}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-border-strong bg-card hover:bg-hover text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              >
-                <Wallet className="w-3.5 h-3.5 shrink-0" />
-                <span>Record payment</span>
-              </button>
-            )}
-          </div>
-        ) : outstandingDues > 0 ? (
+        {showUnknownOnly ? (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-[6px] text-[11px] font-semibold bg-warning-bg text-warning-foreground border border-warning-border shrink-0">
+            Opening balance not recorded
+          </span>
+        ) : hasPayableConfirmedDue ? (
           canRecordPayments && (
             <button
               type="button"

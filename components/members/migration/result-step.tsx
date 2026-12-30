@@ -89,7 +89,7 @@ export function MigrationResultStep({
               Connection interrupted
             </h3>
             <p className="text-xs text-muted-foreground">
-              We couldn&apos;t confirm the server response. Reconcile before retrying so nothing is assumed.
+              Connection dropped before finishing. Check which members were saved before trying again.
             </p>
           </div>
         </div>
@@ -100,7 +100,7 @@ export function MigrationResultStep({
           </span>
           <div>
             <h3 className="text-base font-bold text-foreground">
-              {reconciledResults ? "Import status reconciled" : "Import complete"}
+              {reconciledResults ? "Import status updated" : "Import complete"}
             </h3>
             <p className="text-xs text-muted-foreground">
               Opening balances are stored separately from Today&apos;s Collection.
@@ -161,7 +161,7 @@ export function MigrationResultStep({
                 Verify which rows actually reached the database
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Uses safe read-only reconciliation with your existing access level.
+                Safely checks your gym records without creating duplicates.
               </p>
             </div>
             <button
@@ -175,7 +175,7 @@ export function MigrationResultStep({
               ) : (
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>Reconcile Import Status</span>
+              <span>Check Saved Status</span>
             </button>
           </div>
 
@@ -196,13 +196,12 @@ export function MigrationResultStep({
                 </div>
                 {unverifiedCount > 0 && (
                   <div className="col-span-2 sm:col-span-3 text-warning-foreground">
-                    <strong>{unverifiedCount}</strong> unverified — Not visible in accessible
-                    branches — retry safely with idempotency.
+                    <strong>{unverifiedCount}</strong> needs check — not visible in your branch. Safe to retry without duplicates.
                   </div>
                 )}
                 {outcomeUnknownCount > 0 && (
                   <div className="col-span-2 sm:col-span-3 text-destructive-foreground font-medium">
-                    <strong>{outcomeUnknownCount}</strong> Outcome unknown — try reconciling again.
+                    <strong>{outcomeUnknownCount}</strong> could not be verified yet — please check status again.
                   </div>
                 )}
               </div>
@@ -242,7 +241,7 @@ export function MigrationResultStep({
                   {NOT_IMPORTED_WORKBOOK_FILENAME_BASE}.xlsx
                 </p>
                 <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-                  {exceptionRows.length} record{exceptionRows.length === 1 ? "" : "s"} · Editable Excel workbook
+                  {exceptionRows.length} record{exceptionRows.length === 1 ? "" : "s"} · Editable Excel file
                 </p>
               </div>
             </div>
